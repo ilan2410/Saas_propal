@@ -228,7 +228,7 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   for (const raw of locs) {
     if (!isRecord(raw)) continue;
     const montantUnitaire = pickMontant(raw, ['loyer_net_mensuel', 'loyer_brut_mensuel']);
-    if (montantUnitaire <= 0) continue;
+    if (montantUnitaire === 0) continue;
     const quantite = pickQuantite(raw);
     const montant = round2(montantUnitaire * quantite);
     const libelle =
@@ -357,10 +357,12 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   let chargesVariables = 0;
   const seenCharge = new Set<string>();
   const chargesRaw = Array.isArray(sa.charges_variables) ? sa.charges_variables : [];
+  let hasChargeLines = false;
   for (const raw of chargesRaw) {
     if (!isRecord(raw)) continue;
     const montant = pickMontant(raw, ['montant', 'montant_mensuel', 'montant_ht', 'tarif']);
-    if (montant <= 0) continue;
+    if (montant === 0) continue;
+    hasChargeLines = true;
     const libelle =
       getStr(raw, 'libelle') || getStr(raw, 'type') || 'Charge variable';
     const operateur = getStr(raw, 'operateur') || getStr(raw, 'document');
@@ -371,12 +373,12 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     chargesVariables += montant;
     details.push({ libelle, categorie: 'variable', operateur, montant: round2(montant) });
   }
-  if (chargesVariables <= 0) {
+  if (!hasChargeLines) {
     // Pas de détail ligne à ligne : on retombe sur le total agrégé extrait.
     const totalCharges =
       toNumber(totaux.total_charges_variables_source) ||
       toNumber(totaux.total_charges_variables_calcule);
-    if (totalCharges > 0) {
+    if (totalCharges !== 0) {
       chargesVariables = totalCharges;
       details.push({
         libelle: SA_VARIABLE_AGGREGATE_LABEL,

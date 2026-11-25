@@ -120,7 +120,7 @@ describe('confirm direct SA API', () => {
     expect((await request()).status).toBe(500);
   });
   it('rejects malformed edits', async () => {
-    expect((await request([{ kind: 'update', id: 'abonnements:0', patch: { montant: -10 } }])).status).toBe(400);
+    expect((await request([{ kind: 'update', id: 'abonnements:0', patch: { quantite: 0 } }])).status).toBe(400);
   });
   it('requires authentication and proposal access', async () => {
     state.user = null;

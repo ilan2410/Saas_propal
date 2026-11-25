@@ -42,7 +42,7 @@ function pickStr(item: Record<string, unknown>, keys: string[]): string {
 function pickNumber(item: Record<string, unknown>, keys: string[]): number {
   for (const k of keys) {
     const v = toNumber(item[k]);
-    if (v > 0) return v;
+    if (v !== 0) return v;
   }
   return 0;
 }

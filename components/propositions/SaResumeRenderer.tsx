@@ -75,7 +75,7 @@ function buildBreakdown(summary: SaCartSummary): MonthlyRow[] {
     });
   }
 
-  return rows.filter((r) => r.amount > 0.005);
+  return rows.filter((r) => Math.abs(r.amount) > 0.005 || r.lines.length > 0);
 }
 
 /** Resolve the monthly amount the client currently pays, with HT/TTC precision. */

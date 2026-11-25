@@ -17,7 +17,7 @@ export function requiresSaConfirmation(data: unknown): boolean {
   return isRecord(data) && data._sa_confirmation_required === true && !isSaConfirmed(data);
 }
 
-const price = z.number().finite().min(0).max(1e9);
+const price = z.number().finite().min(-1e9).max(1e9);
 const quantity = z.number().int().min(1).max(1e6);
 const linePatch = z.object({
   designation: z.string().max(2000).optional(), numero: z.string().max(100).optional(),
