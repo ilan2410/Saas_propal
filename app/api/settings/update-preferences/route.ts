@@ -3,6 +3,7 @@ import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { OrganizationPreferences } from '@/types';
 import { resolveOrgContext } from '@/lib/auth/org-context';
+import { normalizeSepaRumConfig } from '@/lib/sp/sepaRum';
 
 export async function PATCH(request: Request) {
   try {
@@ -50,6 +51,7 @@ export async function PATCH(request: Request) {
       'sp_codes_promo_masquer_saisie',
       'sp_objectifs_config',
       'sp_categories_order',
+      'sepa_rum_config',
     ];
     const bodyKeys = Object.keys(newPreferences) as (keyof OrganizationPreferences)[];
     const touchesSpTemplateSettings = bodyKeys.some((k) => SP_TEMPLATE_KEYS.includes(k));
@@ -120,6 +122,9 @@ export async function PATCH(request: Request) {
         : {}),
       ...(newPreferences.sp_categories_order !== undefined
         ? { sp_categories_order: newPreferences.sp_categories_order }
+        : {}),
+      ...(newPreferences.sepa_rum_config !== undefined
+        ? { sepa_rum_config: normalizeSepaRumConfig(newPreferences.sepa_rum_config) }
         : {}),
     };
 

@@ -32,6 +32,8 @@ export interface GenerateOptions {
   sp_clauses_rendered?: Record<string, string>;
   /** Référence proposition calculée → variable Word {{sp_reference}} (null si non configurée). */
   sp_reference?: string | null;
+  /** Référence Unique de Mandat SEPA → variable Word/Excel {{sepa_rum}}. */
+  sepa_rum?: string | null;
   /** Profil Entreprise (organizations) → variables Word {{entreprise_*}}. */
   organization_profile?: EntrepriseOrgFields | null;
   /** Rendu destiné à la signature électronique : {{signature_client}} reçoit le marqueur DocuSeal. */
@@ -74,8 +76,11 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
   const spData = buildSpWordData(spCompletes, wordCfg.spTableauxFusionnes);
   // Clauses conditionnelles rendues : { sp_clause_<cle>: "texte" }.
   const clausesData = options.sp_clauses_rendered ?? {};
-  // Référence proposition → sp_reference (chaîne vide si non configurée).
-  const referenceData: Record<string, string> = { sp_reference: options.sp_reference ?? '' };
+  // Référence proposition → sp_reference (chaîne vide si non configurée) et RUM SEPA → sepa_rum.
+  const referenceData: Record<string, string> = {
+    sp_reference: options.sp_reference ?? '',
+    sepa_rum: options.sepa_rum ?? '',
+  };
   // Profil Entreprise (organizations) → variables {{entreprise_*}}, distinctes des
   // variables client (SA) et situation proposée (SP).
   const entrepriseData = buildEntrepriseWordData(options.organization_profile);

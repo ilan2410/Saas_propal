@@ -100,6 +100,7 @@ const ENTREPRISE_VARS = [
   { key: 'entreprise_code_postal', label: 'Code postal' },
   { key: 'entreprise_ville', label: 'Ville' },
   { key: 'entreprise_logo_image_url', label: 'Logo (image) — balise {{%entreprise_logo_image_url}}' },
+  { key: 'sepa_rum', label: 'Référence Unique de Mandat SEPA (RUM)' },
 ];
 
 const SP_SIMPLE_VARS = [
@@ -112,6 +113,7 @@ const SP_SIMPLE_VARS = [
   { key: 'sp_nb_lignes', label: 'Nombre de lignes analysées' },
   { key: 'sp_est_economie', label: '"Oui" ou "Non"' },
   { key: 'sp_reference', label: 'Référence proposition (partie fixe + loyer final)' },
+  { key: 'sepa_rum', label: 'Référence Unique de Mandat SEPA (RUM)' },
   { key: 'sp_adresse_facturation', label: 'Adresse facturation complète' },
   { key: 'sp_adresse_livraison', label: 'Adresse livraison complète' },
   { key: 'sp_livraison_identique', label: '"Oui" ou "Non"' },

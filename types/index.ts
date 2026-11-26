@@ -116,6 +116,18 @@ export interface OrganizationPreferences {
   sp_codes_promo_masquer_saisie?: boolean;
   sp_objectifs_config?: SpObjectifConfig[];
   sp_categories_order?: SpCategorie[];
+  sepa_rum_config?: SepaRumConfig;
+}
+
+export type SepaRumMode = 'random' | 'prefix_random' | 'prefix_sequential';
+export type SepaRumRandomCharset = 'digits' | 'alphanumeric';
+
+export interface SepaRumConfig {
+  mode: SepaRumMode;
+  partie_fixe?: string;
+  longueur_numero?: number;
+  charset_aleatoire?: SepaRumRandomCharset;
+  prochain_numero?: number;
 }
 
 export type SpCategorie = 'internet' | 'fixe' | 'mobile';
@@ -326,6 +338,7 @@ export interface Proposition {
   original_template_url?: string;
   duplicated_template_url?: string;
   generated_file_name?: string;
+  sepa_rum?: string | null;
   tokens_used: {
     input: number;
     output: number;

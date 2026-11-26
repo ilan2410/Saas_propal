@@ -50,6 +50,7 @@ import { SpCodesPromoManager } from '@/components/settings/SpCodesPromoManager';
 import { SpObjectifsManager } from '@/components/settings/SpObjectifsManager';
 import { SpCategoriesOrderManager } from '@/components/settings/SpCategoriesOrderManager';
 import { SpReferenceManager } from '@/components/settings/SpReferenceManager';
+import { SepaRumManager } from '@/components/settings/SepaRumManager';
 import { SpModeClientManager } from '@/components/settings/SpModeClientManager';
 import { SpLibellesManager } from '@/components/settings/SpLibellesManager';
 import { SpModeDirectManager } from '@/components/settings/SpModeDirectManager';
@@ -1413,6 +1414,13 @@ export default function SettingsPage({
               </div>
             </div>
 
+            <div className="border-t border-gray-100 pt-6">
+              <SepaRumManager
+                initialConfig={organization.preferences?.sepa_rum_config}
+                readOnly={!isOwner}
+              />
+            </div>
+
             {!isOwner && (
               <div className="border-t border-gray-100 pt-6">
                 <h3 className="text-sm font-medium text-gray-900 mb-1">Changer mon mot de passe</h3>
@@ -2577,7 +2585,12 @@ export default function SettingsPage({
             {questionsSpSubTab === 'questions' && clientConfigPermissions.sp_questions && <SpQuestionsManager templates={templates} />}
             {questionsSpSubTab === 'mode_direct' && clientConfigPermissions.sp_mode_direct && <SpModeDirectManager templates={templates} />}
             {questionsSpSubTab === 'objectifs' && clientConfigPermissions.sp_objectifs && <SpObjectifsManager templates={templates} />}
-            {questionsSpSubTab === 'reference' && clientConfigPermissions.sp_reference && <SpReferenceManager templates={templates} />}
+            {questionsSpSubTab === 'reference' && clientConfigPermissions.sp_reference && (
+              <SpReferenceManager
+                templates={templates}
+                initialRumConfig={organization.preferences?.sepa_rum_config}
+              />
+            )}
             {questionsSpSubTab === 'mode_client' && clientConfigPermissions.sp_mode_client && <SpModeClientManager templates={templates} />}
             {questionsSpSubTab === 'preferences_produits' && clientConfigPermissions.sp_preferences_produits && <SpProduitPreferencesManager templates={templates} />}
             {questionsSpSubTab === 'ordre_categories' && clientConfigPermissions.sp_ordre_categories && <SpCategoriesOrderManager templates={templates} />}

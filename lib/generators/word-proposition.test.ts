@@ -8,7 +8,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServiceClient: () => ({ storage: { from: () => ({ upload, getPublicUrl }) } }),
 }));
 
-function makeDocx(text = '{{societe}} - {{sp_reference}} - {{sp_date_limite_souscription-15}}'): Buffer {
+function makeDocx(text = '{{societe}} - {{sp_reference}} - {{sepa_rum}} - {{sp_date_limite_souscription-15}}'): Buffer {
   const zip = new PizZip();
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -96,7 +96,7 @@ describe('generatePropositionFile Word', () => {
       },
       donnees: { client: { raison_sociale: 'SOCIÉTÉ TEST' } },
       organization_id: 'org-1', proposition_id: 'prop-1',
-      proposition_created_at: '2026-09-07T00:00:00.000Z', variant_name: 'Variante 2', sp_reference: 'REF-42',
+      proposition_created_at: '2026-09-07T00:00:00.000Z', variant_name: 'Variante 2', sp_reference: 'REF-42', sepa_rum: 'MANDAT-00042',
     });
     expect(url).toBe('https://example.test/generated.docx');
     expect(upload).toHaveBeenCalledOnce();
@@ -106,6 +106,7 @@ describe('generatePropositionFile Word', () => {
     const xml = new PizZip(Buffer.from(bytes)).file('word/document.xml')!.asText();
     expect(xml).toContain('Société Test');
     expect(xml).toContain('REF-42');
+    expect(xml).toContain('MANDAT-00042');
     expect(xml).toContain('22/09/2026');
   });
 });

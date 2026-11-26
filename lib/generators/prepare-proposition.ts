@@ -4,6 +4,7 @@ import { buildPropositionAuthorProfile, type OrgContext } from '@/lib/auth/org-c
 import type { GenerateOptions } from './base-data';
 import { renderClauses } from '@/lib/sp/renderClauses';
 import { buildSpReference } from '@/lib/sp/buildReference';
+import { resolveOrGeneratePropositionSepaRum } from '@/lib/sp/sepaRum';
 import { repairSpCompletesFromQuestionnaire } from '@/lib/sp/repairSpCompletes';
 import type { CatalogueProduit, SpClauseConditionnelle, SpQuestion, SpQuestionReponse, SuggestionsSpCompletes, SpPreferencesProduits, SpConfigLoyer, SpConfigResumeRef, OrganizationPreferences, SpTableProductOrders } from '@/types';
 import { catalogueForSecteur } from '@/lib/sectors';
@@ -11,6 +12,7 @@ type UnknownRecord = Record<string, unknown>;
 export async function preparePropositionGeneration(
  supabase: SupabaseClient, ctx: OrgContext,
  proposition: Record<string, unknown>, template: GenerateOptions['template'] & { secteur?: 'telephonie' | 'bureautique' },
+ prepareOptions?: { previewOnly?: boolean },
 ): Promise<GenerateOptions> {
     // Fusionner extracted_data + filled_data pour conserver les champs SA riches
     // tout en laissant les éventuelles corrections utilisateur prendre la priorité.
@@ -105,8 +107,15 @@ export async function preparePropositionGeneration(
       ? await buildPropositionAuthorProfile(supabase, organization, ctx, proposition.created_by as string | null)
       : organization;
 
+    const sepa_rum = await resolveOrGeneratePropositionSepaRum(
+      createServiceClient(),
+      ctx.organizationId,
+      proposition,
+      orgPreferences.sepa_rum_config,
+      { previewOnly: prepareOptions?.previewOnly },
+    );
 
  return { template, donnees, organization_id: ctx.organizationId, proposition_id: String(proposition.id),
  proposition_created_at: proposition.created_at as string, suggestions_sp_completes: suggestionsSpCompletes,
- sp_clauses_rendered, sp_reference, organization_profile: organizationProfile };
+ sp_clauses_rendered, sp_reference, sepa_rum, organization_profile: organizationProfile };
 }

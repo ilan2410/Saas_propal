@@ -3,11 +3,13 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import type { PropositionTemplate, SpConfigResumeRef, WordConfig } from '@/types';
+import type { PropositionTemplate, SepaRumConfig, SpConfigResumeRef, WordConfig } from '@/types';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { SepaRumManager } from '@/components/settings/SepaRumManager';
 
 interface Props {
   templates: PropositionTemplate[];
+  initialRumConfig?: SepaRumConfig | null;
 }
 
 function getWordTemplates(templates: PropositionTemplate[]) {
@@ -31,7 +33,7 @@ const MOMENT_CALCUL_OPTIONS: { value: NonNullable<SpConfigResumeRef['moment_calc
   { value: 'fige_popup', label: 'Figé à l’affichage du popup récapitulatif' },
 ];
 
-export function SpReferenceManager({ templates }: Props) {
+export function SpReferenceManager({ templates, initialRumConfig }: Props) {
   const wordTemplates = getWordTemplates(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [config, setConfig] = useState<SpConfigResumeRef>(() =>
@@ -68,9 +70,12 @@ export function SpReferenceManager({ templates }: Props) {
 
   if (wordTemplates.length === 0) {
     return (
-      <p className="text-sm text-gray-500">
-        Aucun template Word trouvé. Créez un template Word SP pour configurer la référence.
-      </p>
+      <div className="space-y-6">
+        <p className="text-sm text-gray-500">
+          Aucun template compatible SP trouvé. Créez un template Word ou Excel SP pour configurer la référence de proposition.
+        </p>
+        <SepaRumManager initialConfig={initialRumConfig} />
+      </div>
     );
   }
 
@@ -191,6 +196,10 @@ export function SpReferenceManager({ templates }: Props) {
         <Button onClick={handleSave} disabled={isSaving}>
           {isSaving ? 'Sauvegarde...' : 'Enregistrer la configuration'}
         </Button>
+      </div>
+
+      <div className="pt-4 border-t border-gray-200">
+        <SepaRumManager initialConfig={initialRumConfig} />
       </div>
     </div>
   );

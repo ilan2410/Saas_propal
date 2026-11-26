@@ -89,7 +89,7 @@ const PERMISSION_GROUPS: Array<{
       { key: 'sp_questions', label: 'Questions SP', hint: 'Arbre de questions, conditions et conséquences' },
       { key: 'sp_mode_direct', label: 'Mode direct', hint: 'Activation et configuration du mode direct sans questionnaire' },
       { key: 'sp_objectifs', label: 'Objectifs', hint: 'Règles et alertes d’objectifs commerciaux' },
-      { key: 'sp_reference', label: 'Référence', hint: 'Format de la référence proposition (préfixe + loyer)' },
+      { key: 'sp_reference', label: 'Référence & RUM SEPA', hint: 'Format de la référence proposition (préfixe + loyer) et du numéro unique de mandat SEPA ({{sepa_rum}})' },
       { key: 'sp_mode_client', label: 'Mode Client', hint: 'Masquage des éléments sensibles (marge/loyer) devant le client final' },
       { key: 'sp_apparence', label: 'Apparence', hint: 'Design du questionnaire (Assistant/Chat) et fond d’écran' },
       { key: 'sp_preferences_produits', label: 'Préférences produits', hint: 'Produits favoris et réglages d’affichage produits' },
@@ -682,7 +682,12 @@ export function AdminClientConfigWorkspace({
               {questionsSpSubTab === 'questions' && <SpQuestionsManager templates={templates} />}
               {questionsSpSubTab === 'mode_direct' && <SpModeDirectManager templates={templates} />}
               {questionsSpSubTab === 'objectifs' && <SpObjectifsManager templates={templates} />}
-              {questionsSpSubTab === 'reference' && <SpReferenceManager templates={templates} />}
+              {questionsSpSubTab === 'reference' && (
+                <SpReferenceManager
+                  templates={templates}
+                  initialRumConfig={organization.preferences?.sepa_rum_config}
+                />
+              )}
               {questionsSpSubTab === 'mode_client' && <SpModeClientManager templates={templates} />}
               {questionsSpSubTab === 'preferences_produits' && (
                 <SpProduitPreferencesManager templates={templates} />

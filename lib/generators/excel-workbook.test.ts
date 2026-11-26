@@ -357,20 +357,21 @@ describe('fillExcelWorkbook', () => {
     const bytes = await fillExcelWorkbook(
       source,
       { client: { nom: 'SA' }, lignes: { mobiles: [{ numero: '0612345678' }] } },
-      { 'client.nom': 'SP', sp_reference: 'REF-42' },
+      { 'client.nom': 'SP', sp_reference: 'REF-42', sepa_rum: '00042' },
       {
-        sheetMappings: [{ sheetName: 'Offre', mapping: { 'client.nom': 'A2', sp_reference: ['B2', 'C2'] } }],
+        sheetMappings: [{ sheetName: 'Offre', mapping: { 'client.nom': 'A2', sp_reference: ['B2', 'C2'], sepa_rum: 'D2' } }],
         arrayMappings: [{ arrayId: 'lignes_mobiles', sheetName: 'Offre', startRow: 4, columnMapping: { numero: 'A' } }],
       },
     );
     const result = new ExcelJS.Workbook();
-    await result.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    await result.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteLength + bytes.byteOffset) as ArrayBuffer);
     const filled = result.getWorksheet('Offre')!;
     expect(filled.getCell('A1').value).toBe('Conservé');
     expect(filled.getCell('B1').value).toEqual({ formula: '1+1', result: 2 });
     expect(filled.getCell('A2').value).toBe('SA');
     expect(filled.getCell('B2').value).toBe('REF-42');
     expect(filled.getCell('C2').value).toBe('REF-42');
+    expect(filled.getCell('D2').value).toBe('00042');
     expect(filled.getCell('A4').value).toBe('0612345678');
   });
 
