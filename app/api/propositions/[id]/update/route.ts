@@ -11,6 +11,7 @@ import { syncSourceDocumentsAsAttachments } from '@/lib/propositions/source-docu
 import { isSaConfirmed, isRecord } from '@/lib/sa/direct-confirmation';
 import { clientExtractedData } from '@/lib/security/client-data';
 import { isDeepStrictEqual } from 'node:util';
+import { resolveOrganizationSubscriptionState } from '@/lib/stripe/subscriptions';
 
 export async function PATCH(
   request: NextRequest,
@@ -70,6 +71,27 @@ export async function PATCH(
     if (confirmed && (body.extracted_data !== undefined
       || (body.template_id !== undefined && body.template_id !== currentSaProposal.template_id))) {
       return NextResponse.json({ error: 'La SA est confirmée et ne peut plus être modifiée.' }, { status: 409 });
+    }
+
+    const alreadySansSa =
+      (isRecord(currentSaProposal.extracted_data) && currentSaProposal.extracted_data._sans_sa === true) ||
+      (isRecord(currentSaProposal.filled_data) && currentSaProposal.filled_data._sans_sa === true);
+    const requestsSansSa =
+      (isRecord(body.extracted_data) && body.extracted_data._sans_sa === true) ||
+      (isRecord(body.filled_data) && body.filled_data._sans_sa === true);
+
+    if (requestsSansSa && !alreadySansSa) {
+      const { data: orgRow } = await createServiceClient()
+        .from('organizations')
+        .select('preferences')
+        .eq('id', ctx.organizationId)
+        .maybeSingle();
+      if (!resolveOrganizationSubscriptionState(orgRow).canUseSansSa) {
+        return NextResponse.json(
+          { error: 'Le mode Proposition sans SA nécessite un abonnement mensuel actif.' },
+          { status: 403 },
+        );
+      }
     }
 
     // Mapper les champs selon le schéma de la BDD

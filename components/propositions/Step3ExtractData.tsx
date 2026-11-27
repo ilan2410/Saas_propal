@@ -25,14 +25,28 @@ import { isSaConfirmed } from '@/lib/sa/direct-confirmation';
 
 type UnknownRecord = Record<string, unknown>;
 
+interface UpgradePackSuggestion {
+  id: 'starter' | 'pro' | 'business';
+  label: string;
+  propositions_incluses: number;
+  prix_mensuel_ttc: number;
+  cout_unitaire_ttc: number;
+}
+
 interface ExtractionQuote {
   tarif: number;
+  tarif_hors_forfait?: number;
   surcharge: number;
   total_debit: number;
   sufficient: boolean;
   total_pages?: number;
   document_count?: number;
   credits?: number;
+  covered_by_subscription?: boolean;
+  is_hors_forfait?: boolean;
+  propositions_restantes_abonnement?: number;
+  abonnement_pack_label?: string | null;
+  next_upgrade_pack?: UpgradePackSuggestion | null;
 }
 
 const formatEur = (amount: number) => `${amount.toFixed(2).replace('.', ',')} €`;
@@ -69,11 +83,17 @@ export function Step3ExtractData({
   const [extractionStatus, setExtractionStatus] = useState<'idle' | 'extracting' | 'success' | 'error'>(initialExtractedData ? 'success' : 'idle');
   const [extractedData, setExtractedData] = useState<UnknownRecord | null>(initialExtractedData);
   const [error, setError] = useState<string>('');
-  const [creditsInfo, setCreditsInfo] = useState<{ restants: number; debite: number } | null>(null);
+  const [creditsInfo, setCreditsInfo] = useState<{
+    restants: number;
+    debite: number;
+    usedSubscriptionQuota?: boolean;
+    propositionsRestantesAbonnement?: number | null;
+  } | null>(null);
   const [requiresReview, setRequiresReview] = useState(initialControl?.status === 'review_required');
   const [reviewRequestedManually, setReviewRequestedManually] = useState(false);
   const [isCheckingCost, setIsCheckingCost] = useState(false);
   const [pendingQuote, setPendingQuote] = useState<ExtractionQuote | null>(null);
+  const [upgradeSuggestion, setUpgradeSuggestion] = useState<UpgradePackSuggestion | null>(null);
 
   // Devis avant envoi : solde suffisant ? supplément pour documents volumineux ?
   // Rien n'est débité ni envoyé à l'IA tant que l'utilisateur n'a pas confirmé.
@@ -81,6 +101,7 @@ export function Step3ExtractData({
     setIsCheckingCost(true);
     setError('');
     setPendingQuote(null);
+    setUpgradeSuggestion(null);
     try {
       const response = await fetch('/api/propositions/estimate-cost', {
         method: 'POST',
@@ -91,11 +112,20 @@ export function Step3ExtractData({
           proposition_id: propositionData.proposition_id,
         }),
       });
-      const quote = await response.json();
+      const quote: ExtractionQuote & { error?: string; details?: string } = await response.json();
       if (!response.ok) throw new Error(quote.details || quote.error || 'Estimation impossible');
+
+      if (quote.is_hors_forfait && quote.next_upgrade_pack) {
+        setUpgradeSuggestion(quote.next_upgrade_pack);
+      }
 
       if (!quote.sufficient) {
         const balance = typeof quote.credits === 'number' ? ` (solde : ${formatEur(quote.credits)})` : '';
+        if (quote.is_hors_forfait) {
+          throw new Error(
+            `Crédits insuffisants : votre quota mensuel d'abonnement est épuisé. En hors-forfait, cette proposition nécessite ${formatEur(quote.total_debit)}${balance}.`,
+          );
+        }
         throw new Error(`Crédits insuffisants : cette proposition nécessite ${formatEur(quote.total_debit)}${balance}.`);
       }
       if (quote.surcharge > 0) {
@@ -141,6 +171,9 @@ export function Step3ExtractData({
       }
 
       if (!response.ok) {
+        if (result.next_upgrade_pack) {
+          setUpgradeSuggestion(result.next_upgrade_pack);
+        }
         throw new Error(result.details || result.error || 'Erreur extraction');
       }
 
@@ -149,11 +182,19 @@ export function Step3ExtractData({
       setExtractionStatus('success');
       setRequiresReview(result.validation_status === 'review_required');
 
-      if (result.credits_restants !== undefined && result.montant_debite !== undefined) {
+      if (result.credits_restants !== undefined || result.used_subscription_quota) {
         setCreditsInfo({
-          restants: result.credits_restants,
-          debite: result.montant_debite,
+          restants: result.credits_restants ?? 0,
+          debite: result.montant_debite ?? 0,
+          usedSubscriptionQuota: Boolean(result.used_subscription_quota),
+          propositionsRestantesAbonnement:
+            typeof result.propositions_restantes_abonnement === 'number'
+              ? result.propositions_restantes_abonnement
+              : null,
         });
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('force-credits-refresh'));
       }
 
       updatePropositionData({
@@ -355,10 +396,34 @@ export function Step3ExtractData({
               </div>
               {creditsInfo && (
                 <span className="text-xs font-medium text-emerald-800/80 tabular-nums">
-                  -{formatEur(creditsInfo.debite)} · Solde : {formatEur(creditsInfo.restants)}
+                  {creditsInfo.usedSubscriptionQuota
+                    ? `1 proposition déduite du pack${
+                        typeof creditsInfo.propositionsRestantesAbonnement === 'number'
+                          ? ` (${creditsInfo.propositionsRestantesAbonnement} restante${creditsInfo.propositionsRestantesAbonnement > 1 ? 's' : ''} ce mois)`
+                          : ''
+                      }${creditsInfo.debite > 0 ? ` · Supplément : -${formatEur(creditsInfo.debite)}` : ''}`
+                    : `-${formatEur(creditsInfo.debite)} · Solde : ${formatEur(creditsInfo.restants)}`}
                 </span>
               )}
             </div>
+
+            {upgradeSuggestion && !creditsInfo?.usedSubscriptionQuota && (
+              <div className="mx-auto mb-6 flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
+                <div className="text-xs text-indigo-950">
+                  <strong>Quota mensuel dépassé (hors-forfait) :</strong> cette proposition a été débitée sur vos crédits au tarif normal. Économisez sur vos prochaines propositions en passant au{' '}
+                  <strong>{upgradeSuggestion.label}</strong> ({upgradeSuggestion.propositions_incluses} propositions SA/mois à{' '}
+                  {formatEur(upgradeSuggestion.cout_unitaire_ttc)}/prop).
+                </div>
+                <a
+                  href="/credits"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Passer au {upgradeSuggestion.label}
+                </a>
+              </div>
+            )}
 
             {isReviewOpen && invoiceAnalysis && propositionData.proposition_id && (
               <div className="mb-8 max-w-5xl mx-auto">
@@ -478,9 +543,22 @@ export function Step3ExtractData({
                     <p className="text-sm text-amber-800 mb-3">
                       Votre solde de crédits est insuffisant pour effectuer cette extraction.
                     </p>
-                    <p className="text-sm text-amber-700">
-                      💡 Contactez votre administrateur pour recharger votre compte.
-                    </p>
+                    <div className="flex flex-wrap gap-3 mt-4">
+                      {upgradeSuggestion && (
+                        <a
+                          href="/credits"
+                          className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                        >
+                          Passer au {upgradeSuggestion.label} ({upgradeSuggestion.propositions_incluses} props — {formatEur(upgradeSuggestion.cout_unitaire_ttc)}/prop)
+                        </a>
+                      )}
+                      <a
+                        href="/credits"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 text-white text-sm font-semibold rounded-xl hover:bg-amber-700 transition-colors shadow-sm"
+                      >
+                        Recharger mes crédits ou gérer mon abonnement
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>

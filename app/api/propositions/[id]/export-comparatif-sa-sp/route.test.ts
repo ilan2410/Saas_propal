@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   proposal: { id: 'proposal-a', organization_id: 'org-a', created_by: 'member-a',
     nom_client: 'Client Test', template_id: 'template-a', extracted_data: {}, filled_data: {},
     sp_reponses: [], suggestions_sp_completes: null } as Record<string, unknown>,
+  templateConfig: {} as Record<string, unknown>,
   serviceReads: vi.fn(), filters: vi.fn(),
 }));
 
@@ -40,7 +41,7 @@ vi.mock('@/lib/supabase/server', () => {
         const visible = Object.entries(filters).every(([key, value]) => state.proposal[key] === value);
         return { data: visible ? state.proposal : null, error: visible ? null : { code: 'PGRST116' } };
       }
-      return { data: table === 'proposition_templates' ? { file_config: {} } : [], error: null };
+      return { data: table === 'proposition_templates' ? { file_config: state.templateConfig } : [], error: null };
     };
     const query = {
       select: (columns: string) => { projection = columns; return query; },
@@ -65,6 +66,7 @@ beforeEach(() => {
   state.user = { id: 'member-a' }; state.role = 'commercial';
   state.download = true; state.viewAll = false; state.orgError = false;
   state.proposal.organization_id = 'org-a'; state.proposal.created_by = 'member-a';
+  state.templateConfig = {};
   state.serviceReads.mockClear(); state.filters.mockClear();
 });
 
@@ -118,6 +120,10 @@ describe('SA/SP exports after private organization column migration', () => {
   it('does not misreport configuration failures as a missing proposal', async () => {
     state.orgError = true;
     expect((await request('word')).status).toBe(500);
+  });
+  it.each(['word', 'excel'])('rejects %s export when comparatif_sa_sp_actif is disabled on template', async (format) => {
+    state.templateConfig = { comparatif_sa_sp_actif: false };
+    expect((await request(format)).status).toBe(403);
   });
   it('also keeps the suggestions export working with private preferences', async () => {
     const response = await exportSuggestions(new NextRequest('https://app.test/api/propositions/proposal-a/export-comparatif', {

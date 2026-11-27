@@ -7,6 +7,8 @@ import { formatExcelValue, parseExcelNumber } from './excel-values';
 import { rewriteExcelFormula } from './excel-formulas';
 import { applySaEdit, getSaEditableLines } from '@/lib/sp/saCartEdit';
 import { buildSaWordData } from './word-data-utils';
+import { buildPropositionBaseData } from './base-data';
+import type { SuggestionsSpCompletes } from '@/types';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -29,6 +31,55 @@ const tableMapping = {
 };
 
 describe('fillExcelWorkbook', () => {
+  it('mappe les deux tableaux SP et la remise mensuelle comme nombres', async () => {
+    const source = await sourceWorkbook();
+    const donnees = {};
+    const baseData = buildPropositionBaseData({
+      template: { id: 'excel', file_type: 'excel', file_url: '', file_config: {}, champs_actifs: [] },
+      donnees, organization_id: 'org-1', proposition_id: 'prop-1',
+      suggestions_sp_completes: {
+        sp_lignes_fixes: [{ _prix_propose_raw: 75, _prix_avant_remise_operateur_raw: 100 }],
+        sp_total_mensuel_final: '75,00 €',
+      } as SuggestionsSpCompletes,
+    });
+    const spreadsheet = await fillExcelWorkbook(source, donnees, baseData, {
+      sheetMappings: [{ sheetName: 'Offre', mapping: { sp_total_mensuel_final: 'B12' } }],
+      arrayMappings: [
+        { ...tableMapping, arrayId: 'sp_synthese_categories', columnMapping: { designation: 'A', prix_mensuel_ht: 'B' } },
+        { ...tableMapping, arrayId: 'sp_synthese_categories_avec_remises', startRow: 8,
+          columnMapping: { designation: 'A', prix_mensuel_ht: 'B' } },
+      ],
+    });
+    const sheet = (await loadResult(spreadsheet)).getWorksheet('Offre')!;
+    expect([sheet.getCell('A4').value, sheet.getCell('B4').value]).toEqual(['Abonnements fixes', 75]);
+    expect([sheet.getCell('A8').value, sheet.getCell('B8').value]).toEqual(['Abonnements fixes', 100]);
+    expect([sheet.getCell('A9').value, sheet.getCell('B9').value]).toEqual(['Remises', -25]);
+    expect(sheet.getCell('B12').value).toBe(75);
+  });
+
+  it.each([false, true])('écrit les catégories SA et le total mensuel en chiffres (remises séparées : %s)', async (avecRemises) => {
+    const source = await sourceWorkbook();
+    const donnees = {
+      situation_actuelle: {
+        total_loyer_mensuel: 208.15,
+        lignes: [{ type: 'internet', libelle: 'Fibre', tarif_brut_mensuel: 246.38, tarif_net_mensuel: 206.38 }],
+        charges_variables: [{ libelle: 'Hors forfait', montant: 1.77 }],
+      },
+    };
+    const spreadsheet = await fillExcelWorkbook(source, donnees, buildSaWordData(donnees), {
+      sheetMappings: [{ sheetName: 'Offre', mapping: { 'situation_actuelle.total_loyer_mensuel': 'B8' } }],
+      arrayMappings: [{ ...tableMapping, maxRows: 3,
+        arrayId: avecRemises ? 'sa_synthese_categories_avec_remises' : 'sa_synthese_categories',
+        columnMapping: { designation: 'A', prix_mensuel_ht: 'B' },
+      }],
+    });
+    const sheet = (await loadResult(spreadsheet)).getWorksheet('Offre')!;
+    expect([sheet.getCell('A4').value, sheet.getCell('B4').value]).toEqual(['Abonnements internet', avecRemises ? 246.38 : 206.38]);
+    expect([sheet.getCell('A5').value, sheet.getCell('B5').value]).toEqual(['Frais variables', 1.77]);
+    expect([sheet.getCell('A6').value, sheet.getCell('B6').value]).toEqual(avecRemises ? ['Remises', -40] : [null, null]);
+    expect(sheet.getCell('B8').value).toBe(208.15);
+  });
+
   it('conserve les bordures externes des fusions sur les lignes déplacées et répétées', async () => {
     const right = { style: 'medium' as const, color: { argb: 'FF999999' } };
     const source = await sourceWorkbook((_, sheet) => {

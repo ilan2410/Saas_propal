@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { CatalogueCategorie, CatalogueProduit, SpConfigRemises, SpQuestion, SuggestionsSpCompletes } from '@/types';
-import { calculateCartSummary } from './calculateCart';
+import type { CatalogueCategorie, CatalogueProduit, SpConfigRemises, SpGroupeConditions, SpQuestion, SuggestionsSpCompletes } from '@/types';
+import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID } from './calculateCart';
+import { evaluateGroupes } from './evaluateConditions';
+import { evaluateObjectifsForRender } from './evaluateObjectifs';
+import { renderClauses } from './renderClauses';
 import { updateCartLinePriceOrQuantity } from './cartLineEdits';
 import { buildSolutionProposeeLines } from './buildExportSaSpData';
 import { orderProductsByPreference } from './productTableOrder';
 import { repairSpCompletesFromQuestionnaire } from './repairSpCompletes';
 import { buildSpWordData } from '@/lib/generators/sp-word-data';
-import { calculerBaseLoyer, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_BAREME } from './calculLoyer';
+import { calculerBaseLoyer, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_BAREME, DEFAULT_CONFIG_LOYER } from './calculLoyer';
 import { calculerPrixRemiseProduit, getEligibleDiscountProducts, resolveRemiseProduit } from './evaluateDiscountRules';
 
 function product(
@@ -46,6 +49,164 @@ function question(id: string): SpQuestion {
     priorite_ia: 'normale',
   };
 }
+
+describe('Synthèses mensuelles SP', () => {
+  it.each(['separe', 'tout_compris'] as const)('respecte le total %s avec remises et achats ponctuels financés', (mode) => {
+    const catalogue = [
+      product('mobile', 'Forfait', 'mobile', 'mensuel', 100),
+      product('routeur', 'Routeur loué', 'equipement', 'mensuel', 15),
+      product('poste', 'Poste acheté', 'equipement', 'unique', 100),
+    ];
+    const reponses = [
+      ...catalogue.map((item) => ({ question_id: `manual_${item.id}`, valeur: item.id })),
+      { question_id: DIRECT_REMISE_PRODUITS_QUESTION_ID, valeur: '{"mobile":"80"}' },
+      { question_id: 'sp_remise_abonnements_promo', valeur: '-5' },
+    ];
+    const config = { ...DEFAULT_CONFIG_LOYER, mode_total_mensuel: mode, mois_offerts_actifs: false,
+      baremes: [{ ...DEFAULT_BAREME, taux_durees: [{ duree_mois: 63, taux_loyer: 0.3, mois_offerts: 0, trimestres: 21 }] }],
+    };
+    const cart = calculateCartSummary(reponses, [], catalogue, {}, config, undefined, undefined, true);
+    const sp = repairSpCompletesFromQuestionnaire(null, reponses, [], catalogue, {}, config, undefined, undefined, undefined, undefined, { cart });
+    const data = buildSpWordData(sp, undefined, { cart, modeTotalMensuel: mode });
+    const euro = (value: number) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(value);
+    const loyer = { designation: 'Loyer mensuel', prix_mensuel_ht: euro(10) };
+    expect(data.sp_total_mensuel_final).toBe(euro(mode === 'separe' ? 100 : 10));
+    expect(data.sp_synthese_categories).toEqual(mode === 'separe' ? [
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(80) },
+      { designation: 'Matériel et locations', prix_mensuel_ht: euro(15) },
+      loyer,
+      { designation: 'Autres éléments', prix_mensuel_ht: euro(-5) },
+    ] : [loyer]);
+    expect(data.sp_synthese_categories_avec_remises).toEqual(mode === 'separe' ? [
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(100) },
+      { designation: 'Matériel et locations', prix_mensuel_ht: euro(15) },
+      loyer,
+      { designation: 'Remises', prix_mensuel_ht: euro(-25) },
+    ] : [loyer]);
+  });
+});
+
+describe('Conditions du panier SP', () => {
+  const fibre = product('fibre', 'Fibre Pro 1 Gb/s', 'internet', 'mensuel', 60);
+  const catalogue = [fibre];
+  const conditionProduit: SpGroupeConditions = {
+    id: 'groupe',
+    conditions: [{
+      id: 'fibre',
+      source: 'catalogue',
+      filtre_catalogue: { produits_ids: [fibre.id] },
+      operateur: 'quantite_superieure',
+      valeur: 1,
+    }],
+  };
+  const secours = { ...DEFAULT_BAREME, id: 'secours', ordre: 0, taux_durees: [{ duree_mois: 63, taux_loyer: 0.03, mois_offerts: 1, trimestres: 21 }] };
+  const conditionnel = {
+    ...DEFAULT_BAREME, id: 'fibre', ordre: 1, groupes_conditions: [conditionProduit],
+    taux_durees: [{ duree_mois: 63, taux_loyer: 0.06, mois_offerts: 2, trimestres: 8 }],
+  };
+
+  it.each([
+    { modeDirect: true, instanceId: 'manual_1', questions: [] },
+    { modeDirect: false, instanceId: 'offre', questions: [question('offre')] },
+  ])('applique la condition aux mois offerts seulement (modeDirect=$modeDirect)', ({ modeDirect, instanceId, questions }) => {
+    const reponses = [
+      { question_id: instanceId, valeur: fibre.id },
+      { question_id: `quantite_${instanceId}`, valeur: JSON.stringify({ [fibre.id]: '2' }) },
+    ];
+    const config = { ...DEFAULT_CONFIG_LOYER, baremes: [secours, conditionnel] };
+    const fraisFinances = [
+      { question_id: 'sp_marge_calculee', valeur: '300' },
+      { question_id: 'sp_total_indemnites', valeur: '200' },
+    ];
+    const avecDeuxFibres = calculateCartSummary([...reponses, ...fraisFinances], questions, catalogue, {}, config, undefined, undefined, modeDirect);
+    const avecUneFibre = calculateCartSummary([reponses[0], ...fraisFinances], questions, catalogue, {}, config, undefined, undefined, modeDirect);
+    expect(avecDeuxFibres).toMatchObject({
+      indemnites: 200, marge: 300, remiseMoisOffert: 240, baseLoyer: 740,
+      loyer: { taux_utilise: 0.03, trimestres: 21, mois_offerts: 2, loyer_mensuel: 8 },
+    });
+    expect(avecUneFibre).toMatchObject({
+      indemnites: 200, marge: 300, remiseMoisOffert: 60, baseLoyer: 560,
+      loyer: { taux_utilise: 0.03, trimestres: 21, mois_offerts: 1, loyer_mensuel: 6 },
+    });
+  });
+
+  it('garde le financement quand le seul barème a une condition non satisfaite', () => {
+    const config = { ...DEFAULT_CONFIG_LOYER, baremes: [conditionnel] };
+    const reponses = [
+      { question_id: 'sp_marge_calculee', valeur: '300' },
+      { question_id: 'sp_total_indemnites', valeur: '200' },
+    ];
+    const cart = calculateCartSummary(reponses, [], catalogue, {}, config, undefined, undefined, true);
+    expect(cart).toMatchObject({
+      indemnites: 200, marge: 300, remiseMoisOffert: 0, baseLoyer: 500,
+      loyer: { taux_utilise: 0.06, trimestres: 8, mois_offerts: 0, loyer_mensuel: 10 },
+    });
+  });
+
+  it('désactive une condition de réponse vide en mode direct, y compris dans un groupe OU', () => {
+    const groupe: SpGroupeConditions = {
+      ...conditionProduit,
+      logique_groupe: 'OU',
+      conditions: [
+        ...conditionProduit.conditions,
+        { id: 'ancienne', source: 'reponse_question', question_id: 'ancienne-question', operateur: 'vide' },
+      ],
+    };
+    expect(evaluateGroupes([groupe], 'ET', [], {}, null, catalogue, { modeDirect: true, panier: [] })).toBe(false);
+    expect(evaluateGroupes([groupe], 'ET', [], {}, null, catalogue, { modeDirect: false, panier: [] })).toBe(true);
+  });
+
+  it('évalue les objectifs et les clauses après un ajout automatique en mode direct', () => {
+    const routeur = product('routeur', 'Routeur', 'equipement', 'unique', 120);
+    const catalogueOffre = [...catalogue, routeur];
+    const reponses = [
+      { question_id: 'manual_fibre', valeur: fibre.id },
+      { question_id: 'quantite_manual_fibre', valeur: '2' },
+    ];
+    const preferences = {
+      produits_fixes_ids: [],
+      regles_auto: [{
+        id: 'routeur-inclus',
+        nom: 'Routeur inclus',
+        actif: true,
+        produits_ids: [routeur.id],
+        groupes_conditions: [conditionProduit],
+        logique_declencheur: 'ET' as const,
+      }],
+    };
+    const groupes = [{ ...conditionProduit, conditions: [{
+      ...conditionProduit.conditions[0],
+      operateur: 'non_vide' as const,
+      filtre_catalogue: { produits_ids: [routeur.id] },
+    }] }];
+    const message = { id: 'message', ordre: 1, label: 'Message', texte: 'Routeur inclus', groupes_conditions: groupes, logique_conditions: 'ET' as const };
+    const objectif = { id: 'objectif', template_id: 'template-1', ordre: 1, actif: true, titre: 'Offre', question_id: '', messages: [message] };
+    const clause = { ...message, ordre: 1, actif: true, libelle: 'Routeur', cle_variable: 'routeur', portee: 'global' as const };
+    const panier = calculateCartSummary(reponses, [], catalogueOffre, {}, undefined, undefined, preferences, true).lines;
+    const context = { modeDirect: true, panier };
+    expect(evaluateObjectifsForRender([objectif], 'template-1', reponses, null, catalogueOffre, context)[0]?.textes).toEqual(['Routeur inclus']);
+    expect(renderClauses([clause], null, reponses, {}, catalogueOffre, context).sp_clause_routeur).toBe('Routeur inclus');
+  });
+
+  it('rend une remise éligible pour un produit ajouté automatiquement au panier', () => {
+    const catalogueAvecRemise: CatalogueProduit[] = [{ ...fibre, remise_type: 'fixe', remise_valeur: 5 }];
+    const panier = calculateCartSummary([], [], catalogueAvecRemise, {}, undefined, undefined, {
+      produits_fixes_ids: [fibre.id],
+      regles_auto: [],
+    }, true).lines;
+    const rules = [{
+      id: 'remise',
+      nom: 'Remise fibre',
+      actif: true,
+      groupes_conditions: [{ ...conditionProduit, conditions: [
+        { ...conditionProduit.conditions[0], operateur: 'non_vide' as const },
+      ] }],
+    }];
+    expect(getEligibleDiscountProducts({
+      rules, products: catalogueAvecRemise, reponses: [], donneesExtraites: {}, context: { modeDirect: true, panier },
+    }).map((product) => product.id)).toEqual([fibre.id]);
+  });
+});
 
 describe('calculateCartSummary — quantités des options', () => {
   const parent = product('fibre', 'Fibre', 'internet', 'mensuel', 50);

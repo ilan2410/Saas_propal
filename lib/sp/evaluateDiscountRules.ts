@@ -1,5 +1,6 @@
 import type { CatalogueProduit, SpConfigRemises, SpQuestion, SpQuestionReponse, SpRegleRemise, SpPreferencesProduits } from '@/types';
-import { evaluateQuestionVisibility, evaluateGroupes } from './evaluateConditions';
+import { evaluateGroupes, type SpConditionContext } from './evaluateConditions';
+import { calculateCartSummary } from './calculateCart';
 
 export function resolveRemiseProduit(
   product: CatalogueProduit,
@@ -149,43 +150,41 @@ export function getEligibleDiscountProducts(params: {
   donneesExtraites: Record<string, unknown>;
   spPreferencesProduits?: SpPreferencesProduits;
   spConfigRemises?: SpConfigRemises;
+  questions?: SpQuestion[];
+  context?: SpConditionContext;
 }): CatalogueProduit[] {
-  const { rules, products, reponses, donneesExtraites, spPreferencesProduits, spConfigRemises } = params;
+  const { rules, products, reponses, donneesExtraites, spPreferencesProduits, spConfigRemises, questions, context } = params;
   if (spConfigRemises?.actif === false) return [];
-  const selectedNames = selectedProductKeysFromResponses(reponses, products);
-  addAutoProductNames(selectedNames, spPreferencesProduits, products, reponses, donneesExtraites);
+  const panier = context?.panier ?? (questions
+    ? calculateCartSummary(reponses, questions, products, donneesExtraites, undefined, undefined, spPreferencesProduits, context?.modeDirect).lines
+    : undefined);
+  const selectedIds = panier && new Set(panier.map((line) => line.produitId));
+  const selectedNames = selectedIds ? undefined : selectedProductKeysFromResponses(reponses, products);
+  if (selectedNames) addAutoProductNames(selectedNames, spPreferencesProduits, products, reponses, donneesExtraites);
   const activeRules = rules.filter((rule) => rule.actif);
-  if (selectedNames.size === 0) return [];
+  if ((selectedIds ?? selectedNames)?.size === 0) return [];
 
   return products.map((product) => resolveRemiseProduit(product, spConfigRemises)).filter((product) => {
     if (!product.actif) return false;
     if (product.type_frequence !== 'mensuel') return false;
     if (product.remise_valeur == null || !Number.isFinite(product.remise_valeur)) return false;
-    if (
-      !selectedNames.has(product.nom.trim().toLowerCase()) &&
-      !selectedNames.has(product.id.trim().toLowerCase())
-    ) {
-      return false;
-    }
+    const selected = selectedIds
+      ? selectedIds.has(product.id)
+      : selectedNames?.has(product.nom.trim().toLowerCase()) || selectedNames?.has(product.id.trim().toLowerCase());
+    if (!selected) return false;
 
     if (activeRules.length === 0) return true;
     return activeRules.some((rule) => {
       if (!ruleTargetsProduct(rule, product)) return false;
-      const fakeQuestion: SpQuestion = {
-        id: `discount_${rule.id}`,
-        template_id: '',
-        ordre: 0,
-        actif: true,
-        libelle: rule.nom,
-        source: 'aucune',
-        groupes_conditions: rule.groupes_conditions,
-        logique_declencheur: rule.logique_declencheur ?? 'ET',
-        affichage: 'oui_non',
-        obligatoire: false,
-        consequences: [],
-        priorite_ia: 'normale',
-      };
-      return evaluateQuestionVisibility(fakeQuestion, reponses, donneesExtraites, products);
+      return evaluateGroupes(
+        rule.groupes_conditions,
+        rule.logique_declencheur,
+        reponses,
+        donneesExtraites,
+        undefined,
+        products,
+        { modeDirect: context?.modeDirect, panier },
+      );
     });
   });
 }

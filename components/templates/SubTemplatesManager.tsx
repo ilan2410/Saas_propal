@@ -14,12 +14,14 @@ export function SubTemplatesManager({ templateId, organizationId, canManage = fa
  const [error, setError] = useState('');
  const [busy, setBusy] = useState(false);
  const [enabled, setEnabled] = useState(false);
+ const [comparatifEnabled, setComparatifEnabled] = useState(false);
  const draftRef = useRef(draft);
  const url = '/api/templates/' + templateId + '/sub-templates' + (organizationId ? '?organizationId=' + encodeURIComponent(organizationId) : '');
  const load = useCallback(async () => {
   const res = await fetch(url); const data = await res.json();
   if (!res.ok) throw new Error(data.error);
   setEnabled(data.enabled); setChildren(data.sub_templates); setParent(data.parent); setMode(data.mode);
+  setComparatifEnabled((data.parent?.file_config as Record<string, unknown> | undefined)?.comparatif_sa_sp_actif === true);
  }, [url]);
  useEffect(() => { load().catch(e => setError(e.message)); }, [load]);
  function update(patch: Partial<TemplateData>) {
@@ -72,7 +74,20 @@ export function SubTemplatesManager({ templateId, organizationId, canManage = fa
    setEnabled(data.enabled); setDraft(null); draftRef.current = null;
   } catch(e) { setError(e instanceof Error ? e.message : 'Activation impossible'); } finally { setBusy(false); }
  }
+ async function toggleComparatif() {
+  setBusy(true); setError('');
+  try {
+   const res = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comparatif_sa_sp_actif: !comparatifEnabled }) });
+   const data = await res.json(); if (!res.ok) throw new Error(data.error);
+   setComparatifEnabled(data.comparatif_sa_sp_actif);
+   setParent(prev => prev ? { ...prev, file_config: { ...(prev.file_config ?? {}), comparatif_sa_sp_actif: data.comparatif_sa_sp_actif } } : prev);
+  } catch(e) { setError(e instanceof Error ? e.message : 'Activation impossible'); } finally { setBusy(false); }
+ }
  return <div className="space-y-4">
+  <div className="flex items-center justify-between gap-4 py-3 border-b border-gray-200">
+   <div><h2 id={'comparatif-sa-sp-label-' + templateId} className="text-lg font-semibold text-gray-900">Activer les fichiers de comparaison SA/SP</h2><p className="mt-1 text-sm text-gray-500">Afficher les boutons « SA/SP Excel » et « SA/SP Word » dans la fiche de proposition.</p></div>
+   <button type="button" role="switch" aria-checked={comparatifEnabled} aria-labelledby={'comparatif-sa-sp-label-' + templateId} disabled={busy || !parent || !canManage} onClick={toggleComparatif} className={'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:opacity-50 ' + (comparatifEnabled ? 'bg-slate-900' : 'bg-gray-300')}><span className={'inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ' + (comparatifEnabled ? 'translate-x-5' : 'translate-x-0.5')} /></button>
+  </div>
   <div className="flex items-center justify-between gap-4 py-3">
    <div><h2 id={'sub-templates-label-' + templateId} className="text-lg font-semibold text-gray-900">Activer les sous-templates</h2><p className="mt-1 text-sm text-gray-500">Joindre des documents annexes à ce template.</p></div>
    <button type="button" role="switch" aria-checked={enabled} aria-labelledby={'sub-templates-label-' + templateId} disabled={busy || !parent || !canManage} onClick={toggleEnabled} className={'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:opacity-50 ' + (enabled ? 'bg-slate-900' : 'bg-gray-300')}><span className={'inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ' + (enabled ? 'translate-x-5' : 'translate-x-0.5')} /></button>

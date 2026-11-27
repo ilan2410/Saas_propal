@@ -8,7 +8,7 @@ import type {
   SpQuestionReponse,
 } from '@/types';
 import type { SpCartSummary } from './calculateCart';
-import { calculateSaCartSummary, type SaCartLine } from './calculateSaCart';
+import { billableSaCartLines, calculateSaCartSummary, type SaCartLine } from './calculateSaCart';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -246,21 +246,7 @@ function buildSaLinesRaw(donneesExtraites: Record<string, unknown>): SaLineRaw[]
   // On s'appuie sur le panier SA (source de vérité du Total mensuel SA)
   // pour garantir que la somme du tableau = total panier SA.
   const summary = calculateSaCartSummary(donneesExtraites);
-  return summary.details
-    .filter((l) => {
-      // Charges variables : dans le tableau seulement si elles sont comptées
-      // dans le total (sinon elles y figurent à titre purement indicatif).
-      if (l.categorie === 'variable') return summary.chargesVariablesIncluses;
-      // Quand aboPrimary (totalFromOfficiel=true), seules les catégories
-      // 'abonnement' et 'location' contribuent au totalMensuel : les lignes
-      // (fixe/mobile/internet/autre) sont dans details à titre informatif.
-      // On les exclut pour garantir somme(tableau) = totalMensuel du panier SA.
-      if (summary.totalFromOfficiel) {
-        return l.categorie === 'abonnement' || l.categorie === 'location';
-      }
-      return true;
-    })
-    .map((cartLine) => enrichSaLine(cartLine, donneesExtraites));
+  return billableSaCartLines(summary).map((cartLine) => enrichSaLine(cartLine, donneesExtraites));
 }
 
 /**

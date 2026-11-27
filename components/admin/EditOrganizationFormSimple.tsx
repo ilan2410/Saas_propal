@@ -2,9 +2,15 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, Save, Building2, Mail, Briefcase, CreditCard, Wallet, Shield } from 'lucide-react';
+import { Loader2, Save, Building2, Mail, Briefcase, CreditCard, Wallet, Shield, Sparkles } from 'lucide-react';
 import type { ClientConfigPermissions } from '@/types';
 import { CLIENT_CONFIG_PERMISSION_KEYS, resolveClientConfigPermissions } from '@/lib/security/client-data';
+import {
+  DEFAULT_TARIF_PAR_PROPOSITION,
+  resolveOrganizationSubscriptionState,
+  SUBSCRIPTION_PACKS,
+  type SubscriptionPlanId,
+} from '@/lib/stripe/subscriptions';
 
 const CLIENT_PERMISSION_LABELS: Array<{ key: keyof ClientConfigPermissions; label: string; group: string }> = [
   { key: 'templates', label: 'Onglet Templates (création / modification de templates)', group: 'Templates' },
@@ -49,13 +55,21 @@ export function EditOrganizationFormSimple({ organization }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const initialSubState = resolveOrganizationSubscriptionState(organization);
+
   const [formData, setFormData] = useState({
     nom: organization.nom || '',
     email: organization.email || '',
     secteur: organization.secteur || 'telephonie',
     credits: organization.credits || 0,
-    tarif_par_proposition: organization.tarif_par_proposition || 5,
+    tarif_par_proposition: organization.tarif_par_proposition || DEFAULT_TARIF_PAR_PROPOSITION,
     client_config_permissions: resolveClientConfigPermissions(organization.preferences),
+    abonnement: {
+      pack_id: (initialSubState.isActive ? initialSubState.packId : null) as SubscriptionPlanId | null,
+      actif: initialSubState.isActive,
+      propositions_utilisees: initialSubState.propositionsUtilisees,
+      reset_periode: false,
+    },
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -226,9 +240,125 @@ export function EditOrganizationFormSimple({ organization }: Props) {
               <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500">€</span>
             </div>
             <p className="text-sm text-gray-500 mt-2">
-              Montant déduit pour chaque proposition générée
+              Montant déduit pour chaque proposition générée (ou en hors-forfait d&apos;abonnement)
             </p>
           </div>
+        </div>
+
+        {/* Gestion manuelle de l'abonnement */}
+        <div className="mt-6 pt-6 border-t border-gray-200 space-y-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-indigo-600" />
+            <h3 className="text-base font-bold text-gray-900">
+              Abonnement mensuel &amp; Mode Proposition sans SA
+            </h3>
+          </div>
+          <p className="text-xs text-gray-600">
+            Lorsqu&apos;un abonnement est actif, le client dispose d&apos;un quota mensuel de propositions avec SA et le mode Proposition sans SA est automatiquement activé et gratuit.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setFormData({
+                  ...formData,
+                  abonnement: {
+                    ...formData.abonnement,
+                    pack_id: null,
+                    actif: false,
+                  },
+                })
+              }
+              className={`p-3 rounded-lg border-2 text-left transition-all ${
+                !formData.abonnement.actif || !formData.abonnement.pack_id
+                  ? 'border-gray-800 bg-gray-50'
+                  : 'border-gray-200 hover:border-gray-300'
+              }`}
+            >
+              <p className="text-sm font-bold text-gray-900">Sans abonnement</p>
+              <p className="text-xs text-gray-500 mt-1">Mode recharge de crédits uniquement</p>
+            </button>
+
+            {SUBSCRIPTION_PACKS.map((pack) => {
+              const selected = formData.abonnement.actif && formData.abonnement.pack_id === pack.id;
+              return (
+                <button
+                  key={pack.id}
+                  type="button"
+                  onClick={() =>
+                    setFormData({
+                      ...formData,
+                      abonnement: {
+                        ...formData.abonnement,
+                        pack_id: pack.id,
+                        actif: true,
+                      },
+                    })
+                  }
+                  className={`p-3 rounded-lg border-2 text-left transition-all ${
+                    selected
+                      ? 'border-indigo-600 bg-indigo-50/60'
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <p className="text-sm font-bold text-gray-900">{pack.label}</p>
+                  <p className="text-xs font-semibold text-indigo-700 mt-0.5">
+                    {pack.prix_mensuel_ttc} € TTC / mois
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {pack.propositions_incluses} props SA ({pack.cout_unitaire_ttc.toFixed(2).replace('.', ',')} €/prop) + Sans SA gratuit
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {formData.abonnement.actif && formData.abonnement.pack_id && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-indigo-50/50 border border-indigo-100 rounded-lg p-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Propositions avec SA déjà consommées ce mois-ci
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={formData.abonnement.propositions_utilisees}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      abonnement: {
+                        ...formData.abonnement,
+                        propositions_utilisees: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                />
+              </div>
+              <div className="flex items-end">
+                <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer pb-2">
+                  <input
+                    type="checkbox"
+                    checked={formData.abonnement.reset_periode}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        abonnement: {
+                          ...formData.abonnement,
+                          reset_periode: e.target.checked,
+                          ...(e.target.checked ? { propositions_utilisees: 0 } : {}),
+                        },
+                      })
+                    }
+                    className="w-4 h-4 rounded text-indigo-600"
+                  />
+                  Redémarrer une nouvelle période mensuelle aujourd&apos;hui (remise à zéro du compteur)
+                </label>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

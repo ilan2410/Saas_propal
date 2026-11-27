@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, type ComponentType } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Organization, Proposition, PropositionTemplate, StripeTransaction, SpCustomization, SpOutputFormat, SpLogoSize, SpLogoPosition, SpTextAlignment, CatalogueProduit, SpQuestion, ClientConfigPermissions } from '@/types';
+import { Organization, Proposition, PropositionTemplate, StripeTransaction, SpCustomization, SpOutputFormat, SpLogoSize, SpLogoPosition, SpTextAlignment, ClientConfigPermissions } from '@/types';
 import { DEFAULT_CLIENT_CONFIG_PERMISSIONS } from '@/lib/security/client-data';
 import type { OrgRole, OrgPermissions } from '@/lib/auth/org-context';
 import { Button } from '@/components/ui/button';
@@ -452,8 +452,6 @@ export default function SettingsPage({
   const [isSpBgSaving, setIsSpBgSaving] = useState(false);
   const [isSpBgUploading, setIsSpBgUploading] = useState(false);
 
-  const [discountProducts, setDiscountProducts] = useState<CatalogueProduit[]>([]);
-  const [discountQuestions, setDiscountQuestions] = useState<SpQuestion[]>([]);
   // Appearance State
   const [appearance, setAppearance] = useState<{
     theme: ThemePreference;
@@ -494,30 +492,6 @@ export default function SettingsPage({
     document.documentElement.dataset.theme = appearance.theme;
     document.documentElement.dataset.density = appearance.densite;
   }, [appearance.theme, appearance.densite]);
-
-  useEffect(() => {
-    if (activeTab !== 'sp-remises') return;
-    let cancelled = false;
-    const loadProducts = async () => {
-      try {
-        const res = await fetch('/api/catalogue');
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled && res.ok && Array.isArray(data?.produits)) setDiscountProducts(data.produits as CatalogueProduit[]);
-        const questionResults = await Promise.all(
-          templates.map((template) =>
-            fetch(`/api/templates/${template.id}/sp-questions`).then((r) => r.json()).catch(() => ({ questions: [] }))
-          )
-        );
-        if (!cancelled) {
-          setDiscountQuestions(questionResults.flatMap((result) => result.questions ?? []) as SpQuestion[]);
-        }
-      } catch {
-        if (!cancelled) setDiscountProducts([]);
-      }
-    };
-    loadProducts();
-    return () => { cancelled = true; };
-  }, [activeTab, templates]);
 
   const handleTabChange = (tab: TabId) => {
     setActiveTab(tab);
@@ -2999,7 +2973,7 @@ export default function SettingsPage({
                 <div>
                   <h3 className="text-base font-semibold text-gray-900">Barèmes de calcul de loyer</h3>
                   <p className="text-sm text-gray-500 mt-1">
-                    Définissez un ou plusieurs barèmes de taux par durée, avec des conditions de déclenchement optionnelles. Le premier barème dont les conditions correspondent est appliqué.
+                    Le premier barème définit les taux et les trimestres du financement. Ajoutez des conditions pour choisir combien de mois d’abonnement sont offerts.
                   </p>
                 </div>
                 <SpLoyerManager templates={templates} />
@@ -3061,8 +3035,6 @@ export default function SettingsPage({
               <SpDiscountRulesManager
                 templates={templates}
                 fallbackRules={organization.preferences?.sp_regles_remise ?? []}
-                products={discountProducts}
-                questions={discountQuestions}
               />
             )}
             {remisesSubTab === 'codes_promo' && clientConfigPermissions.sp_codes_promo && (

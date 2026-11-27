@@ -13,6 +13,7 @@ import {
 } from '@/lib/utils/formatting';
 import { StorageByCategoryList } from '@/components/admin/UsageCostTables';
 import { OrphanCleanupButton } from '@/components/admin/OrphanCleanupButton';
+import { resolveOrganizationSubscriptionState } from '@/lib/stripe/subscriptions';
 
 export default async function ClientDetailPage({
   params,
@@ -92,6 +93,7 @@ export default async function ClientDetailPage({
     .filter((row) => row.operation !== 'admin_test')
     .reduce((sum, row) => sum + (row.cost_usd === null ? 0 : Number(row.cost_usd)), 0);
   const stockageClient = storage.find((entry) => entry.organizationId === id);
+  const subState = resolveOrganizationSubscriptionState(org);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
@@ -121,7 +123,7 @@ export default async function ClientDetailPage({
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
         <div className="bg-white rounded-lg border border-gray-200 p-6">
           <div className="flex items-center justify-between">
             <div>
@@ -133,6 +135,27 @@ export default async function ClientDetailPage({
             <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
               <CreditCard className="w-6 h-6 text-purple-600" />
             </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-lg border border-gray-200 p-6">
+          <div>
+            <p className="text-sm text-gray-600">Abonnement</p>
+            {subState.isActive && subState.pack ? (
+              <>
+                <p className="text-lg font-bold text-indigo-700 mt-1">
+                  {subState.pack.label} ({subState.pack.prix_mensuel_ttc} € TTC)
+                </p>
+                <p className="text-xs text-gray-600 mt-1">
+                  {subState.propositionsRestantes}/{subState.propositionsIncluses} prop. SA restantes · Sans SA actif
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-lg font-bold text-gray-500 mt-2">Aucun</p>
+                <p className="text-xs text-gray-400 mt-1">Mode crédits uniquement</p>
+              </>
+            )}
           </div>
         </div>
 
@@ -304,7 +327,7 @@ export default async function ClientDetailPage({
                   </div>
                   <div className="flex items-center gap-2 text-xs text-gray-500 mb-3">
                     <span className="px-2 py-1 bg-gray-100 rounded">
-                      {typeof t.type_fichier === 'string' ? t.type_fichier.toUpperCase() : 'EXCEL'}
+                      {typeof t.file_type === 'string' ? t.file_type.toUpperCase() : 'EXCEL'}
                     </span>
                     <span>
                       Créé le {formatDate(String(t.created_at ?? ''))}

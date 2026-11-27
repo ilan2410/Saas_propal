@@ -72,6 +72,36 @@ export function SepaRumManager({ initialConfig, readOnly = false }: SepaRumManag
     };
   }, []);
 
+  const persistConfig = async (nextConfig: Required<SepaRumConfig>, successMessage: string) => {
+    setIsSaving(true);
+    try {
+      const res = await fetch('/api/settings/update-preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sepa_rum_config: nextConfig }),
+      });
+      if (!res.ok) throw new Error('Erreur serveur');
+      toast.success(successMessage);
+    } catch {
+      toast.error('Erreur lors de la sauvegarde du RUM SEPA');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleActif = () => {
+    if (readOnly || isSaving) return;
+    const nextActif = !config.actif;
+    const nextConfig = normalizeSepaRumConfig({ ...config, actif: nextActif });
+    setConfig(nextConfig);
+    void persistConfig(
+      nextConfig,
+      nextActif
+        ? 'Génération automatique du RUM SEPA activée'
+        : 'Génération automatique du RUM SEPA désactivée',
+    );
+  };
+
   const handleModeChange = (nextMode: SepaRumMode) => {
     setConfig((prev) =>
       normalizeSepaRumConfig({
@@ -102,20 +132,7 @@ export function SepaRumManager({ initialConfig, readOnly = false }: SepaRumManag
     if (readOnly || isSaving) return;
     const normalized = normalizeSepaRumConfig(config);
     setConfig(normalized);
-    setIsSaving(true);
-    try {
-      const res = await fetch('/api/settings/update-preferences', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sepa_rum_config: normalized }),
-      });
-      if (!res.ok) throw new Error('Erreur serveur');
-      toast.success('Paramétrage du RUM SEPA enregistré');
-    } catch {
-      toast.error('Erreur lors de la sauvegarde du RUM SEPA');
-    } finally {
-      setIsSaving(false);
-    }
+    await persistConfig(normalized, 'Paramétrage du RUM SEPA enregistré');
   };
 
   const preview = formatSepaRumPreview(config);
@@ -123,201 +140,258 @@ export function SepaRumManager({ initialConfig, readOnly = false }: SepaRumManag
 
   return (
     <div className="rounded-lg border border-gray-200 p-4 space-y-4 bg-gray-50/50">
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div>
-          <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1">
-            Mandat SEPA — Référence Unique de Mandat (RUM)
-          </h4>
+      {/* En-tête avec bouton d'activation (switch) */}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
+              Mandat SEPA — Référence Unique de Mandat (RUM)
+            </h4>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                config.actif
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-gray-200 text-gray-600'
+              }`}
+            >
+              {config.actif ? 'Activé' : 'Désactivé'}
+            </span>
+          </div>
           <p className="text-sm text-gray-500">
-            Génère automatiquement un numéro de mandat SEPA unique (figé par proposition et partagé entre l&apos;offre, les annexes et la signature électronique).
+            Activez cette option pour générer automatiquement un numéro de mandat SEPA unique par proposition via la variable{' '}
+            <code className="text-xs font-mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700">
+              {'{{sepa_rum}}'}
+            </code>
+            .
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleCopyVariable}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-mono font-semibold text-blue-700 hover:bg-blue-100 transition-colors shrink-0"
-          title="Copier la balise Word / Excel"
-        >
-          {copiedVar ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-          {'{{sepa_rum}}'}
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={config.actif}
+            disabled={readOnly || isLoading || isSaving}
+            onClick={handleToggleActif}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+              config.actif ? 'bg-blue-600' : 'bg-gray-300'
+            } ${readOnly || isLoading || isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}
+            title={config.actif ? 'Désactiver le RUM SEPA' : 'Activer le RUM SEPA'}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform ${
+                config.actif ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
-        <div className="flex items-center gap-2 text-sm text-gray-500 py-2">
+        <div className="flex items-center gap-2 text-sm text-gray-500 py-1">
           <Loader2 className="w-4 h-4 animate-spin" />
-          Chargement de la configuration RUM…
+          Chargement…
         </div>
       ) : (
-        <>
-          {/* Choix du mode */}
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700 block">Mode de génération</label>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              {MODE_OPTIONS.map((opt) => {
-                const active = config.mode === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => handleModeChange(opt.value)}
-                    className={`text-left rounded-lg border p-3 transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
-                      active
-                        ? 'bg-blue-50/80 border-blue-300 ring-1 ring-blue-200'
-                        : 'bg-white border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    <div className="text-sm font-semibold text-gray-900">{opt.label}</div>
-                    <p className="text-xs text-gray-500 mt-1">{opt.description}</p>
-                  </button>
-                );
-              })}
+        config.actif && (
+          <div className="pt-3 border-t border-gray-200 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-gray-500">
+                Balise à insérer dans vos modèles Word ou à mapper dans Excel :
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyVariable}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-xs font-mono font-semibold text-blue-700 hover:bg-blue-100 transition-colors shrink-0"
+                title="Copier la balise Word / Excel"
+              >
+                {copiedVar ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                {'{{sepa_rum}}'}
+              </button>
             </div>
-          </div>
 
-          {/* Partie fixe (si mode != random) */}
-          {config.mode !== 'random' && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-medium text-gray-700">Partie fixe (préfixe)</label>
-                <span className="text-xs text-gray-400">
-                  {sanitizedPrefix.length} / {SEPA_RUM_MAX_PREFIX_LENGTH} caractères max
-                </span>
+            {/* Choix du mode */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-gray-700 block">Mode de génération</label>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {MODE_OPTIONS.map((opt) => {
+                  const active = config.mode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => handleModeChange(opt.value)}
+                      className={`text-left rounded-lg border p-3 transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                        active
+                          ? 'bg-blue-50/80 border-blue-300 ring-1 ring-blue-200'
+                          : 'bg-white border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <div className="text-sm font-semibold text-gray-900">{opt.label}</div>
+                      <p className="text-xs text-gray-500 mt-1">{opt.description}</p>
+                    </button>
+                  );
+                })}
               </div>
-              <p className="text-xs text-gray-400">
-                Caractères autorisés par la norme SEPA : lettres majuscules (A-Z), chiffres (0-9) et séparateurs (- / .).
-              </p>
-              <input
-                type="text"
-                disabled={readOnly}
-                value={config.partie_fixe}
-                onChange={(e) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    partie_fixe: sanitizeSepaRumPrefix(e.target.value),
-                  }))
-                }
-                placeholder="Ex : SEPA-ACME- ou MANDAT-2026-"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
-              />
             </div>
-          )}
 
-          {/* Options selon le mode */}
-          {config.mode === 'prefix_sequential' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Partie fixe (si mode != random) */}
+            {config.mode !== 'random' && (
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-gray-700">Prochain numéro du compteur</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-gray-700">Partie fixe (préfixe)</label>
+                  <span className="text-xs text-gray-400">
+                    {sanitizedPrefix.length} / {SEPA_RUM_MAX_PREFIX_LENGTH} caractères max
+                  </span>
+                </div>
                 <p className="text-xs text-gray-400">
-                  S&apos;incrémente automatiquement de +1 à chaque nouvelle proposition générée.
+                  Caractères autorisés par la norme SEPA : lettres majuscules (A-Z), chiffres (0-9) et séparateurs (- / .).
                 </p>
                 <input
-                  type="number"
-                  min={1}
+                  type="text"
                   disabled={readOnly}
-                  value={config.prochain_numero}
+                  value={config.partie_fixe}
                   onChange={(e) =>
                     setConfig((prev) => ({
                       ...prev,
-                      prochain_numero: Math.max(1, parseInt(e.target.value || '1', 10) || 1),
+                      partie_fixe: sanitizeSepaRumPrefix(e.target.value),
                     }))
                   }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  placeholder="Ex : SEPA-ACME- ou MANDAT-2026-"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
                 />
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-gray-700">Nombre de chiffres (zéros initiaux)</label>
-                <p className="text-xs text-gray-400">
-                  Ex : 5 chiffres formatera le numéro 1 en &quot;00001&quot;.
+            {/* Options selon le mode */}
+            {config.mode === 'prefix_sequential' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Prochain numéro du compteur
+                  </label>
+                  <p className="text-xs text-gray-400">
+                    S&apos;incrémente automatiquement de +1 à chaque nouvelle proposition générée.
+                  </p>
+                  <input
+                    type="number"
+                    min={1}
+                    disabled={readOnly}
+                    value={config.prochain_numero}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        prochain_numero: Math.max(1, parseInt(e.target.value || '1', 10) || 1),
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Nombre de chiffres (zéros initiaux)
+                  </label>
+                  <p className="text-xs text-gray-400">
+                    Ex : 5 chiffres formatera le numéro 1 en &quot;00001&quot;.
+                  </p>
+                  <select
+                    disabled={readOnly}
+                    value={config.longueur_numero}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        longueur_numero: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  >
+                    {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                      <option key={n} value={n}>
+                        {n} chiffres (ex : {String(config.prochain_numero).padStart(n, '0')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Type de caractères aléatoires
+                  </label>
+                  <select
+                    disabled={readOnly}
+                    value={config.charset_aleatoire}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        charset_aleatoire: e.target.value as SepaRumRandomCharset,
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  >
+                    {CHARSET_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Longueur de la partie aléatoire
+                  </label>
+                  <select
+                    disabled={readOnly}
+                    value={config.longueur_numero}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        longueur_numero: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  >
+                    {[6, 8, 10, 12, 14].map((n) => (
+                      <option key={n} value={n}>
+                        {n} caractères
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Aperçu */}
+            <div className="rounded-md bg-blue-50 border border-blue-200 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <p className="text-xs text-blue-600 font-medium mb-0.5">Aperçu du RUM généré</p>
+                <p className="text-sm text-blue-900 font-mono font-semibold tracking-wide">
+                  {preview}
                 </p>
-                <select
-                  disabled={readOnly}
-                  value={config.longueur_numero}
-                  onChange={(e) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      longueur_numero: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
-                >
-                  {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                    <option key={n} value={n}>
-                      {n} chiffres (ex : {String(config.prochain_numero).padStart(n, '0')})
-                    </option>
-                  ))}
-                </select>
               </div>
+              <span className="text-xs text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded font-medium self-start sm:self-center">
+                {preview.length} / {SEPA_RUM_MAX_LENGTH} caractères SEPA
+              </span>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-gray-700">Type de caractères aléatoires</label>
-                <select
-                  disabled={readOnly}
-                  value={config.charset_aleatoire}
-                  onChange={(e) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      charset_aleatoire: e.target.value as SepaRumRandomCharset,
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
-                >
-                  {CHARSET_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-gray-700">Longueur de la partie aléatoire</label>
-                <select
-                  disabled={readOnly}
-                  value={config.longueur_numero}
-                  onChange={(e) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      longueur_numero: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
-                >
-                  {[6, 8, 10, 12, 14].map((n) => (
-                    <option key={n} value={n}>
-                      {n} caractères
-                    </option>
-                  ))}
-                </select>
+            {!readOnly && (
+              <div className="pt-1 flex justify-end">
+                <Button type="button" onClick={handleSave} disabled={isSaving}>
+                  {isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  {isSaving ? 'Sauvegarde...' : 'Enregistrer le format RUM'}
+                </Button>
               </div>
-            </div>
-          )}
-
-          {/* Aperçu */}
-          <div className="rounded-md bg-blue-50 border border-blue-200 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <p className="text-xs text-blue-600 font-medium mb-0.5">Aperçu du RUM généré</p>
-              <p className="text-sm text-blue-900 font-mono font-semibold tracking-wide">{preview}</p>
-            </div>
-            <span className="text-xs text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded font-medium self-start sm:self-center">
-              {preview.length} / {SEPA_RUM_MAX_LENGTH} caractères SEPA
-            </span>
+            )}
           </div>
-
-          {!readOnly && (
-            <div className="pt-1 flex justify-end">
-              <Button type="button" onClick={handleSave} disabled={isSaving}>
-                {isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                {isSaving ? 'Sauvegarde...' : 'Enregistrer le format RUM'}
-              </Button>
-            </div>
-          )}
-        </>
+        )
       )}
     </div>
   );

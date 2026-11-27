@@ -574,6 +574,45 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
             </div>
           </div>
         </div>
+
+        <div className="mt-6 pt-6 border-t border-gray-200 flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">
+              Fichiers de comparaison SA/SP (Excel &amp; Word)
+            </h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Affiche les boutons « SA/SP Excel » et « SA/SP Word » dans la fiche de proposition générée avec ce template.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={(formData.file_config as Record<string, unknown>)?.comparatif_sa_sp_actif === true}
+            onClick={() => {
+              const current = (formData.file_config as Record<string, unknown>)?.comparatif_sa_sp_actif === true;
+              setFormData((prev) => ({
+                ...prev,
+                file_config: {
+                  ...(prev.file_config as Record<string, unknown>),
+                  comparatif_sa_sp_actif: !current,
+                },
+              }));
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+              (formData.file_config as Record<string, unknown>)?.comparatif_sa_sp_actif === true
+                ? 'bg-blue-600'
+                : 'bg-gray-200'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform ${
+                (formData.file_config as Record<string, unknown>)?.comparatif_sa_sp_actif === true
+                  ? 'translate-x-5'
+                  : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* Configuration IA */}

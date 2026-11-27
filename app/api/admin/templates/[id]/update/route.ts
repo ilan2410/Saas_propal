@@ -51,7 +51,12 @@ export async function PATCH(
       updateData.champs_actifs = withRequiredTemplateFields(current.secteur ?? 'telephonie', body.champs_actifs);
     }
     if (body.file_config !== undefined) updateData.file_config = body.file_config;
-    if (body.statut !== undefined) updateData.statut = body.statut;
+    if (body.statut !== undefined) {
+      if (!['brouillon', 'teste', 'actif'].includes(body.statut)) {
+        return NextResponse.json({ error: 'Statut invalide' }, { status: 400 });
+      }
+      updateData.statut = body.statut;
+    }
     if (body.test_result !== undefined) updateData.test_result = body.test_result;
     if (body.claude_model !== undefined) updateData.claude_model = body.claude_model;
     if (body.prompt_template !== undefined) {

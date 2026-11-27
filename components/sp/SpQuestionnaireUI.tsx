@@ -16,8 +16,8 @@ import { evaluateQuestionVisibility, filterCatalogueByFiltre } from '@/lib/sp/ev
 import { clientToSpAddress, findAddressQuestion, isDeliveryIdentical, spAddressToClient, syncLinkedAddresses } from '@/lib/sp/questionVariables';
 import { getEligibleDiscountProducts } from '@/lib/sp/evaluateDiscountRules';
 import { resolvePrixPourQuantite } from '@/lib/catalogue/resolvePrix';
-import { findApplicableBareme } from '@/lib/sp/evaluateBareme';
-import { calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, calculerRemiseMoisOffert, resolveTotalMensuelFinal, DEFAULT_CONFIG_LOYER, formatEuro } from '@/lib/sp/calculLoyer';
+import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
+import { calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_CONFIG_LOYER, formatEuro } from '@/lib/sp/calculLoyer';
 import { calculateCartSummary } from '@/lib/sp/calculateCart';
 import { synchroniserMargeAuto } from '@/lib/sp/calculMargeAuto';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
@@ -1318,6 +1318,7 @@ export function SpQuestionnaireUI({
         rules: discountRules,
         products: catalogue,
         reponses: effectiveReponses,
+        questions,
         donneesExtraites,
         spPreferencesProduits,
         spConfigRemises,
@@ -1325,11 +1326,18 @@ export function SpQuestionnaireUI({
       if (eligibles.length === 0) return false;
     }
 
+    const usesCartConditions = eq.question.groupes_conditions?.some((group) =>
+      group.conditions.some((condition) => condition.source === 'catalogue' || condition.source === 'panier_mot'),
+    );
+    const conditionCart = usesCartConditions
+      ? calculateCartSummary(effectiveReponses, questions, catalogue, donneesExtraites, undefined, undefined, spPreferencesProduits)
+      : undefined;
     const visibleByConditions = evaluateQuestionVisibility(
       eq.question,
       effectiveReponses,
       donneesExtraites,
       catalogue,
+      { panier: conditionCart?.lines },
     );
 
     // Questions with explicit visibility conditions must remain driven by those
@@ -1441,6 +1449,7 @@ export function SpQuestionnaireUI({
         rules: discountRules,
         products: catalogue,
         reponses,
+        questions,
         donneesExtraites,
         spPreferencesProduits,
         spConfigRemises,
@@ -1842,6 +1851,7 @@ export function SpQuestionnaireUI({
       rules: discountRules,
       products: catalogue,
       reponses,
+      questions,
       donneesExtraites,
       spPreferencesProduits,
       spConfigRemises,
@@ -1934,7 +1944,7 @@ export function SpQuestionnaireUI({
       sp_lignes_mobiles: [], sp_lignes_fixes: [], sp_internet: [], sp_materiel: [],
     } as unknown as SuggestionsSpCompletes;
 
-    const resolved = evaluateObjectifsForRender(objectifsConfig, templateId, reponses, partialSp, catalogue);
+    const resolved = evaluateObjectifsForRender(objectifsConfig, templateId, reponses, partialSp, catalogue, { panier: cart.lines });
     if (resolved.length === 0) return;
 
     setObjectifsResolved(resolved);
@@ -3074,8 +3084,6 @@ export function SpQuestionnaireUI({
             const dureeMois = dureeFromReponse || margeDureeMoisOverride;
 
             const margeNum = Number(inputValue) || 0;
-            const baremes = (spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes;
-            const bareme = findApplicableBareme(baremes, reponses, donneesExtraites, catalogue);
             // Calcule la base loyer en excluant la marge déjà enregistrée (on utilise la saisie courante)
             const reponsesSansMarge = reponses.filter((r) => r.question_id !== 'sp_marge_calculee');
             const baseSummary = calculateCartSummary(
@@ -3088,11 +3096,9 @@ export function SpQuestionnaireUI({
               spPreferencesProduits,
             );
             const configLoyer = spConfigLoyer ?? DEFAULT_CONFIG_LOYER;
-            const remisePourCalculLoyer = calculerRemiseMoisOffert(
-              bareme,
-              baseSummary.abonnements.totalMensuel,
-              dureeMois,
-            );
+            const baremeFinancement = resolveBaremeFinancement(configLoyer.baremes);
+            const moisOfferts = resolveMoisOfferts(configLoyer.baremes, dureeMois, reponses, donneesExtraites, catalogue, { panier: baseSummary.lines });
+            const remisePourCalculLoyer = baseSummary.abonnements.totalMensuel * moisOfferts;
             const baseCalculLoyer = calculerBaseLoyer({
               materiel: baseSummary.materiel,
               cadeaux: baseSummary.cadeaux,
@@ -3104,7 +3110,7 @@ export function SpQuestionnaireUI({
               marge: margeNum,
               annee_lissee: calculerMontantAnneeLissee(baseSummary.abonnements.totalMensuel, configLoyer.multiplicateur_annee_lissee),
             }, configLoyer);
-            const loyer = calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, configLoyer.formule);
+            const loyer = baremeFinancement ? calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, configLoyer.formule, moisOfferts) : null;
             const remiseMoisOffert = configLoyer.mois_offerts_actifs === false ||
               configLoyer.composantes_base?.mois_offerts === false ? 0 : remisePourCalculLoyer;
             const baseLoyer = baseCalculLoyer;
@@ -3156,7 +3162,7 @@ export function SpQuestionnaireUI({
                       {remiseMoisOffert > 0 && (
                         <div className="flex items-center justify-between">
                           <span className="text-gray-600">
-                            Remise mois offert ({loyer?.mois_offerts ?? 0} × {loyer?.loyer_mensuel.toFixed(2)} €)
+                            Remise mois offert ({moisOfferts} × {baseSummary.abonnements.totalMensuel.toFixed(2)} €)
                           </span>
                           <span className="tabular-nums">{remiseMoisOffert.toFixed(2)} €</span>
                         </div>
@@ -3230,8 +3236,6 @@ export function SpQuestionnaireUI({
           })()}
 
           {currentQuestion.affichage === 'code_promo' && (() => {
-            const baremes = (spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes;
-            const bareme = findApplicableBareme(baremes, reponses, donneesExtraites, catalogue);
             let dureeQuestionId: string | undefined;
             if (spConfigLoyer?.duree_depends_question && spConfigLoyer.duree_question_id) {
               dureeQuestionId = spConfigLoyer.duree_question_id;
@@ -3305,7 +3309,9 @@ export function SpQuestionnaireUI({
                 margeVal = String(margeNum);
                 const reponsesSansPromo = reponses.filter((r) => r.question_id !== 'sp_marge_calculee');
                 const baseSummary = calculateCartSummary(reponsesSansPromo, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits);
-                const remisePourCalculLoyer = calculerRemiseMoisOffert(bareme, baseSummary.abonnements.totalMensuel, dureeMois);
+                const baremeFinancement = resolveBaremeFinancement(configLoyer.baremes);
+                const moisOfferts = resolveMoisOfferts(configLoyer.baremes, dureeMois, reponses, donneesExtraites, catalogue, { panier: baseSummary.lines });
+                const remisePourCalculLoyer = baseSummary.abonnements.totalMensuel * moisOfferts;
                 const baseCalculLoyer = calculerBaseLoyer({
                   materiel: baseSummary.materiel,
                   cadeaux: baseSummary.cadeaux,
@@ -3317,7 +3323,7 @@ export function SpQuestionnaireUI({
                   marge: margeNum,
                   annee_lissee: calculerMontantAnneeLissee(baseSummary.abonnements.totalMensuel, configLoyer.multiplicateur_annee_lissee),
                 }, configLoyer);
-                loyer = calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, configLoyer.formule);
+                loyer = baremeFinancement ? calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, configLoyer.formule, moisOfferts) : null;
                 abonnementsApresPromo = baseSummary.abonnements.totalMensuel;
                 extras.push({ question_id: 'sp_marge_calculee', valeur: margeVal });
                 extras.push({ question_id: 'sp_marge_avant_promo', valeur: String(existingMarge) });

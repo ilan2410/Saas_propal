@@ -33,6 +33,7 @@ export function buildSpReference(
   spConfigLoyer?: SpConfigLoyer,
   spConfigMoisOfferts?: SpConfigMoisOfferts,
   spPreferencesProduits?: SpPreferencesProduits,
+  modeDirect = false,
 ): string | null {
   const fixe = config?.partie_fixe?.trim();
   if (!fixe || !config) return null;
@@ -46,12 +47,12 @@ export function buildSpReference(
   const partieVariable = config.partie_variable;
   let montant: number | null | undefined = undefined;
   if (partieVariable === 'loyer_avec_marge') {
-    const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits);
+    const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect);
     montant = cart.totalMensuelFinal;
   } else if (partieVariable === 'loyer_sans_marge') {
     const cart = calculateCartSummary(
       reponses.filter((r) => r.question_id !== 'sp_marge_calculee'),
-      questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits,
+      questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect,
     );
     montant = cart.totalMensuelFinal;
   }

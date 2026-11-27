@@ -23,12 +23,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type {
-  CatalogueProduit,
   ClientConfigPermissions,
   Organization,
   PropositionTemplate,
   SpCustomization,
-  SpQuestion,
 } from '@/types';
 import {
   CLIENT_CONFIG_PERMISSION_KEYS,
@@ -93,7 +91,7 @@ const PERMISSION_GROUPS: Array<{
       { key: 'sp_mode_client', label: 'Mode Client', hint: 'Masquage des éléments sensibles (marge/loyer) devant le client final' },
       { key: 'sp_apparence', label: 'Apparence', hint: 'Design du questionnaire (Assistant/Chat) et fond d’écran' },
       { key: 'sp_preferences_produits', label: 'Préférences produits', hint: 'Produits favoris et réglages d’affichage produits' },
-      { key: 'sp_ordre_categories', label: 'Ordre d’affichage', hint: 'Ordre des catégories et produits dans les tableaux' },
+      { key: 'sp_ordre_categories', label: 'Ordre d’affichage', hint: 'Ordre des catégories SA et SP, et des produits dans les tableaux SP' },
       { key: 'sp_libelles', label: 'Libellés', hint: 'Personnalisation des textes et intitulés du panier/widgets' },
     ],
   },
@@ -175,41 +173,6 @@ export function AdminClientConfigWorkspace({
   });
   const [isSpBgSaving, setIsSpBgSaving] = useState(false);
   const [isSpBgUploading, setIsSpBgUploading] = useState(false);
-
-  const [discountProducts, setDiscountProducts] = useState<CatalogueProduit[]>([]);
-  const [discountQuestions, setDiscountQuestions] = useState<SpQuestion[]>([]);
-
-  useEffect(() => {
-    if (activeTab !== 'sp-remises') return;
-    let cancelled = false;
-    const loadProducts = async () => {
-      try {
-        const res = await fetch('/api/catalogue');
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled && res.ok && Array.isArray(data?.produits)) {
-          setDiscountProducts(data.produits as CatalogueProduit[]);
-        }
-        const questionResults = await Promise.all(
-          templates.map((template) =>
-            fetch(`/api/templates/${template.id}/sp-questions`)
-              .then((r) => r.json())
-              .catch(() => ({ questions: [] })),
-          ),
-        );
-        if (!cancelled) {
-          setDiscountQuestions(
-            questionResults.flatMap((result) => result.questions ?? []) as SpQuestion[],
-          );
-        }
-      } catch {
-        if (!cancelled) setDiscountProducts([]);
-      }
-    };
-    loadProducts();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, templates]);
 
   const saveClientConfigPermissions = async (nextPerms: ClientConfigPermissions, successMessage?: string) => {
     setConfigPerms(nextPerms);
@@ -679,9 +642,9 @@ export function AdminClientConfigWorkspace({
                 </button>
               </div>
 
-              {questionsSpSubTab === 'questions' && <SpQuestionsManager templates={templates} />}
+              {questionsSpSubTab === 'questions' && <SpQuestionsManager templates={templates} adminOrgId={organization.id} />}
               {questionsSpSubTab === 'mode_direct' && <SpModeDirectManager templates={templates} />}
-              {questionsSpSubTab === 'objectifs' && <SpObjectifsManager templates={templates} />}
+              {questionsSpSubTab === 'objectifs' && <SpObjectifsManager templates={templates} adminOrgId={organization.id} />}
               {questionsSpSubTab === 'reference' && (
                 <SpReferenceManager
                   templates={templates}
@@ -690,7 +653,7 @@ export function AdminClientConfigWorkspace({
               )}
               {questionsSpSubTab === 'mode_client' && <SpModeClientManager templates={templates} />}
               {questionsSpSubTab === 'preferences_produits' && (
-                <SpProduitPreferencesManager templates={templates} />
+                <SpProduitPreferencesManager templates={templates} adminOrgId={organization.id} />
               )}
               {questionsSpSubTab === 'ordre_categories' && (
                 <SpCategoriesOrderManager templates={templates} />
@@ -865,7 +828,7 @@ export function AdminClientConfigWorkspace({
               </div>
 
               {calculsSubTab === 'loyer' ? (
-                <SpLoyerManager templates={templates} />
+                <SpLoyerManager templates={templates} adminOrgId={organization.id} />
               ) : (
                 <SpResiliationManager templates={templates} />
               )}
@@ -903,8 +866,7 @@ export function AdminClientConfigWorkspace({
                 <SpDiscountRulesManager
                   templates={templates}
                   fallbackRules={organization.preferences?.sp_regles_remise ?? []}
-                  products={discountProducts}
-                  questions={discountQuestions}
+                  adminOrgId={organization.id}
                 />
               )}
               {remisesSubTab === 'codes_promo' && (

@@ -5,6 +5,10 @@ import { canAccessSecteur, canUseTemplate, resolveOrgContext, SECTEUR_FORBIDDEN_
 import { scopePropositionsQuery } from '@/lib/propositions/visibility';
 import { DocumentLimitError } from '@/lib/ai/document-limits';
 import { buildExtractionQuote, getUsdToEurRate, resolveExtractionSetup } from '@/lib/propositions/extraction-quote';
+import {
+  DEFAULT_TARIF_PAR_PROPOSITION,
+  resolveOrganizationSubscriptionState,
+} from '@/lib/stripe/subscriptions';
 
 /**
  * Devis d'une extraction, sans rien écrire ni débiter : indique si les
@@ -58,14 +62,37 @@ export async function POST(request: NextRequest) {
     const { data: organization } = await serviceSupabase.from('organizations').select('*').eq('id', ctx.organizationId).single();
     if (!organization) return NextResponse.json({ error: 'Organisation non trouvée' }, { status: 404 });
 
+    const subState = resolveOrganizationSubscriptionState(organization);
+    if (subState.needsPeriodReset && subState.rolledConfig) {
+      const currentPrefs =
+        organization.preferences && typeof organization.preferences === 'object' && !Array.isArray(organization.preferences)
+          ? (organization.preferences as Record<string, unknown>)
+          : {};
+      await serviceSupabase
+        .from('organizations')
+        .update({
+          preferences: {
+            ...currentPrefs,
+            abonnement: subState.rolledConfig,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', ctx.organizationId);
+    }
+
+    const coveredBySubscription = subState.isActive && subState.propositionsRestantes > 0;
+    const defaultTarif = parseFloat(String(organization.tarif_par_proposition || DEFAULT_TARIF_PAR_PROPOSITION));
+    const effectiveTarif = coveredBySubscription ? 0 : defaultTarif;
+    const currentCredits = parseFloat(String(organization.credits || 0));
+
     const signedDocuments = await Promise.all(
       documents_urls.map((url: string) => signedOrganizationStorageUrl(supabase, url, 'documents', ctx.organizationId)),
     );
     const quote = await buildExtractionQuote({
       documentUrls: signedDocuments,
       setup: resolveExtractionSetup(template, organization),
-      tarif: parseFloat(String(organization.tarif_par_proposition || 0)),
-      credits: parseFloat(String(organization.credits || 0)),
+      tarif: effectiveTarif,
+      credits: currentCredits,
       usdToEurRate: await getUsdToEurRate(serviceSupabase),
     });
 
@@ -74,11 +101,17 @@ export async function POST(request: NextRequest) {
     // autorisés à voir la facturation.
     return NextResponse.json({
       tarif: quote.tarif,
+      tarif_hors_forfait: defaultTarif,
       surcharge: quote.surcharge,
       total_debit: quote.totalDebit,
       sufficient: quote.sufficient,
       total_pages: quote.totalPages,
       document_count: documents_urls.length,
+      covered_by_subscription: coveredBySubscription,
+      is_hors_forfait: subState.isHorsForfait,
+      propositions_restantes_abonnement: subState.propositionsRestantes,
+      abonnement_pack_label: subState.pack?.label ?? null,
+      next_upgrade_pack: subState.nextUpgradePack,
       ...(ctx.permissions.view_credits_billing ? { credits: quote.credits } : {}),
     });
   } catch (error) {

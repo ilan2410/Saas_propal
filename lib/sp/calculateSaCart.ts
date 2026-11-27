@@ -10,6 +10,8 @@ export interface SaCartLine {
   quantite?: number;
   numero?: string;
   montant: number;
+  /** Montant mensuel de la remise comprise dans le montant net de la ligne. */
+  remise?: number;
 }
 
 export interface SaCartSummary {
@@ -39,6 +41,14 @@ export interface SaCartSummary {
   details: SaCartLine[];
 }
 
+export function billableSaCartLines(summary: SaCartSummary): SaCartLine[] {
+  return summary.details.filter(({ categorie }) => {
+    if (categorie === 'variable') return summary.chargesVariablesIncluses;
+    // Lorsque les abonnements font foi, les lignes télécom ne sont que des détails de ces abonnements.
+    return !summary.totalFromOfficiel || categorie === 'abonnement' || categorie === 'location';
+  });
+}
+
 /** Libellé de la ligne ajoutée pour combler l'écart Source − Calculé. */
 export const SA_RESIDUAL_LABEL = 'Autres éléments (non détaillés)';
 
@@ -49,14 +59,17 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function toNumber(value: unknown): number {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+function parseSaAmount(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value === 'string') {
     const cleaned = value.replace(/\s/g, '').replace(',', '.').replace(/[^\d.-]/g, '');
     const n = Number(cleaned);
-    return Number.isFinite(n) ? n : 0;
+    return cleaned && Number.isFinite(n) ? n : undefined;
   }
-  return 0;
+}
+
+function toNumber(value: unknown): number {
+  return parseSaAmount(value) ?? 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -158,6 +171,35 @@ function getStr(item: Record<string, unknown>, key: string): string | undefined 
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
+function estLigneDeRemise(item: Record<string, unknown>, libelle: string, montant: number): boolean {
+  const typesRemise = ['discount', 'remise', 'reduction', 'réduction', 'rabais', 'ristourne'];
+  return ['type_ligne_source', 'type'].some((key) => typesRemise.includes(getStr(item, key)?.toLowerCase() ?? '')) ||
+    (montant < 0 && (toNumber(item.remise_mensuelle) !== 0 || /\b(remises?|r[ée]ductions?|rabais|ristournes?|discounts?)\b/i.test(libelle)));
+}
+
+function calculerPrixMensuel(
+  item: Record<string, unknown>,
+  libelle: string,
+  quantite: number,
+  netKey: string,
+  brutKey: string,
+): Pick<SaCartLine, 'montant' | 'remise'> {
+  const net = parseSaAmount(item[netKey]);
+  const brut = parseSaAmount(item[brutKey]);
+  const remiseDeclaree = Math.abs(toNumber(item.remise_mensuelle));
+  if (estLigneDeRemise(item, libelle, net ?? brut ?? 0)) {
+    const remise = round2(Math.abs(net || brut || remiseDeclaree) * quantite);
+    return { montant: -remise, remise };
+  }
+
+  const montantNet = net ?? (brut === undefined ? 0 : brut - remiseDeclaree);
+  const remiseUnitaire = brut !== undefined && brut > montantNet && brut > 0
+    ? brut - montantNet
+    : montantNet >= 0 ? remiseDeclaree : 0;
+  const remise = round2(remiseUnitaire * quantite);
+  return { montant: round2(montantNet * quantite), ...(remise && { remise }) };
+}
+
 /**
  * Résout le numéro de ligne réel d'un item (abonnement/location/ligne) :
  *  1. `numero_ligne` direct s'il existe déjà dessus (ou s'il a été édité) ;
@@ -227,12 +269,12 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   const locs = Array.isArray(sa.locations) ? sa.locations : [];
   for (const raw of locs) {
     if (!isRecord(raw)) continue;
-    const montantUnitaire = pickMontant(raw, ['loyer_net_mensuel', 'loyer_brut_mensuel']);
-    if (montantUnitaire === 0) continue;
     const quantite = pickQuantite(raw);
-    const montant = round2(montantUnitaire * quantite);
     const libelle =
       getStr(raw, 'libelle') || getStr(raw, 'materiel') || getStr(raw, 'libelle_contrat') || 'Location';
+    const prix = calculerPrixMensuel(raw, libelle, quantite, 'loyer_net_mensuel', 'loyer_brut_mensuel');
+    const { montant } = prix;
+    if (!montant && !prix.remise) continue;
     const operateur = getStr(raw, 'leaser') || getStr(raw, 'operateur');
     const numero = normalizePhoneNumber(resolveSaLineNumero(raw, sa)) || undefined;
     const key = dedupeKey(libelle, montant);
@@ -245,7 +287,7 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     set.add(normalizeLabel(libelle));
     locationLibellesByMontant.set(montantKey, set);
     locationsTotal += montant;
-    details.push({ libelle, categorie: 'location', operateur, quantite, numero, montant });
+    details.push({ libelle, categorie: 'location', operateur, quantite, numero, ...prix });
   }
 
   // ── 2. Abonnements (source principale des récurrents mensuels) ────
@@ -256,11 +298,11 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   const abos = Array.isArray(sa.abonnements) ? sa.abonnements : [];
   for (const raw of abos) {
     if (!isRecord(raw)) continue;
-    const montantUnitaire = pickMontant(raw, ['tarif_net_mensuel', 'tarif_brut_mensuel']);
-    if (montantUnitaire === 0) continue;
     const quantite = pickQuantite(raw);
-    const montant = round2(montantUnitaire * quantite);
     const libelle = getStr(raw, 'libelle') || getStr(raw, 'libelle_contrat') || 'Abonnement';
+    const prix = calculerPrixMensuel(raw, libelle, quantite, 'tarif_net_mensuel', 'tarif_brut_mensuel');
+    const { montant } = prix;
+    if (!montant && !prix.remise) continue;
     const operateur = getStr(raw, 'operateur');
     const numero = normalizePhoneNumber(resolveSaLineNumero(raw, sa)) || undefined;
     const key = dedupeKey(libelle, montant);
@@ -270,7 +312,7 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     // Exclu si chevauchement avec une location (= matériel loué déjà compté ailleurs)
     if (raw._sa_added !== true && isOverlap(key, libelle, montant, locationKeys, locationLibellesByMontant)) continue;
     abonnementsTotal += montant;
-    details.push({ libelle, categorie: 'abonnement', operateur, quantite, numero, montant });
+    details.push({ libelle, categorie: 'abonnement', operateur, quantite, numero, ...prix });
   }
 
   // ── 3. Lignes (fixe / mobile / internet) ───────────────────────────
@@ -286,14 +328,15 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   for (const raw of lignes) {
     if (!isRecord(raw)) continue;
     const quantite = pickQuantite(raw);
-    const montant = round2(pickMontant(raw, ['tarif_net_mensuel', 'tarif_brut_mensuel']) * quantite);
-    if (montant === 0) continue;
     const type = (getStr(raw, 'type') ?? '').toLowerCase();
     const libelle =
       getStr(raw, 'libelle') ||
       getStr(raw, 'forfait') ||
       getStr(raw, 'numero_ligne') ||
       'Ligne';
+    const prix = calculerPrixMensuel(raw, libelle, quantite, 'tarif_net_mensuel', 'tarif_brut_mensuel');
+    const { montant } = prix;
+    if (!montant && !prix.remise) continue;
     const operateur = getStr(raw, 'operateur');
     const numero = normalizePhoneNumber(resolveSaLineNumero(raw, sa)) || undefined;
     const key = dedupeKey(libelle, montant);
@@ -315,12 +358,8 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     }
     // Si abonnements présents, on ajoute les lignes seulement aux détails
     // (pour information) sans recompter ; sinon on les ajoute aux totaux.
-    if (!aboPrimary) {
-      if (categorie === 'autre') abonnementsTotal += montant;
-      details.push({ libelle, categorie, operateur, quantite, numero, montant });
-    } else {
-      details.push({ libelle, categorie, operateur, quantite, numero, montant });
-    }
+    if (!aboPrimary && categorie === 'autre') abonnementsTotal += montant;
+    details.push({ libelle, categorie, operateur, quantite, numero, ...prix });
   }
 
   // ── 4. Réconciliation sur les montants « source » ─────────────────
@@ -371,7 +410,8 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     if (seenCharge.has(rowKey)) continue;
     seenCharge.add(rowKey);
     chargesVariables += montant;
-    details.push({ libelle, categorie: 'variable', operateur, montant: round2(montant) });
+    const remise = montant < 0 && estLigneDeRemise(raw, libelle, montant) ? round2(-montant) : 0;
+    details.push({ libelle, categorie: 'variable', operateur, montant: round2(montant), ...(remise && { remise }) });
   }
   if (!hasChargeLines) {
     // Pas de détail ligne à ligne : on retombe sur le total agrégé extrait.

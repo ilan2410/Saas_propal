@@ -13,6 +13,7 @@ interface Template { id: string; nom: string; file_type: string; file_config?: u
 
 interface Props {
   templates: Template[];
+  adminOrgId?: string;
 }
 
 // ── Tooltip ───────────────────────────────────────────────────────────────────
@@ -518,7 +519,7 @@ function QuestionCard({
 }
 
 // ── Composant principal ───────────────────────────────────────────────────────
-export function SpQuestionsManager({ templates }: Props) {
+export function SpQuestionsManager({ templates, adminOrgId }: Props) {
   const wordTemplates = templates.filter((t) => supportsSp(t.file_type));
   const [expanded, setExpanded] = useState<string | null>(wordTemplates[0]?.id ?? null);
   const [questionsByTemplate, setQuestionsByTemplate] = useState<Record<string, SpQuestion[]>>({});
@@ -1047,6 +1048,7 @@ export function SpQuestionsManager({ templates }: Props) {
               </Button>
             </div>
             <SpQuestionBuilder
+              adminOrgId={adminOrgId}
               templateId={buildingForTemplate}
               otherQuestions={questionsByTemplate[buildingForTemplate] ?? []}
               onTitleChange={setBuilderQuestionTitle}
@@ -1097,6 +1099,7 @@ export function SpQuestionsManager({ templates }: Props) {
               </Button>
             </div>
             <SpQuestionBuilder
+              adminOrgId={adminOrgId}
               templateId={editingQuestion.templateId}
               initial={editingQuestion.question}
               otherQuestions={(questionsByTemplate[editingQuestion.templateId] ?? []).filter((q) => q?.id !== editingQuestion.question.id)}

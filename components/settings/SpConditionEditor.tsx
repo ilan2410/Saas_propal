@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus, Trash2, GripVertical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { filterCatalogueByFiltre } from '@/lib/sp/evaluateConditions';
 import type {
   SpGroupeConditions,
@@ -23,6 +24,7 @@ interface Props {
   catalogueProduits?: CatalogueProduit[];
   /** Enable "suggestions" source (SuggestionsSpCompletes fields) */
   enableSuggestionsSource?: boolean;
+  modeDirect?: boolean;
 }
 
 const OPERATEURS: { value: SpConditionOperateur; label: string }[] = [
@@ -69,8 +71,8 @@ const SUGGESTIONS_FIELDS: { value: string; label: string }[] = [
 
 // Operators shown when source is 'catalogue' (checks if a product is selected in SP)
 const CATALOGUE_OPERATEURS: { value: SpConditionOperateur; label: string }[] = [
-  { value: 'non_vide', label: 'Est sélectionné dans les réponses SP' },
-  { value: 'vide', label: 'N\'est pas sélectionné dans les réponses SP' },
+  { value: 'non_vide', label: 'Est présent dans le panier SP' },
+  { value: 'vide', label: 'Est absent du panier SP' },
   { value: 'quantite_superieure', label: 'Quantité totale >' },
   { value: 'quantite_inferieure', label: 'Quantité totale <' },
   { value: 'quantite_egale', label: 'Quantité totale =' },
@@ -106,20 +108,13 @@ function generateId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
-function emptyCondition(): SpCondition {
+function emptyCondition(modeDirect: boolean): SpCondition {
+  if (modeDirect) return { id: generateId(), source: 'catalogue', operateur: 'non_vide' };
   return {
     id: generateId(),
     source: 'reponse_question',
     operateur: 'egal',
     valeur: '',
-  };
-}
-
-function emptyGroupe(): SpGroupeConditions {
-  return {
-    id: generateId(),
-    conditions: [emptyCondition()],
-    logique_groupe: 'ET',
   };
 }
 
@@ -142,24 +137,120 @@ function getQuestionSelectableValues(question?: SpQuestion): string[] {
   return [];
 }
 
-export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuestions, catalogueProduits, enableSuggestionsSource }: Props) {
-  const availableSources = enableSuggestionsSource ? SOURCES_WITH_SUGGESTIONS : SOURCES;
+function CatalogueConditionInput({ value, catalogue, onChange }: {
+  value: string;
+  catalogue?: CatalogueProduit[];
+  onChange: (name: string) => void;
+}) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const label = catalogue?.find((product) => product.id === value)?.nom ?? value;
+  const query = label.trim().toLocaleLowerCase('fr');
+  const showSuggestions = open && Boolean(query && catalogue?.length);
+  const names = showSuggestions
+    ? [...new Set(catalogue?.map((product) => product.nom).filter((name) => name.toLocaleLowerCase('fr').includes(query)))]
+    : [];
+  const activeIndex = Math.min(index, names.length - 1);
+
+  const select = (name: string) => {
+    onChange(name);
+    setOpen(false);
+  };
+
+  return (
+    <div className="w-60 max-w-full">
+      <Popover open={showSuggestions} onOpenChange={setOpen}>
+        <PopoverAnchor asChild>
+          <input
+            role="combobox"
+            aria-label="Rechercher un produit"
+            aria-autocomplete="list"
+            aria-expanded={showSuggestions}
+            aria-controls={showSuggestions ? listId : undefined}
+            aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
+            autoComplete="off"
+            placeholder="Rechercher un produit…"
+            title={label || undefined}
+            value={label}
+            onFocus={() => {
+              setIndex(0);
+              setOpen(true);
+            }}
+            onClick={() => setOpen(true)}
+            onBlur={() => setOpen(false)}
+            onChange={(event) => {
+              onChange(event.target.value);
+              setIndex(0);
+              setOpen(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Escape' && showSuggestions) {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpen(false);
+              } else if (event.key === 'Enter' && activeIndex >= 0) {
+                event.preventDefault();
+                select(names[activeIndex]);
+              } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && query) {
+                event.preventDefault();
+                setOpen(true);
+                const next = event.key === 'ArrowDown'
+                  ? Math.max(0, Math.min(activeIndex + 1, names.length - 1))
+                  : Math.max(0, activeIndex - 1);
+                setIndex(next);
+                document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' });
+              }
+            }}
+            className="w-full rounded border border-gray-300 bg-white px-2 py-1"
+          />
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          className="w-[min(26rem,calc(100vw-2rem))] p-1"
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onInteractOutside={(event) => {
+            if (event.target instanceof HTMLElement && event.target.getAttribute('aria-controls') === listId) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <div id={listId} role="listbox" aria-label="Produits" className="max-h-60 overflow-y-auto">
+            {names.map((name, optionIndex) => (
+              <button
+                key={name}
+                id={`${listId}-${optionIndex}`}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={optionIndex === activeIndex}
+                className="block w-full cursor-pointer rounded px-2 py-1.5 text-left text-sm whitespace-normal [overflow-wrap:anywhere] aria-selected:bg-accent"
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseMove={() => setIndex(optionIndex)}
+                onClick={() => select(name)}
+              >
+                {name}
+              </button>
+            ))}
+            {names.length === 0 && <p className="px-2 py-1.5 text-sm text-gray-500">Aucun produit trouvé.</p>}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+export function SpConditionEditor({ groupes: localGroupes, logiqueRacine: localLogique, onChange: emit, otherQuestions, catalogueProduits, enableSuggestionsSource, modeDirect = false }: Props) {
+  const availableSources = (enableSuggestionsSource ? SOURCES_WITH_SUGGESTIONS : SOURCES)
+    .filter((source) => !modeDirect || source.value !== 'reponse_question');
   const catalogueCategories = Array.from(
     new Set((catalogueProduits ?? []).map((p) => p.categorie).filter(Boolean)),
   ).sort();
-  const [localGroupes, setLocalGroupes] = useState<SpGroupeConditions[]>(
-    groupes.length > 0 ? groupes : [],
-  );
-  const [localLogique, setLocalLogique] = useState<SpConditionLogique>(logiqueRacine);
-
-  const emit = (g: SpGroupeConditions[], l: SpConditionLogique) => {
-    setLocalGroupes(g);
-    setLocalLogique(l);
-    onChange(g, l);
-  };
-
   const addGroupe = () => {
-    emit([...localGroupes, emptyGroupe()], localLogique);
+    emit([...localGroupes, { id: generateId(), conditions: [emptyCondition(modeDirect)], logique_groupe: 'ET' }], localLogique);
   };
 
   const removeGroupe = (groupeId: string) => {
@@ -177,7 +268,7 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
     updateGroupe(groupeId, {
       conditions: [
         ...(localGroupes.find((g) => g.id === groupeId)?.conditions ?? []),
-        emptyCondition(),
+        emptyCondition(modeDirect),
       ],
     });
   };
@@ -185,9 +276,12 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
   const removeCondition = (groupeId: string, condId: string) => {
     const grp = localGroupes.find((g) => g.id === groupeId);
     if (!grp) return;
-    updateGroupe(groupeId, {
-      conditions: grp.conditions.filter((c) => c.id !== condId),
-    });
+    const conditions = grp.conditions.filter((c) => c.id !== condId);
+    if (conditions.length === 0) {
+      removeGroupe(groupeId);
+      return;
+    }
+    updateGroupe(groupeId, { conditions });
   };
 
   const updateCondition = (groupeId: string, condId: string, patch: Partial<SpCondition>) => {
@@ -201,7 +295,7 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
   if (localGroupes.length === 0) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-gray-500">Aucune condition — la question s&apos;affiche toujours.</p>
+        <p className="text-sm text-gray-500">Aucune condition configurée.</p>
         <Button size="sm" variant="outline" onClick={addGroupe}>
           <Plus className="w-3.5 h-3.5 mr-1" /> Ajouter une condition
         </Button>
@@ -214,7 +308,7 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
       {/* Root logic selector */}
       {localGroupes.length > 1 && (
         <div className="flex items-center gap-2 text-xs text-gray-600">
-          <span>Afficher si</span>
+          <span>Si</span>
           <select
             value={localLogique}
             onChange={(e) => emit(localGroupes, e.target.value as SpConditionLogique)}
@@ -305,10 +399,18 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
                 }}
                 className="px-2 py-1 border border-gray-300 rounded bg-white"
               >
+                {modeDirect && cond.source === 'reponse_question' && (
+                  <option value="reponse_question" disabled>Réponse à une question (indisponible)</option>
+                )}
                 {availableSources.map((s) => (
                   <option key={s.value} value={s.value}>{s.label}</option>
                 ))}
               </select>
+              {modeDirect && cond.source === 'reponse_question' && (
+                <p className="basis-full text-amber-700">
+                  Cette condition est inactive en mode direct. Choisissez une autre source pour la remplacer.
+                </p>
+              )}
 
               {/* Field selector (for suggestions) */}
               {cond.source === 'suggestions' && (
@@ -347,37 +449,19 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
                 </select>
               )}
 
-              {/* Produit catalogue (for catalogue) — searchable input with datalist */}
-              {cond.source === 'catalogue' ? (
-                <>
-                  <input
-                    list={catalogueProduits && catalogueProduits.length > 0 ? `catalogue-produits-${cond.id}` : undefined}
-                    value={cond.filtre_catalogue?.produits_ids?.[0] ?? (cond.valeur != null ? String(cond.valeur) : '')}
-                    onChange={(e) => {
-                      const nom = e.target.value;
-                      updateCondition(groupe.id, cond.id, {
-                        // Product is the source of truth for matching; store it in filtre_catalogue
-                        // so `valeur` is free to hold a numeric quantity threshold.
-                        filtre_catalogue: nom ? { produits_ids: [nom] } : undefined,
-                        // Keep the threshold only for quantity operators
-                        valeur: CATALOGUE_QUANTITE_OPERATEURS.includes(cond.operateur) ? cond.valeur : undefined,
-                        operateur: CATALOGUE_OPERATEUR_VALUES.includes(cond.operateur) ? cond.operateur : 'non_vide',
-                      });
-                    }}
-                    placeholder="Rechercher un produit…"
-                    className="px-2 py-1 border border-gray-300 rounded bg-white w-48"
-                  />
-                  {catalogueProduits && catalogueProduits.length > 0 && (
-                    <datalist id={`catalogue-produits-${cond.id}`}>
-                      {catalogueProduits.map((p) => (
-                        <option key={p.id} value={p.nom}>
-                          {p.fournisseur ? p.fournisseur : ''}
-                        </option>
-                      ))}
-                    </datalist>
-                  )}
-                </>
-              ) : null}
+              {cond.source === 'catalogue' && (
+                <CatalogueConditionInput
+                  catalogue={catalogueProduits}
+                  value={cond.filtre_catalogue?.produits_ids?.[0] ?? (!CATALOGUE_QUANTITE_OPERATEURS.includes(cond.operateur) && cond.valeur != null ? String(cond.valeur) : '')}
+                  onChange={(nom) => {
+                    updateCondition(groupe.id, cond.id, {
+                      filtre_catalogue: nom ? { produits_ids: [nom] } : undefined,
+                      valeur: CATALOGUE_QUANTITE_OPERATEURS.includes(cond.operateur) ? cond.valeur : undefined,
+                      operateur: CATALOGUE_OPERATEUR_VALUES.includes(cond.operateur) ? cond.operateur : 'non_vide',
+                    });
+                  }}
+                />
+              )}
 
               {/* Mot + catégorie (for panier_mot) */}
               {cond.source === 'panier_mot' && (
@@ -413,9 +497,14 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
               {/* Operator — limited set for catalogue / panier_mot sources */}
               <select
                 value={cond.operateur}
-                onChange={(e) =>
-                  updateCondition(groupe.id, cond.id, { operateur: e.target.value as SpConditionOperateur })
-                }
+                onChange={(e) => {
+                  const operateur = e.target.value as SpConditionOperateur;
+                  const legacyProduct = cond.source === 'catalogue' && !cond.filtre_catalogue &&
+                    !CATALOGUE_QUANTITE_OPERATEURS.includes(cond.operateur) && typeof cond.valeur === 'string' && cond.valeur.trim();
+                  updateCondition(groupe.id, cond.id, legacyProduct
+                    ? { operateur, filtre_catalogue: { produits_ids: [legacyProduct] }, valeur: undefined }
+                    : { operateur });
+                }}
                 className="px-2 py-1 border border-gray-300 rounded bg-white"
               >
                 {(cond.source === 'catalogue'
@@ -488,7 +577,7 @@ export function SpConditionEditor({ groupes, logiqueRacine, onChange, otherQuest
                     <option value="">-- Produit --</option>
                     {filteredCatalogueProducts.map((p) => (
                       <option key={p.id} value={p.nom}>
-                        {p.nom}{p.fournisseur ? ` (${p.fournisseur})` : ''}
+                        {p.nom}
                       </option>
                     ))}
                   </select>

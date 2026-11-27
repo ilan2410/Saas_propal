@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
         .eq('key', 'tarif_par_proposition_defaut')
         .limit(1)
         .maybeSingle();
-      tarifFinal = settingRow ? Number(settingRow.value) : 5.0;
+      tarifFinal = settingRow ? Number(settingRow.value) : 3.4;
     }
 
     // 3. Créer l'organization dans la BDD

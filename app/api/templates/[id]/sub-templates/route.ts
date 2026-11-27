@@ -28,6 +28,13 @@ async function handle(request: NextRequest, { params }: Params) {
    return NextResponse.json({ enabled: subTemplatesEnabled(parent.file_config, data?.length ?? 0), sub_templates: data, mode: pref?.mode ?? 'all', parent });
   }
   const body = await request.json();
+  if (request.method === 'PATCH' && 'comparatif_sa_sp_actif' in body) {
+   if (ctx.role !== 'owner' && !ctx.permissions.manage_templates) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+   if (typeof body.comparatif_sa_sp_actif !== 'boolean') return NextResponse.json({ error: 'Activation invalide' }, { status: 400 });
+   const { error } = await service.from('proposition_templates').update({ file_config: { ...parent.file_config, comparatif_sa_sp_actif: body.comparatif_sa_sp_actif } }).eq('id', id).eq('organization_id', ctx.organizationId);
+   if (error) throw error;
+   return NextResponse.json({ success: true, comparatif_sa_sp_actif: body.comparatif_sa_sp_actif });
+  }
   if (request.method === 'PATCH' && 'enabled' in body) {
    if (ctx.role !== 'owner' && !ctx.permissions.manage_templates) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
    if (typeof body.enabled !== 'boolean') return NextResponse.json({ error: 'Activation invalide' }, { status: 400 });

@@ -124,6 +124,7 @@ export function calculerLoyer(
   dureeMois: number,
   marge?: number,
   formuleConfig?: SpFormuleLoyer,
+  moisOfferts?: number,
 ): ResultatLoyer | null {
   const taux_durees = bareme?.taux_durees ?? DEFAULT_BAREME.taux_durees;
   const entry = taux_durees.find((t) => t.duree_mois === dureeMois);
@@ -148,7 +149,7 @@ export function calculerLoyer(
     loyer_mensuel: loyerMensuel,
     loyer_trimestriel: loyerMensuel * 3,
     trimestres: entry.trimestres,
-    mois_offerts: entry.mois_offerts,
+    mois_offerts: moisOfferts ?? entry.mois_offerts,
     total_loyer: loyerMensuel * entry.trimestres * 3,
     duree_mois: dureeMois,
     taux_utilise: entry.taux_loyer,
@@ -182,23 +183,6 @@ export function calculerMontantAnneeLissee(
     ? multiplicateur
     : DEFAULT_MULTIPLICATEUR_ANNEE_LISSEE;
   return Math.round(totalMensuelAbonnements * m * 100) / 100;
-}
-
-// ── Calcul remise mois offert (package) ──────────────────────────────
-
-/**
- * Calcule le montant de la remise "mois offerts" pour un package.
- * remise = total_recurrent_mensuel × mois_offerts
- */
-export function calculerRemiseMoisOffert(
-  bareme: SpBareme | undefined | null,
-  totalRecurrentMensuel: number,
-  dureeMois: number,
-): number {
-  const taux_durees = bareme?.taux_durees ?? DEFAULT_BAREME.taux_durees;
-  const entry = taux_durees.find((t) => t.duree_mois === dureeMois);
-  if (!entry) return 0;
-  return totalRecurrentMensuel * entry.mois_offerts;
 }
 
 // ── Total mensuel affiché au client ──────────────────────────────────

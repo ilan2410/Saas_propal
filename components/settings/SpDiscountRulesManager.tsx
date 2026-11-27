@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SpConditionEditor } from './SpConditionEditor';
+import { useSpCatalogue } from './useSpCatalogue';
 import { calculerPrixRemiseProduit, resolveRemiseProduit } from '@/lib/sp/evaluateDiscountRules';
 import { supportsSp } from '@/lib/templates/supportsSp';
 import type {
@@ -21,8 +22,7 @@ import type {
 interface Props {
   templates: PropositionTemplate[];
   fallbackRules: SpRegleRemise[];
-  products: CatalogueProduit[];
-  questions: SpQuestion[];
+  adminOrgId?: string;
 }
 
 function generateId() {
@@ -54,7 +54,7 @@ function formatPrice(value: number | null | undefined) {
   return value == null ? '—' : `${value.toFixed(2).replace('.', ',')} €/mois`;
 }
 
-export function SpDiscountRulesManager({ templates, fallbackRules, products, questions }: Props) {
+export function SpDiscountRulesManager({ templates, fallbackRules, adminOrgId }: Props) {
   const wordTemplates = templates.filter((template) => supportsSp(template.file_type));
   const [templateId, setTemplateId] = useState(wordTemplates[0]?.id ?? '');
   const [config, setConfig] = useState<SpConfigRemises>(() => getConfig(wordTemplates[0], fallbackRules));
@@ -66,7 +66,23 @@ export function SpDiscountRulesManager({ templates, fallbackRules, products, que
   const [isSaving, setIsSaving] = useState(false);
 
   const selectedTemplate = wordTemplates.find((template) => template.id === templateId);
+  const { products } = useSpCatalogue(templateId, adminOrgId);
+  const [questions, setQuestions] = useState<SpQuestion[]>([]);
   const templateQuestions = questions.filter((question) => question.template_id === templateId);
+
+  useEffect(() => {
+    if (!templateId) return;
+    const controller = new AbortController();
+    const headers = adminOrgId ? { 'x-admin-org-id': adminOrgId } : undefined;
+    fetch(`/api/templates/${templateId}/sp-questions`, { headers, signal: controller.signal })
+      .then(async (response) => response.ok ? (await response.json()).questions : [])
+      .catch(() => [])
+      .then((rows) => {
+        if (!controller.signal.aborted) setQuestions(Array.isArray(rows) ? rows : []);
+      });
+    return () => controller.abort();
+  }, [adminOrgId, templateId]);
+
   const monthlyProducts = useMemo(
     () => products
       .filter((product) => product.actif && product.type_frequence === 'mensuel')
@@ -181,10 +197,15 @@ export function SpDiscountRulesManager({ templates, fallbackRules, products, que
     if (!selectedTemplate || isSaving) return;
     setIsSaving(true);
     try {
-      const currentFileConfig = (selectedTemplate.file_config ?? {}) as WordConfig;
-      const res = await fetch(`/api/templates/${selectedTemplate.id}`, {
+      const url = `/api/templates/${selectedTemplate.id}`;
+      const scope = adminOrgId ? { 'x-admin-org-id': adminOrgId } : undefined;
+      const latest = await fetch(url, { headers: scope });
+      if (!latest.ok) throw new Error('Erreur serveur');
+      const { template } = await latest.json();
+      const currentFileConfig = (template?.file_config ?? {}) as WordConfig;
+      const res = await fetch(url, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...scope },
         body: JSON.stringify({ file_config: { ...currentFileConfig, sp_config_remises: config } }),
       });
       if (!res.ok) throw new Error('Erreur serveur');
@@ -502,6 +523,7 @@ export function SpDiscountRulesManager({ templates, fallbackRules, products, que
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-gray-700">Conditions d’application</p>
                     <SpConditionEditor
+                      modeDirect={(selectedTemplate?.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif}
                       groupes={rule.groupes_conditions ?? []}
                       logiqueRacine={rule.logique_declencheur ?? 'ET'}
                       onChange={(groupes, logique: SpConditionLogique) => updateRule(rule.id, { groupes_conditions: groupes, logique_declencheur: logique })}

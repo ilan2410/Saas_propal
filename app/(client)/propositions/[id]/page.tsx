@@ -299,9 +299,10 @@ export default async function PropositionDetailPage({
       ? suggestionsSpCompletes.sp_indemnites_calcul.date_reference
       : undefined;
   const isModeDirect = spConfigModeDirect?.actif === true;
+  const isComparatifSaSpActif = templateFileCfg.comparatif_sa_sp_actif === true;
   if (requiresSaConfirmation(donneesExtraitesForCalc)) redirect(`/propositions/${id}/resume`);
   const hasGeneratedFile = Boolean(spProposition.duplicated_template_url || spProposition.fichier_genere_url);
-  const showSpResumeSection = Boolean(suggestionsSpCompletes || spReponses.length > 0 || isModeDirect);
+  const showSpResumeSection = Boolean(suggestionsSpCompletes || spReponses.length > 0 || isModeDirect || extractedDataRecord._sans_sa === true);
 
   let catalogue: CatalogueProduit[] = [];
   if (showSpResumeSection) {
@@ -411,7 +412,7 @@ export default async function PropositionDetailPage({
                 <PropositionSignature key={variantId ?? 'principale'} propositionId={proposition.id} spVariantId={variantId} />
               )}
 
-              {canDownloadComparatifSaSp && (proposition.suggestions_sp_completes || isModeDirect) && (
+              {canDownloadComparatifSaSp && isComparatifSaSpActif && (proposition.suggestions_sp_completes || isModeDirect) && (
                 <ExportSaSpButtons propositionId={proposition.id} spVariantId={variantId} variant="outline" />
               )}
 

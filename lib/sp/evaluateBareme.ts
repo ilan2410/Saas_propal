@@ -1,42 +1,46 @@
 import type { SpBareme, SpQuestionReponse, CatalogueProduit } from '@/types';
-import { evaluateQuestionVisibility } from './evaluateConditions';
+import { evaluateGroupes, type SpConditionContext } from './evaluateConditions';
 
-/**
- * Finds the first applicable barème for the given context.
- * Barèmes are evaluated in ascending `ordre` order.
- * A barème without conditions always matches (fallback).
- * Returns null if no barème is defined.
- */
-export function findApplicableBareme(
+function hasConditions(bareme: SpBareme): boolean {
+  return bareme.groupes_conditions?.some((group) => group.conditions?.length > 0) ?? false;
+}
+
+// Le financement suit le premier barème par ordre, quel que soit le panier.
+export function resolveBaremeFinancement(baremes: SpBareme[]): SpBareme | undefined {
+  return [...baremes].sort((a, b) => a.ordre - b.ordre)[0];
+}
+
+// Une règle ne peut s'appliquer qu'à une durée prévue dans son barème.
+export function resolveMoisOfferts(
   baremes: SpBareme[],
+  dureeMois: number,
   reponses: SpQuestionReponse[],
   donneesExtraites: Record<string, unknown>,
   catalogue?: CatalogueProduit[],
-): SpBareme | null {
-  if (!baremes || baremes.length === 0) return null;
-
+  context?: SpConditionContext,
+): number {
   const sorted = [...baremes].sort((a, b) => a.ordre - b.ordre);
-
+  let fallback: number | undefined;
   for (const bareme of sorted) {
-    const hasConditions =
-      bareme.groupes_conditions && bareme.groupes_conditions.length > 0;
+    const taux = bareme.taux_durees.find((entry) => entry.duree_mois === dureeMois);
+    if (!taux) continue;
+    if (!hasConditions(bareme)) {
+      fallback ??= taux.mois_offerts;
+      continue;
+    }
 
-    if (!hasConditions) return bareme;
-
-    // Reuse evaluateQuestionVisibility by shaping bareme as a SpQuestion-like object
-    const matches = evaluateQuestionVisibility(
-      {
-        id: bareme.id,
-        groupes_conditions: bareme.groupes_conditions,
-        logique_declencheur: bareme.logique_declencheur,
-      } as Parameters<typeof evaluateQuestionVisibility>[0],
+    const matches = evaluateGroupes(
+      bareme.groupes_conditions ?? [],
+      bareme.logique_declencheur,
       reponses,
       donneesExtraites,
+      undefined,
       catalogue,
+      context,
     );
 
-    if (matches) return bareme;
+    if (matches) return taux.mois_offerts;
   }
 
-  return null;
+  return fallback ?? 0;
 }

@@ -9,6 +9,16 @@ import type {
   SuggestionsSpCompletes,
 } from '@/types';
 
+export interface SpConditionContext {
+  modeDirect?: boolean;
+  panier?: readonly {
+    produitId?: string;
+    produitNom: string;
+    categorie: CatalogueProduit['categorie'];
+    quantite: number;
+  }[];
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
@@ -279,19 +289,24 @@ function evaluateSingleCondition(
   donneesExtraites: Record<string, unknown>,
   catalogue?: CatalogueProduit[],
   suggestionsSpCompletes?: SuggestionsSpCompletes | null,
+  context?: SpConditionContext,
 ): boolean {
+  if (context?.modeDirect && condition.source === 'reponse_question') return false;
+
   // "Mot dans le panier SP" : compte la quantité totale des produits sélectionnés
   // dont le nom contient un mot-clé, éventuellement restreint à des catégories.
   if (condition.source === 'panier_mot') {
     if (!catalogue) return false;
     const mot = (condition.mot_cle ?? '').trim();
     if (!mot) return false;
-    const count = getSelectedCartWordQuantity(
-      reponses,
-      catalogue,
-      mot,
-      condition.filtre_catalogue?.categories,
-    );
+    const categories = condition.filtre_catalogue?.categories;
+    const count = context?.panier
+      ? context.panier.reduce((total, line) =>
+          line.produitNom.toLowerCase().includes(mot.toLowerCase()) &&
+          (!categories?.length || categories.includes(line.categorie))
+            ? total + line.quantite
+            : total, 0)
+      : getSelectedCartWordQuantity(reponses, catalogue, mot, categories);
     const target = toNumber(condition.valeur) ?? 0;
     switch (condition.operateur) {
       case 'inferieur': return count < target;
@@ -307,10 +322,17 @@ function evaluateSingleCondition(
     }
   }
 
-  // Catalogue conditions are evaluated against the products actually selected
-  // in SP answers, not against raw catalogue availability.
-  if (condition.source === 'catalogue' && catalogue && condition.filtre_catalogue) {
+  if (condition.source === 'catalogue') {
+    if (!catalogue) return false;
+    const legacyProduct = (condition.operateur === 'non_vide' || condition.operateur === 'vide') &&
+      typeof condition.valeur === 'string' && condition.valeur.trim();
+    const filtre = condition.filtre_catalogue ?? (legacyProduct ? { produits_ids: [legacyProduct] } : undefined);
+    if (!filtre) return false;
     const target = toNumber(condition.valeur) ?? 0;
+    const matchingIds = context?.panier
+      ? new Set(filterCatalogueByFiltre(catalogue, filtre).map((product) => product.id))
+      : undefined;
+    const matchingLines = context?.panier?.filter((line) => line.produitId && matchingIds?.has(line.produitId));
 
     // Quantity-based operators: compare the total selected quantity of the product(s).
     if (
@@ -319,7 +341,9 @@ function evaluateSingleCondition(
       condition.operateur === 'quantite_egale' ||
       condition.operateur === 'quantite_entre'
     ) {
-      const quantite = getSelectedCatalogueQuantity(reponses, catalogue, condition.filtre_catalogue);
+      const quantite = matchingLines
+        ? matchingLines.reduce((total, line) => total + line.quantite, 0)
+        : getSelectedCatalogueQuantity(reponses, catalogue, filtre);
       switch (condition.operateur) {
         case 'quantite_superieure': return quantite > target;
         case 'quantite_inferieure': return quantite < target;
@@ -333,9 +357,9 @@ function evaluateSingleCondition(
       }
     }
 
-    const selectedProducts = getSelectedCatalogueProducts(reponses, catalogue);
-    const filtered = filterCatalogueByFiltre(selectedProducts, condition.filtre_catalogue);
-    const count = filtered.length;
+    const count = matchingLines
+      ? new Set(matchingLines.map((line) => line.produitId)).size
+      : filterCatalogueByFiltre(getSelectedCatalogueProducts(reponses, catalogue), filtre).length;
     switch (condition.operateur) {
       case 'plus_de_elements': return count > target;
       case 'moins_de_elements': return count < target;
@@ -419,18 +443,19 @@ function evaluateGroup(
   donneesExtraites: Record<string, unknown>,
   catalogue?: CatalogueProduit[],
   suggestionsSpCompletes?: SuggestionsSpCompletes | null,
+  context?: SpConditionContext,
 ): boolean {
   const { conditions, logique_groupe = 'ET' } = group;
   if (!conditions || conditions.length === 0) return true;
 
   if (logique_groupe === 'OU') {
     return conditions.some((c) =>
-      evaluateSingleCondition(c, reponses, donneesExtraites, catalogue, suggestionsSpCompletes),
+      evaluateSingleCondition(c, reponses, donneesExtraites, catalogue, suggestionsSpCompletes, context),
     );
   }
   // Default: ET
   return conditions.every((c) =>
-    evaluateSingleCondition(c, reponses, donneesExtraites, catalogue, suggestionsSpCompletes),
+    evaluateSingleCondition(c, reponses, donneesExtraites, catalogue, suggestionsSpCompletes, context),
   );
 }
 
@@ -446,6 +471,7 @@ export function evaluateQuestionVisibility(
   reponses: SpQuestionReponse[],
   donneesExtraites: Record<string, unknown>,
   catalogue?: CatalogueProduit[],
+  context?: SpConditionContext,
 ): boolean {
   const { groupes_conditions, logique_declencheur = 'ET' } = question;
 
@@ -454,12 +480,12 @@ export function evaluateQuestionVisibility(
 
   if (logique_declencheur === 'OU') {
     return groupes_conditions.some((g) =>
-      evaluateGroup(g, reponses, donneesExtraites, catalogue),
+      evaluateGroup(g, reponses, donneesExtraites, catalogue, undefined, context),
     );
   }
   // Default: ET
   return groupes_conditions.every((g) =>
-    evaluateGroup(g, reponses, donneesExtraites, catalogue),
+    evaluateGroup(g, reponses, donneesExtraites, catalogue, undefined, context),
   );
 }
 
@@ -474,16 +500,17 @@ export function evaluateGroupes(
   donneesExtraites: Record<string, unknown>,
   suggestionsSpCompletes?: SuggestionsSpCompletes | null,
   catalogue?: CatalogueProduit[],
+  context?: SpConditionContext,
 ): boolean {
   if (!groupes || groupes.length === 0) return true;
 
   if (logique === 'OU') {
     return groupes.some((g) =>
-      evaluateGroup(g, reponses, donneesExtraites, catalogue, suggestionsSpCompletes),
+      evaluateGroup(g, reponses, donneesExtraites, catalogue, suggestionsSpCompletes, context),
     );
   }
   return groupes.every((g) =>
-    evaluateGroup(g, reponses, donneesExtraites, catalogue, suggestionsSpCompletes),
+    evaluateGroup(g, reponses, donneesExtraites, catalogue, suggestionsSpCompletes, context),
   );
 }
 

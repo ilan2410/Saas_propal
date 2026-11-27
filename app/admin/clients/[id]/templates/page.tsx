@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowLeft, Plus, FileText, Eye, Settings } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { formatDate } from '@/lib/utils/formatting';
+import { TemplateStatusSelect } from '@/components/admin/TemplateStatusSelect';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -111,13 +112,17 @@ export default async function ClientTemplatesPage({
                       <h3 className="font-semibold text-gray-900 text-lg">{template.nom}</h3>
                       <span className="text-xs text-slate-600">{template.secteur === 'bureautique' ? 'Bureautique' : 'Téléphonie'}</span>
                       <p className="text-sm text-gray-500">
-                        {template.type_fichier?.toUpperCase() || 'EXCEL'}
+                        {template.file_type?.toUpperCase() || 'EXCEL'}
                       </p>
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-2 mb-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-gray-600">Statut</span>
+                    <TemplateStatusSelect templateId={template.id} currentStatus={template.statut} />
+                  </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-600">Champs configurés</span>
                     <span className="font-medium text-gray-900">

@@ -106,6 +106,19 @@ export interface OrganizationPreferences {
     seuil?: number;
     montant?: number;
   };
+  abonnement?: {
+    actif: boolean;
+    statut: 'active' | 'trialing' | 'past_due' | 'canceled' | 'inactive';
+    pack_id: 'starter' | 'pro' | 'business' | null;
+    propositions_incluses: number;
+    propositions_utilisees: number;
+    periode_debut?: string | null;
+    periode_fin?: string | null;
+    stripe_subscription_id?: string | null;
+    cancel_at_period_end?: boolean;
+    source?: 'stripe' | 'admin';
+    updated_at?: string;
+  };
   sp_customization?: SpCustomization;
   sp_config_loyer?: SpConfigLoyer;
   sp_config_resiliation?: SpConfigResiliation;
@@ -115,7 +128,14 @@ export interface OrganizationPreferences {
   sp_codes_promo_mode?: 'addition' | 'soustraction';
   sp_codes_promo_masquer_saisie?: boolean;
   sp_objectifs_config?: SpObjectifConfig[];
-  sp_categories_order?: SpCategorie[];
+  /** Ordre des catégories SP (Internet, Fixe, Mobile, Matériel, bloc Remises) dans les tableaux SP. */
+  sp_categories_order?: SpOrderItem[];
+  /** Remises SP : regroupées dans un bloc positionnable, ou rangées avec leur catégorie. */
+  sp_remises_mode?: SpRemisesMode;
+  /** Ordre des catégories dans les tableaux SA multi-catégories (Word et Excel). */
+  sa_categories_order?: SaOrderItem[];
+  /** Remises SA : regroupées dans un bloc « Remises » positionnable, ou rangées avec leur catégorie. */
+  sa_remises_mode?: SaRemisesMode;
   sepa_rum_config?: SepaRumConfig;
 }
 
@@ -123,6 +143,7 @@ export type SepaRumMode = 'random' | 'prefix_random' | 'prefix_sequential';
 export type SepaRumRandomCharset = 'digits' | 'alphanumeric';
 
 export interface SepaRumConfig {
+  actif?: boolean;
   mode: SepaRumMode;
   partie_fixe?: string;
   longueur_numero?: number;
@@ -131,6 +152,11 @@ export interface SepaRumConfig {
 }
 
 export type SpCategorie = 'internet' | 'fixe' | 'mobile';
+export type SaCategorie = 'fixe' | 'mobile' | 'internet' | 'location' | 'variable' | 'autre';
+export type SaOrderItem = SaCategorie | 'remises';
+export type SaRemisesMode = 'categorie' | 'separees';
+export type SpOrderItem = SpCategorie | 'materiel' | 'remises';
+export type SpRemisesMode = SaRemisesMode;
 
 export type SpOutputFormat = 'pdf' | 'word';
 
@@ -240,6 +266,11 @@ export interface ExcelConfig {
   preserverFormules?: boolean;
   cellulesAvecFormules?: string[];
   tableauxDynamiques?: unknown[];
+  /**
+   * Si vrai : affiche les boutons d'export comparatif SA/SP (Excel et Word)
+   * dans la fiche de proposition et à la génération. Défaut (absent) : false.
+   */
+  comparatif_sa_sp_actif?: boolean;
 }
 
 export type SpSortableTableId =
@@ -287,6 +318,11 @@ export interface WordConfig {
   sp_config_codes_promo?: SpConfigCodesPromo;
   sp_table_product_orders?: SpTableProductOrders;
   sp_config_mode_direct?: SpConfigModeDirect;
+  /**
+   * Si vrai : affiche les boutons d'export comparatif SA/SP (Excel et Word)
+   * dans la fiche de proposition et à la génération. Défaut (absent) : false.
+   */
+  comparatif_sa_sp_actif?: boolean;
 }
 
 export interface PDFConfig {

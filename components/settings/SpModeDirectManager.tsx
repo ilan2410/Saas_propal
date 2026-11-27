@@ -1,9 +1,10 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { Zap, Info, Layers, Percent } from 'lucide-react';
+import { Zap, Info, Layers, Percent, FileSpreadsheet } from 'lucide-react';
 import type {
   PropositionTemplate,
   SpBandeauFlottantChamp,
@@ -73,10 +74,12 @@ interface Props {
 }
 
 export function SpModeDirectManager({ templates }: Props) {
+  const router = useRouter();
   const wordTemplates = getWordTemplates(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [savedConfigs, setSavedConfigs] = useState<Record<string, SpConfigModeDirect>>({});
+  const [savedComparatif, setSavedComparatif] = useState<Record<string, boolean>>({});
 
   const selectedTemplate = wordTemplates.find((t) => t.id === templateId);
   const spLibelles = (selectedTemplate?.file_config as WordConfig | undefined)?.sp_libelles as
@@ -86,11 +89,17 @@ export function SpModeDirectManager({ templates }: Props) {
   const [config, setConfig] = useState<SpConfigModeDirect>(() =>
     getModeDirectConfig(selectedTemplate),
   );
+  const [comparatifSaSpActif, setComparatifSaSpActif] = useState<boolean>(
+    () => (selectedTemplate?.file_config as WordConfig | undefined)?.comparatif_sa_sp_actif === true,
+  );
 
   const handleTemplateChange = (id: string) => {
     setTemplateId(id);
     const tmpl = wordTemplates.find((t) => t.id === id);
     setConfig(savedConfigs[id] ?? getModeDirectConfig(tmpl));
+    setComparatifSaSpActif(
+      savedComparatif[id] ?? ((tmpl?.file_config as WordConfig | undefined)?.comparatif_sa_sp_actif === true),
+    );
   };
 
   const toggleChampBandeau = (champ: SpBandeauFlottantChamp) => {
@@ -114,6 +123,7 @@ export function SpModeDirectManager({ templates }: Props) {
       const updatedFileConfig: WordConfig = {
         ...existingFileConfig,
         sp_config_mode_direct: config,
+        comparatif_sa_sp_actif: comparatifSaSpActif,
       };
 
       const resPatch = await fetch(`/api/templates/${templateId}`, {
@@ -124,6 +134,8 @@ export function SpModeDirectManager({ templates }: Props) {
       if (!resPatch.ok) throw new Error('Erreur lors de la sauvegarde');
 
       setSavedConfigs((prev) => ({ ...prev, [templateId]: config }));
+      setSavedComparatif((prev) => ({ ...prev, [templateId]: comparatifSaSpActif }));
+      router.refresh();
       toast.success('Configuration du Mode direct enregistrée');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erreur inconnue');
@@ -346,6 +358,42 @@ export function SpModeDirectManager({ templates }: Props) {
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* Section 4 : Fichiers de comparaison SA/SP */}
+      <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center shrink-0 mt-0.5">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900">
+                Activer les fichiers de comparaison SA/SP (Excel &amp; Word)
+              </h3>
+              <p className="text-xs text-gray-500 mt-1">
+                Affiche les boutons « SA/SP Excel » et « SA/SP Word » dans l&apos;en-tête de la fiche de
+                proposition pour ce template.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={comparatifSaSpActif}
+            onClick={() => setComparatifSaSpActif((prev) => !prev)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+              comparatifSaSpActif ? 'bg-blue-600' : 'bg-gray-200'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform ${
+                comparatifSaSpActif ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </div>
       </div>
 

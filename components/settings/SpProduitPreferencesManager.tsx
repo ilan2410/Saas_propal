@@ -5,6 +5,7 @@ import { Plus, Trash2, Package, ShieldCheck, Info, Search, X } from 'lucide-reac
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { SpConditionEditor } from './SpConditionEditor';
+import { useSpCatalogue } from './useSpCatalogue';
 import type {
   PropositionTemplate,
   CatalogueProduit,
@@ -211,34 +212,18 @@ function ProductSearchPicker({
 
 interface Props {
   templates: PropositionTemplate[];
+  adminOrgId?: string;
 }
 
-export function SpProduitPreferencesManager({ templates }: Props) {
+export function SpProduitPreferencesManager({ templates, adminOrgId }: Props) {
   const wordTemplates = getWordTemplates(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [allProducts, setAllProducts] = useState<CatalogueProduit[]>([]);
+  const { products: allProducts, isLoading } = useSpCatalogue(templateId, adminOrgId);
   const [questions, setQuestions] = useState<SpQuestion[]>([]);
   const [config, setConfig] = useState<SpPreferencesProduits>(defaultConfig);
   const [liveFileCfg, setLiveFileCfg] = useState<WordConfig | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!templateId) return;
-    let cancelled = false;
-    setIsLoading(true);
-    fetch(`/api/catalogue?template_id=${encodeURIComponent(templateId)}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && Array.isArray(data?.produits)) {
-          setAllProducts((data.produits as CatalogueProduit[]).filter((p) => p.actif));
-        }
-      })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
-  }, [templateId]);
 
   // Re-fetch template file_config from API whenever templateId changes
   useEffect(() => {
@@ -458,6 +443,7 @@ export function SpProduitPreferencesManager({ templates }: Props) {
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-gray-700">Conditions d&apos;application</p>
                     <SpConditionEditor
+                      modeDirect={liveFileCfg?.sp_config_mode_direct?.actif}
                       groupes={regle.groupes_conditions}
                       logiqueRacine={regle.logique_declencheur}
                       onChange={(groupes, logique: SpConditionLogique) =>

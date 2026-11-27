@@ -38,6 +38,8 @@ export function normalizeSepaRumConfig(raw: unknown): Required<SepaRumConfig> {
     ? (raw as Record<string, unknown>)
     : {};
 
+  const actif = typeof obj.actif === 'boolean' ? obj.actif : false;
+
   const mode: SepaRumMode =
     obj.mode === 'prefix_random' || obj.mode === 'prefix_sequential' || obj.mode === 'random'
       ? obj.mode
@@ -68,6 +70,7 @@ export function normalizeSepaRumConfig(raw: unknown): Required<SepaRumConfig> {
   const prochain_numero = Math.max(1, rawNext);
 
   return {
+    actif,
     mode,
     partie_fixe,
     longueur_numero,
@@ -192,10 +195,12 @@ export async function resolveOrGeneratePropositionSepaRum(
   configInput?: SepaRumConfig | null,
   options?: { previewOnly?: boolean },
 ): Promise<string> {
+  const cfg = normalizeSepaRumConfig(configInput);
+  if (!cfg.actif) return '';
+
   const existing = extractExistingPropositionSepaRum(proposition);
   if (existing) return existing;
 
-  const cfg = normalizeSepaRumConfig(configInput);
   if (options?.previewOnly || !proposition.id) {
     return formatSepaRumPreview(cfg);
   }

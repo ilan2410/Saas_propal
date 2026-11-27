@@ -89,11 +89,29 @@ describe('sepaRum — normalisation et génération', () => {
     };
 
     const result = await resolveOrGeneratePropositionSepaRum(fakeClient, 'org-1', proposition, {
+      actif: true,
       mode: 'prefix_sequential',
       partie_fixe: 'MANDAT-',
     });
 
     expect(result).toBe('MANDAT-00012');
+    expect(fakeClient.rpc).not.toHaveBeenCalled();
+    expect(fakeClient.from).not.toHaveBeenCalled();
+  });
+
+  it('retourne une chaîne vide si l’option RUM SEPA est désactivée', async () => {
+    const fakeClient = {
+      rpc: vi.fn(),
+      from: vi.fn(),
+    } as unknown as Parameters<typeof resolveOrGeneratePropositionSepaRum>[0];
+
+    const proposition: Record<string, unknown> = { id: 'prop-1' };
+    const result = await resolveOrGeneratePropositionSepaRum(fakeClient, 'org-1', proposition, {
+      actif: false,
+      mode: 'random',
+    });
+
+    expect(result).toBe('');
     expect(fakeClient.rpc).not.toHaveBeenCalled();
     expect(fakeClient.from).not.toHaveBeenCalled();
   });
@@ -109,7 +127,7 @@ describe('sepaRum — normalisation et génération', () => {
       fakeClient,
       'org-1',
       proposition,
-      { mode: 'prefix_sequential', partie_fixe: 'SEPA-', longueur_numero: 5, prochain_numero: 3 },
+      { actif: true, mode: 'prefix_sequential', partie_fixe: 'SEPA-', longueur_numero: 5, prochain_numero: 3 },
       { previewOnly: true },
     );
 
@@ -129,6 +147,7 @@ describe('sepaRum — normalisation et génération', () => {
 
     const proposition: Record<string, unknown> = { id: 'prop-1' };
     const rum = await resolveOrGeneratePropositionSepaRum(fakeClient, 'org-1', proposition, {
+      actif: true,
       mode: 'prefix_sequential',
       partie_fixe: 'MANDAT-',
       longueur_numero: 5,

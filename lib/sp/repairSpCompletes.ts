@@ -11,7 +11,6 @@ import type {
   SpBdcMaterielLigne,
   SpBdcOperateurLigne,
   SpCadeauLigne,
-  SpCategorie,
   SpConfigLoyer,
   SpConfigMoisOfferts,
   SpInternet,
@@ -32,6 +31,8 @@ type UnknownRecord = Record<string, unknown>;
 export interface RepairSpCompletesOptions {
   /** Force la reconstruction même si le panier est vide (permet de supprimer jusqu'au dernier produit). */
   allowEmptyCart?: boolean;
+  modeDirect?: boolean;
+  cart?: ReturnType<typeof calculateCartSummary>;
   /** Surcharges directes sur les champs Client & adresses (édités depuis le Résumé SP). */
   clientOverrides?: {
     sp_fournisseur_propose?: string;
@@ -222,7 +223,7 @@ export function repairSpCompletesFromQuestionnaire(
   spConfigLoyer?: SpConfigLoyer,
   spConfigMoisOfferts?: SpConfigMoisOfferts,
   spPreferencesProduits?: SpPreferencesProduits,
-  spCategoriesOrder?: SpCategorie[],
+  spCategoriesOrder?: readonly string[],
   spTableProductOrders?: SpTableProductOrders,
   options?: RepairSpCompletesOptions,
 ): SuggestionsSpCompletes | null {
@@ -233,7 +234,7 @@ export function repairSpCompletesFromQuestionnaire(
 
   const baseSp: SuggestionsSpCompletes = sp ?? createEmptySpCompletes(donneesExtraites);
 
-  const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits);
+  const cart = options?.cart ?? calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, options?.modeDirect);
   const catalogueMap = new Map<string, CatalogueProduit>();
   for (const item of catalogue) catalogueMap.set(item.id, item);
   const mobileCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');

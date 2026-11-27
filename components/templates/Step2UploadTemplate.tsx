@@ -174,6 +174,18 @@ const SP_SIMPLE_VARS = [
 
 const SP_TABLE_BLOCKS = [
   {
+    arrayId: 'sp_synthese_categories',
+    label: 'Synthèse mensuelle par catégorie (SP)',
+    fullBlock: `{{#sp_synthese_categories}}\n{{designation}}  {{prix_mensuel_ht}}\n{{/sp_synthese_categories}}`,
+    hint: 'Montants mensuels HT nets par catégorie. Pour le total, utilisez sp_total_mensuel_final.',
+  },
+  {
+    arrayId: 'sp_synthese_categories_avec_remises',
+    label: 'Synthèse mensuelle par catégorie avec remises (SP)',
+    fullBlock: `{{#sp_synthese_categories_avec_remises}}\n{{designation}}  {{prix_mensuel_ht}}\n{{/sp_synthese_categories_avec_remises}}`,
+    hint: 'Montants mensuels HT avant remise, avec une ligne pour les remises sur les abonnements et produits mensuels.',
+  },
+  {
     arrayId: 'sp_lignes_mobiles',
     label: 'Tableau lignes mobiles',
     fullBlock: `{{#sp_lignes_mobiles}}\n{{sp_type_ligne}}  {{sp_produit}}  {{sp_numero}}  {{sp_prix_propose}}\n{{/sp_lignes_mobiles}}`,
@@ -256,7 +268,11 @@ function spBlockColumns(fullBlock: string): ArrayFieldDefinition['rowFields'] {
     const id = m[1].trim().replace(/^%/, '');
     if (id && !ids.includes(id)) ids.push(id);
   }
-  return ids.map((id) => ({ id, label: id, type: 'string' as const }));
+  return ids.map((id) => {
+    if (id === 'designation') return { id, label: 'Désignation', type: 'string' as const };
+    if (id === 'prix_mensuel_ht') return { id, label: 'Prix mensuel HT', type: 'number' as const };
+    return { id, label: id, type: 'string' as const };
+  });
 }
 
 // Tableaux SP standard exposés au mapping de cellules Excel.
@@ -2497,6 +2513,7 @@ export function Step2UploadTemplate({
               {/* Clauses conditionnelles */}
               {templateData?.id && !subTemplateId && (
                 <SpClausesManager
+                  adminOrgId={organizationId}
                   templateId={templateData.id}
                   fileConfig={(templateData.file_config ?? {}) as Record<string, unknown>}
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}
@@ -2767,6 +2784,7 @@ export function Step2UploadTemplate({
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}
                 />
                 <SpClausesManager
+                  adminOrgId={organizationId}
                   templateId={templateData.id}
                   fileConfig={(templateData.file_config ?? {}) as Record<string, unknown>}
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}

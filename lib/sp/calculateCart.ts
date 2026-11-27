@@ -13,7 +13,6 @@ import {
   calculerBaseLoyer,
   calculerMontantAnneeLissee,
   calculerLoyer,
-  calculerRemiseMoisOffert,
   appliquerLoyerManuel,
   lireLoyerManuel,
   resolveTotalMensuelFinal,
@@ -21,7 +20,7 @@ import {
   type ResultatLoyer,
 } from './calculLoyer';
 import { resolvePrixPourQuantite } from '@/lib/catalogue/resolvePrix';
-import { findApplicableBareme } from './evaluateBareme';
+import { resolveBaremeFinancement, resolveMoisOfferts } from './evaluateBareme';
 import { calculerMargeAuto } from './calculMargeAuto';
 import { collectQuestionVariableValues } from './questionVariables';
 import { evaluateGroupes } from './evaluateConditions';
@@ -58,6 +57,7 @@ export interface SpCartSummary {
   installations: number;
   fas: number;
   autresMensuels: number;
+  ajustementPromoAbonnements?: number;
   autresPonctuels: number;
   totalPonctuel: number;
   remiseMoisOffert: number;
@@ -343,6 +343,7 @@ export function calculateCartSummary(
   spConfigLoyer?: SpConfigLoyer,
   _spConfigMoisOfferts?: SpConfigMoisOfferts,
   spPreferencesProduits?: SpPreferencesProduits,
+  modeDirect = false,
 ): SpCartSummary {
   const lines: CartLine[] = [];
 
@@ -395,7 +396,7 @@ export function calculateCartSummary(
       const produit = findProduct(catalogue, nom);
       if (!produit) continue;
 
-      const quantite = getQuantite(reponses, rep.question_id, nom);
+      const quantite = getQuantite(reponses, rep.question_id, produit.nom, produit.id);
       const prixOverride = getPrixOverride(reponses, rep.question_id, nom, produit.id);
       // Stored price overrides are TOTAL (already × qty). If no override, compute from default.
       const prixTotal = prixOverride != null
@@ -468,7 +469,7 @@ export function calculateCartSummary(
     const produit = findProduct(catalogue, key);
     if (!produit) continue;
 
-    const quantite = getQuantite(reponses, rep.question_id, produit.nom);
+    const quantite = getQuantite(reponses, rep.question_id, produit.nom, produit.id);
     const prixOverride = getPrixOverride(reponses, rep.question_id, produit.nom, produit.id);
     const prixTotal = prixOverride != null
       ? prixOverride
@@ -503,14 +504,14 @@ export function calculateCartSummary(
       }
     }
 
-    for (const produitId of spPreferencesProduits.produits_fixes_ids) {
+    for (const produitId of spPreferencesProduits.produits_fixes_ids ?? []) {
       if (alreadyAutoIds.has(produitId)) continue;
       const p = catalogue.find((c) => c.id === produitId);
       if (!p || !p.actif) continue;
       alreadyAutoIds.add(produitId);
       const instanceId = `auto_fixed_${p.id}`;
       if (excludedAuto.has(instanceId)) continue;
-      const quantite = getQuantite(reponses, instanceId, p.nom);
+      const quantite = getQuantite(reponses, instanceId, p.nom, p.id);
       const prixOverride = getPrixOverride(reponses, instanceId, p.nom, p.id);
       const prixTotal = prixOverride != null
         ? prixOverride
@@ -528,7 +529,9 @@ export function calculateCartSummary(
       });
     }
 
-    for (const regle of spPreferencesProduits.regles_auto) {
+    // Les règles d’ajout partent du même panier pour éviter les dépendances circulaires.
+    const panierAvantAjoutsConditionnels = [...lines];
+    for (const regle of spPreferencesProduits.regles_auto ?? []) {
       if (!regle.actif) continue;
       const condMet = evaluateGroupes(
         regle.groupes_conditions,
@@ -537,6 +540,7 @@ export function calculateCartSummary(
         donneesExtraites,
         null,
         catalogue,
+        { modeDirect, panier: panierAvantAjoutsConditionnels },
       );
       if (!condMet) continue;
       for (const produitId of regle.produits_ids) {
@@ -546,7 +550,7 @@ export function calculateCartSummary(
         alreadyAutoIds.add(`cond_${regle.id}_${produitId}`);
         const instanceId = `auto_cond_${regle.id}_${p.id}`;
         if (excludedAuto.has(instanceId)) continue;
-        const quantite = getQuantite(reponses, instanceId, p.nom);
+        const quantite = getQuantite(reponses, instanceId, p.nom, p.id);
         const prixOverride = getPrixOverride(reponses, instanceId, p.nom, p.id);
         const prixTotal = prixOverride != null
           ? prixOverride
@@ -678,15 +682,7 @@ export function calculateCartSummary(
   // 4. Loyer
   const config = spConfigLoyer ?? DEFAULT_CONFIG_LOYER;
   const baremes = config.baremes ?? [];
-  const questionMargeIds = questions.filter((q) => q.affichage === 'marge').map((q) => q.id);
-  const bareme = findApplicableBareme(baremes,
-    config.widget_marge?.mode === 'automatique'
-      ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
-          !questionMargeIds.some((id) => r.question_id === id || r.question_id.startsWith(`${id}__iter_`)))
-      : reponses,
-    donneesExtraites, catalogue)
-    ?? baremes[0]
-    ?? null;
+  const baremeFinancement = resolveBaremeFinancement(baremes);
 
   // Résolution de la durée :
   //   1. Si la config lie la durée à une question SP → on lit la réponse correspondante.
@@ -706,9 +702,15 @@ export function calculateCartSummary(
     }
   }
   // 5. Composantes additionnelles : remise mois offert, indemnités, marge
-  const remisePourCalculLoyer = bareme
-    ? calculerRemiseMoisOffert(bareme, abos.totalMensuel, dureeMois)
-    : 0;
+  const questionMargeIds = questions.filter((q) => q.affichage === 'marge').map((q) => q.id);
+  const moisOfferts = resolveMoisOfferts(baremes, dureeMois,
+    config.widget_marge?.mode === 'automatique'
+      ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
+          !questionMargeIds.some((id) => r.question_id === id || r.question_id.startsWith(`${id}__iter_`)))
+      : reponses,
+    donneesExtraites, catalogue, { modeDirect, panier: lines },
+  );
+  const remisePourCalculLoyer = abos.totalMensuel * moisOfferts;
 
   const indemnites = resolveIndemnites(reponses, questions, donneesExtraites);
 
@@ -732,8 +734,8 @@ export function calculateCartSummary(
     ? lireLoyerManuel(reponses)
     : null;
   let baseCalculLoyer = calculerBaseLoyer(composantes, config);
-  let loyer = bareme
-    ? appliquerLoyerManuel(calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, config.formule), loyerManuel)
+  let loyer = baremeFinancement
+    ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, config.formule, moisOfferts), loyerManuel)
     : null;
   let margeErreur: string | null = null;
   if (config.widget_marge?.mode === 'automatique') {
@@ -750,8 +752,8 @@ export function calculateCartSummary(
       marge = resultat.valeur;
       if (config.composantes_base?.marge !== false) {
         baseCalculLoyer = calculerBaseLoyer({ ...composantes, marge }, config);
-        loyer = bareme
-          ? appliquerLoyerManuel(calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, config.formule), loyerManuel)
+        loyer = baremeFinancement
+          ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, config.formule, moisOfferts), loyerManuel)
           : null;
       }
     }
@@ -794,6 +796,7 @@ export function calculateCartSummary(
     installations,
     fas,
     autresMensuels,
+    ajustementPromoAbonnements: remisePromoAbonnements,
     autresPonctuels,
     totalPonctuel,
     remiseMoisOffert,

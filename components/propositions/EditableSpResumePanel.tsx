@@ -798,19 +798,7 @@ export function EditableSpResumePanel({
     [spConfigRemises, discountRules],
   );
 
-  const eligibleDiscountProducts = useMemo(
-    () =>
-      getEligibleDiscountProducts({
-        rules: effectiveDiscountRules,
-        products: catalogue,
-        reponses,
-        donneesExtraites,
-        spPreferencesProduits,
-        spConfigRemises,
-      }),
-    [effectiveDiscountRules, catalogue, reponses, donneesExtraites, spPreferencesProduits, spConfigRemises],
-  );
-
+  const modeDirect = spConfigModeDirect?.actif === true;
   const modeRemisesOperateur = spConfigModeDirect?.mode_remises_operateur ?? 'manuel';
 
   // Détecte les remises actuellement appliquées dans `sp_reponses`
@@ -846,8 +834,21 @@ export function EditableSpResumePanel({
         spConfigLoyer,
         spConfigMoisOfferts,
         spPreferencesProduits,
+        modeDirect,
       ),
-    [reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits],
+    [reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect],
+  );
+
+  const eligibleDiscountProducts = useMemo(
+    () => getEligibleDiscountProducts({
+      rules: effectiveDiscountRules,
+      products: catalogue,
+      reponses,
+      donneesExtraites,
+      spConfigRemises,
+      context: { modeDirect, panier: cart.lines },
+    }),
+    [effectiveDiscountRules, catalogue, reponses, donneesExtraites, spConfigRemises, modeDirect, cart.lines],
   );
 
   // Reconstruction complète de SuggestionsSpCompletes en temps réel
@@ -870,6 +871,8 @@ export function EditableSpResumePanel({
       spTableProductOrders,
       {
         allowEmptyCart: true,
+        modeDirect,
+        cart,
         clientOverrides: {
           sp_fournisseur_propose: fournisseurPropose.trim() || undefined,
           sp_adresse_facturation: adresseFacturation,
@@ -893,6 +896,8 @@ export function EditableSpResumePanel({
     livraisonIdentique,
     adresseLivraisonEdit,
     fournisseurPropose,
+    modeDirect,
+    cart,
   ]);
 
   // Auto-sauvegarde debouncée (500 ms)
@@ -930,6 +935,7 @@ export function EditableSpResumePanel({
             spTableProductOrders,
             {
               allowEmptyCart: true,
+              modeDirect,
               clientOverrides: {
                 sp_fournisseur_propose: nextFournisseur.trim() || undefined,
                 sp_adresse_facturation: adresseFacturation,
@@ -966,6 +972,7 @@ export function EditableSpResumePanel({
     [
       propositionId,
       spVariantId,
+      modeDirect,
       initialSp,
       questions,
       catalogue,
@@ -1001,6 +1008,8 @@ export function EditableSpResumePanel({
           donneesExtraites,
           spPreferencesProduits,
           spConfigRemises,
+          questions,
+          context: { modeDirect },
         });
         const priceMap: Record<string, string> = {};
         for (const p of eligibles) {
@@ -1036,6 +1045,7 @@ export function EditableSpResumePanel({
           spConfigLoyer,
           spConfigMoisOfferts,
           spPreferencesProduits,
+          modeDirect,
         );
         nextReponses = synchroniserMargeAuto(nextReponses, nextCart, questionMargeIds);
       }
@@ -1063,6 +1073,7 @@ export function EditableSpResumePanel({
       spPreferencesProduits,
       questionMargeIds,
       modeRemisesOperateur,
+      modeDirect,
       effectiveDiscountRules,
       spConfigRemises,
       remiseQuestion,
@@ -1072,7 +1083,6 @@ export function EditableSpResumePanel({
   // En mode remises automatique, synchronise aussi à l'initialisation si des produits éligibles n'ont pas encore leur remise
   useEffect(() => {
     if (modeRemisesOperateur !== 'automatique') return;
-    if (eligibleDiscountProducts.length === 0) return;
     const expectedMap: Record<string, string> = {};
     for (const p of eligibleDiscountProducts) {
       const computed = calculerPrixRemiseProduit(p);
@@ -1081,10 +1091,9 @@ export function EditableSpResumePanel({
         expectedMap[p.nom] = String(computed);
       }
     }
-    if (Object.keys(expectedMap).length === 0) return;
     const existingRep = reponses.find((r) => r.question_id === DIRECT_REMISE_PRODUITS_QUESTION_ID);
-    const mapStr = JSON.stringify(expectedMap);
-    if (existingRep?.valeur === mapStr) return;
+    const expectedValue = Object.keys(expectedMap).length ? JSON.stringify(expectedMap) : undefined;
+    if (existingRep?.valeur === expectedValue) return;
     applyReponsesUpdate(reponses);
   }, [modeRemisesOperateur, eligibleDiscountProducts, reponses, applyReponsesUpdate]);
 
@@ -1614,8 +1623,8 @@ export function EditableSpResumePanel({
 
   const resolvedObjectifs = useMemo(() => {
     if (!spObjectifsConfig.length || !templateId) return [];
-    return evaluateObjectifsForRender(spObjectifsConfig, templateId, reponses, currentSp, catalogue);
-  }, [spObjectifsConfig, templateId, reponses, currentSp, catalogue]);
+    return evaluateObjectifsForRender(spObjectifsConfig, templateId, reponses, currentSp, catalogue, { modeDirect, panier: cart.lines });
+  }, [spObjectifsConfig, templateId, reponses, currentSp, catalogue, modeDirect, cart.lines]);
 
   return (
     <div ref={panelRef} className="space-y-5">

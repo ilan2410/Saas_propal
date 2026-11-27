@@ -19,7 +19,10 @@ const ARRAY_PATHS: Record<string, string> = {
   reductions: 'reductions', internet: 'abonnements.internet',
 };
 const FIELD_TYPES = new Set(['text', 'number', 'date', 'boolean', 'image']);
-const SA_ARRAYS = new Set(['lignes', 'abonnements', 'sa_lignes_telephoniques', ...Object.keys(ARRAY_PATHS)]);
+const SA_ARRAYS = new Set([
+  'lignes', 'abonnements', 'sa_lignes_telephoniques', 'sa_synthese_categories',
+  'sa_synthese_categories_avec_remises', ...Object.keys(ARRAY_PATHS),
+]);
 
 function excelRowValue(item: UnknownRecord, field: string): unknown {
   const value = findValueInData(item, field);

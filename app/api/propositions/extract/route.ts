@@ -19,6 +19,11 @@ import { runAndLogAiUsage } from '@/lib/ai/usage-log';
 import { buildExtractionQuote, getUsdToEurRate, resolveExtractionSetup } from '@/lib/propositions/extraction-quote';
 import { BUREAUTIQUE_DEFAULT_PROMPT } from '@/lib/templates/bureautique-prompt';
 import { isSaConfirmed } from '@/lib/sa/direct-confirmation';
+import {
+  DEFAULT_TARIF_PAR_PROPOSITION,
+  extractRawSubscriptionConfig,
+  resolveOrganizationSubscriptionState,
+} from '@/lib/stripe/subscriptions';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -340,19 +345,45 @@ export async function POST(request: NextRequest) {
     console.log('💰 Crédits actuels:', organization.credits, 'Type:', typeof organization.credits);
     console.log('💳 Tarif par proposition:', organization.tarif_par_proposition, 'Type:', typeof organization.tarif_par_proposition);
 
+    const subStateInitial = resolveOrganizationSubscriptionState(organization);
+    if (subStateInitial.needsPeriodReset && subStateInitial.rolledConfig) {
+      const currentPrefs =
+        organization.preferences && typeof organization.preferences === 'object' && !Array.isArray(organization.preferences)
+          ? (organization.preferences as Record<string, unknown>)
+          : {};
+      const nextPrefs = {
+        ...currentPrefs,
+        abonnement: subStateInitial.rolledConfig,
+      };
+      await serviceSupabase
+        .from('organizations')
+        .update({
+          preferences: nextPrefs,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', ctx.organizationId);
+      organization.preferences = nextPrefs;
+    }
+
+    const coveredBySubscription = subStateInitial.isActive && subStateInitial.propositionsRestantes > 0;
+    const defaultTarif = parseFloat(String(organization.tarif_par_proposition || DEFAULT_TARIF_PAR_PROPOSITION));
+
     // Convertir en nombres pour éviter les problèmes de type
     const credits = parseFloat(String(organization.credits || 0));
-    const tarif = parseFloat(String(organization.tarif_par_proposition || 0));
+    const tarif = coveredBySubscription ? 0 : defaultTarif;
 
     console.log('💰 Crédits convertis:', credits);
-    console.log('💳 Tarif converti:', tarif);
-    console.log('🔍 Comparaison:', credits, '<', tarif, '=', credits < tarif);
+    console.log('💳 Tarif converti:', tarif, 'Couvert par abonnement:', coveredBySubscription);
 
-    // Vérifier que les crédits sont suffisants
-    if (credits < tarif) {
+    // Vérifier que les crédits sont suffisants (si non couvert par l'abonnement)
+    if (tarif > 0 && credits < tarif) {
       return NextResponse.json({
         error: 'Crédits insuffisants',
-        details: `Crédits requis: ${tarif}€, Crédits disponibles: ${credits}€`
+        details: subStateInitial.isHorsForfait
+          ? `Quota mensuel épuisé (hors-forfait à ${tarif.toFixed(2)}€ TTC). Crédits disponibles: ${credits}€.`
+          : `Crédits requis: ${tarif}€, Crédits disponibles: ${credits}€`,
+        is_hors_forfait: subStateInitial.isHorsForfait,
+        next_upgrade_pack: subStateInitial.nextUpgradePack,
       }, { status: 402 });
     }
 
@@ -763,12 +794,15 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
 
     console.log('✅ Extraction réussie');
 
-    // Débiter les crédits de l'organisation UNIQUEMENT si l'extraction a réussi
+    // Débiter le quota d'abonnement (ou les crédits en hors-forfait / mode crédits) UNIQUEMENT si l'extraction a réussi
+    let actualDebitAmount = debitAmount;
+    let usedSubscriptionQuota = false;
+    let remainingSubscriptionPropositions: number | null = null;
     try {
       // IMPORTANT: utiliser le service role pour bypasser RLS
       const { data: currentOrg, error: currentOrgError } = await serviceSupabase
         .from('organizations')
-        .select('credits')
+        .select('credits, preferences, tarif_par_proposition')
         .eq('id', organization.id)
         .single();
 
@@ -784,23 +818,62 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       }
 
       const currentCredits = parseFloat(String(currentOrg.credits || 0));
+      const latestSubState = resolveOrganizationSubscriptionState(currentOrg);
+      const canConsumeSubQuota = latestSubState.isActive && latestSubState.propositionsRestantes > 0;
+
+      if (canConsumeSubQuota) {
+        usedSubscriptionQuota = true;
+        actualDebitAmount = quote.surcharge; // 0 sauf supplément document volumineux
+      } else {
+        const fallbackTarif = parseFloat(
+          String(currentOrg.tarif_par_proposition || DEFAULT_TARIF_PAR_PROPOSITION),
+        );
+        actualDebitAmount = Math.round((fallbackTarif + quote.surcharge) * 100) / 100;
+      }
+
       // Revérification (même si on a vérifié au début, les crédits ont pu changer)
-      if (currentCredits < debitAmount) {
+      if (actualDebitAmount > 0 && currentCredits < actualDebitAmount) {
         await supabase.from('propositions').delete().eq('id', proposition.id);
         return NextResponse.json(
           {
             error: 'Crédits insuffisants',
-            details: `Crédits requis: ${debitAmount}€, Crédits disponibles: ${currentCredits}€`,
+            details: `Crédits requis: ${actualDebitAmount}€, Crédits disponibles: ${currentCredits}€`,
+            is_hors_forfait: latestSubState.isHorsForfait,
+            next_upgrade_pack: latestSubState.nextUpgradePack,
           },
           { status: 402 }
         );
       }
 
-      const newCredits = Math.round((currentCredits - debitAmount) * 100) / 100;
+      const newCredits = Math.round((currentCredits - actualDebitAmount) * 100) / 100;
+      const currentPrefs =
+        currentOrg.preferences && typeof currentOrg.preferences === 'object' && !Array.isArray(currentOrg.preferences)
+          ? (currentOrg.preferences as Record<string, unknown>)
+          : {};
+      let nextPrefs = currentPrefs;
+
+      if (usedSubscriptionQuota) {
+        const rawSub = latestSubState.rolledConfig ?? extractRawSubscriptionConfig(currentPrefs);
+        if (rawSub) {
+          const nextUtilisees = rawSub.propositions_utilisees + 1;
+          remainingSubscriptionPropositions = Math.max(0, rawSub.propositions_incluses - nextUtilisees);
+          nextPrefs = {
+            ...currentPrefs,
+            abonnement: {
+              ...rawSub,
+              propositions_utilisees: nextUtilisees,
+              updated_at: new Date().toISOString(),
+            },
+          };
+        }
+      }
 
       const { data: updatedOrgRow, error: updateCreditsError } = await serviceSupabase
         .from('organizations')
-        .update({ credits: newCredits })
+        .update({
+          credits: newCredits,
+          ...(usedSubscriptionQuota ? { preferences: nextPrefs } : {}),
+        })
         .eq('id', organization.id)
         .eq('credits', currentOrg.credits) // Optimistic lock
         .select('credits')
@@ -817,7 +890,11 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
         );
       }
 
-      console.log(`💳 Crédits débités: ${debitAmount}€ | ${currentCredits}€ -> ${updatedOrgRow.credits}€ | org=${organization.id}`);
+      console.log(
+        usedSubscriptionQuota
+          ? `📦 Quota abonnement consommé (restantes=${remainingSubscriptionPropositions}) | Supplément débité: ${actualDebitAmount}€ | org=${organization.id}`
+          : `💳 Crédits débités: ${actualDebitAmount}€ | ${currentCredits}€ -> ${updatedOrgRow.credits}€ | org=${organization.id}`,
+      );
     } catch (debitError) {
       console.error('Exception lors du débit des crédits:', debitError);
       // Supprimer la proposition si le débit échoue
@@ -889,7 +966,9 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       validation_status: requiresReview ? 'review_required' : 'valid',
       quality_issues: clientControl && Array.isArray(clientControl.issues) ? clientControl.issues : [],
       ...(ctx.permissions.view_credits_billing ? { credits_restants: updatedOrg?.credits || 0 } : {}),
-      montant_debite: debitAmount,
+      montant_debite: actualDebitAmount,
+      used_subscription_quota: usedSubscriptionQuota,
+      propositions_restantes_abonnement: remainingSubscriptionPropositions,
     });
   } catch (error) {
     console.error('❌ Error extracting data:', error);

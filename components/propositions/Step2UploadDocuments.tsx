@@ -1,11 +1,20 @@
 'use client';
 
 import { useMemo, useState, useRef, DragEvent } from 'react';
-import { Upload, X, FileText, Loader2, CheckCircle2, ArrowRight, ArrowLeft, Cloud, File, AlertCircle, Image, Hash } from 'lucide-react';
+import { Upload, X, FileText, Loader2, CheckCircle2, ArrowRight, ArrowLeft, File, Image, User } from 'lucide-react';
 import { PropositionData } from './PropositionWizard';
 import { friendlyFileNameFromUrl } from '@/lib/utils/storage-filename';
 import { checkDocumentLimits, CLAUDE_DOCUMENT_LIMITS, formatMB, type DocumentInfo } from '@/lib/ai/document-limits';
 import { inspectDocument } from '@/lib/ai/document-inspect';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ClientCoordonneesFields, type ClientEdit } from '@/components/propositions/FloatingClientCoordonnees';
 
 interface Props {
   propositionData: Partial<PropositionData>;
@@ -13,6 +22,8 @@ interface Props {
   onNext: () => void;
   onPrev?: () => void;
   showCopieursCount?: boolean;
+  canUseSansSa?: boolean;
+  onSkipSa?: (sansSaData: Record<string, unknown>, nomClient: string, propositionId?: string) => void;
 }
 
 export function Step2UploadDocuments({
@@ -21,13 +32,125 @@ export function Step2UploadDocuments({
   onNext,
   onPrev,
   showCopieursCount = false,
+  canUseSansSa = false,
+  onSkipSa,
 }: Props) {
   const [entries, setEntries] = useState<{ file: File; info: DocumentInfo }[]>([]);
   const [rejections, setRejections] = useState<string[]>([]);
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [showSansSaModal, setShowSansSaModal] = useState(false);
+  const [isStartingSansSa, setIsStartingSansSa] = useState(false);
+  const [sansSaError, setSansSaError] = useState('');
+  const [clientForm, setClientForm] = useState<ClientEdit>(() => {
+    const existingClient =
+      propositionData.donnees_extraites &&
+      typeof propositionData.donnees_extraites.client === 'object' &&
+      propositionData.donnees_extraites.client !== null
+        ? (propositionData.donnees_extraites.client as Record<string, unknown>)
+        : {};
+    const str = (key: string) =>
+      typeof existingClient[key] === 'string' ? (existingClient[key] as string) : '';
+    return {
+      raison_sociale: str('raison_sociale') || (propositionData.nom_client ?? ''),
+      nom: str('nom'),
+      prenom: str('prenom'),
+      fonction: str('fonction'),
+      email: str('email'),
+      mobile: str('mobile'),
+      fixe: str('fixe'),
+      adresse: str('adresse'),
+      code_postal: str('code_postal'),
+      ville: str('ville'),
+      siret: str('siret'),
+    };
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleConfirmSansSa = async () => {
+    const nomClient =
+      clientForm.raison_sociale.trim() ||
+      [clientForm.prenom.trim(), clientForm.nom.trim()].filter(Boolean).join(' ');
+    if (!nomClient) {
+      setSansSaError('Veuillez renseigner au moins la raison sociale ou le nom du client.');
+      return;
+    }
+
+    setIsStartingSansSa(true);
+    setSansSaError('');
+    try {
+      const activePropositionId = await ensureDraftPropositionId();
+      const sansSaData: Record<string, unknown> = {
+        ...(propositionData.donnees_extraites ?? {}),
+        _sans_sa: true,
+        client: {
+          raison_sociale: clientForm.raison_sociale.trim() || nomClient,
+          nom: clientForm.nom.trim(),
+          prenom: clientForm.prenom.trim(),
+          fonction: clientForm.fonction.trim(),
+          email: clientForm.email.trim(),
+          mobile: clientForm.mobile.trim(),
+          fixe: clientForm.fixe.trim(),
+          adresse: clientForm.adresse.trim(),
+          code_postal: clientForm.code_postal.trim(),
+          ville: clientForm.ville.trim(),
+          siret: clientForm.siret.trim(),
+        },
+        situation_actuelle: {
+          abonnements: [],
+          locations: [],
+          lignes: [],
+          charges_variables: [],
+          engagements: [],
+          totaux: {
+            total_abonnements_calcule: 0,
+            total_locations_calcule: 0,
+            total_solution_actuelle_calcule: 0,
+            devise: 'EUR',
+            precision: 'HT',
+          },
+          total_abonnements: 0,
+          total_loyer_mensuel: 0,
+          total_materiel: 0,
+        },
+      };
+
+      if (activePropositionId) {
+        const res = await fetch(`/api/propositions/${activePropositionId}/update`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nom_client: nomClient,
+            extracted_data: sansSaData,
+            filled_data: sansSaData,
+            current_step: 4,
+            statut: 'ready',
+          }),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || 'Erreur lors de la sauvegarde');
+        }
+      }
+
+      setShowSansSaModal(false);
+      if (onSkipSa) {
+        onSkipSa(sansSaData, nomClient, activePropositionId);
+      } else {
+        updatePropositionData({
+          donnees_extraites: sansSaData,
+          nom_client: nomClient,
+          ...(activePropositionId ? { proposition_id: activePropositionId } : {}),
+        });
+        onNext();
+      }
+    } catch (error) {
+      setSansSaError(error instanceof Error ? error.message : 'Erreur inconnue');
+    } finally {
+      setIsStartingSansSa(false);
+    }
+  };
 
   const uploadedUrls = useMemo(() => {
     return Array.isArray(propositionData.documents_urls)
@@ -128,17 +251,17 @@ export function Step2UploadDocuments({
     persistSourceDocuments(nextUrls);
   };
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+  const handleDragOver = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(false);
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(false);
     
@@ -304,166 +427,173 @@ export function Step2UploadDocuments({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="text-center">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-purple-500 to-purple-600 rounded-2xl mb-4 shadow-lg shadow-purple-500/30">
-          <Cloud className="w-8 h-8 text-white" />
-        </div>
-        <h2 className="text-3xl font-bold text-gray-900 mb-2">
-          Upload des documents
+      <div className="border-b border-gray-200 pb-5">
+        <h2 className="text-xl font-semibold text-gray-900">
+          Documents du client
         </h2>
-        <p className="text-gray-600 text-lg">
-          {"Importez vos documents sources pour l'extraction automatique des données"}
+        <p className="mt-1 text-sm text-gray-500">
+          {"Ajoutez les factures et contrats actuels : les données seront extraites pour construire la situation actuelle."}
         </p>
       </div>
 
       {showCopieursCount && (
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-blue-500/30">
-              <Hash className="w-6 h-6 text-white" />
-            </div>
-            <div className="flex-1">
-              <label className="block text-base font-semibold text-blue-900 mb-3">
-                Nombre de copieurs
-              </label>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={Math.max(1, Number(propositionData.copieurs_count || 1))}
-                onChange={(e) => {
-                  const n = Math.max(1, Number(e.target.value || 1));
-                  updatePropositionData({ copieurs_count: n });
-                }}
-                className="w-full max-w-xs px-4 py-3 border-2 border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white font-semibold text-lg shadow-sm"
-              />
-              <p className="text-sm text-blue-700 mt-3 flex items-start gap-2">
-                <span className="text-blue-500 mt-0.5">ℹ️</span>
-                Cette information structure la proposition selon le nombre de matériels à inclure
-              </p>
-            </div>
+        <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <label htmlFor="copieurs-count" className="text-sm font-semibold text-gray-900">
+              Nombre de copieurs
+            </label>
+            <p className="mt-1 text-sm text-gray-500">
+              Détermine le nombre de matériels inclus dans la proposition.
+            </p>
           </div>
+          <input
+            id="copieurs-count"
+            type="number"
+            min={1}
+            step={1}
+            value={Math.max(1, Number(propositionData.copieurs_count || 1))}
+            onChange={(e) => {
+              const n = Math.max(1, Number(e.target.value || 1));
+              updatePropositionData({ copieurs_count: n });
+            }}
+            className="w-24 shrink-0 rounded-md border border-gray-300 bg-white px-3 py-2 text-right text-sm font-medium tabular-nums text-gray-900 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
+          />
         </div>
       )}
 
+      {/* Option Proposition sans SA (réservée aux abonnés) */}
+      {canUseSansSa && (
+        <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-gray-900">
+                Pas de factures à analyser ?
+              </h3>
+              <span className="rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">
+                {"Inclus dans l'abonnement"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm text-gray-500">
+              Démarrez une proposition sans situation actuelle et passez directement au configurateur. Elle ne compte pas dans votre quota mensuel.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSansSaError('');
+              setShowSansSaModal(true);
+            }}
+            disabled={isUploading || isStartingSansSa}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Démarrer sans SA
+            <ArrowRight className="h-4 w-4 text-gray-500" />
+          </button>
+        </div>
+      )}
+
+      {/* Modal de saisie rapide des coordonnées client avant le questionnaire SP */}
+      <Dialog open={showSansSaModal} onOpenChange={setShowSansSaModal}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <User className="w-5 h-5 text-emerald-600" />
+              Coordonnées du client (Proposition sans SA)
+            </DialogTitle>
+            <DialogDescription>
+              Renseignez le nom ou la raison sociale du client (et ses coordonnées si souhaité) avant de passer directement à la Situation Proposée.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2">
+            {sansSaError && (
+              <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {sansSaError}
+              </div>
+            )}
+            <ClientCoordonneesFields
+              idPrefix="sans-sa-client"
+              value={clientForm}
+              onChange={(key, value) => setClientForm((prev) => ({ ...prev, [key]: value }))}
+            />
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <button
+              type="button"
+              onClick={() => setShowSansSaModal(false)}
+              disabled={isStartingSansSa}
+              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmSansSa}
+              disabled={isStartingSansSa}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isStartingSansSa ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Préparation...
+                </>
+              ) : (
+                <>
+                  Accéder à la Situation Proposée
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Upload Zone avec Drag & Drop */}
-      <div
+      <label
+        htmlFor="file-upload"
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative border-2 border-dashed rounded-2xl p-12 transition-all duration-300 ${
+        className={`block cursor-pointer rounded-lg border border-dashed px-6 py-12 text-center transition-colors ${
           isDragging
-            ? 'border-purple-500 bg-purple-50 scale-105'
-            : 'border-gray-300 bg-gradient-to-br from-gray-50 to-white hover:border-gray-400'
+            ? 'border-purple-500 bg-purple-50/60'
+            : 'border-gray-300 bg-gray-50/50 hover:border-gray-400 hover:bg-gray-50'
         }`}
       >
-        <div className="text-center">
-          {/* Icon animé */}
-          <div className={`inline-flex items-center justify-center w-20 h-20 rounded-2xl mb-6 transition-all duration-300 ${
-            isDragging 
-              ? 'bg-gradient-to-br from-purple-500 to-purple-600 scale-110' 
-              : 'bg-gradient-to-br from-gray-100 to-gray-200'
-          }`}>
-            <Upload className={`w-10 h-10 transition-all duration-300 ${
-              isDragging ? 'text-white animate-bounce' : 'text-gray-400'
-            }`} />
-          </div>
+        <Upload className={`mx-auto h-6 w-6 ${isDragging ? 'text-purple-600' : 'text-gray-400'}`} />
 
-          {/* Texte */}
-          <div className="mb-6">
-            <p className="text-lg font-semibold text-gray-900 mb-2">
-              {isDragging ? 'Déposez vos fichiers ici' : 'Glissez-déposez vos fichiers'}
-            </p>
-            <p className="text-gray-500">
-              ou cliquez pour parcourir
-            </p>
-          </div>
+        <p className="mt-4 text-sm text-gray-700">
+          {isDragging ? (
+            <span className="font-medium text-purple-700">Relâchez pour ajouter les fichiers</span>
+          ) : (
+            <>
+              Glissez vos fichiers ici, ou{' '}
+              <span className="font-medium text-purple-700 underline-offset-2 hover:underline">
+                parcourez votre ordinateur
+              </span>
+            </>
+          )}
+        </p>
 
-          {/* Bouton */}
-          <label
-            htmlFor="file-upload"
-            className="cursor-pointer inline-flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-xl hover:from-purple-700 hover:to-purple-800 transition-all font-semibold shadow-lg shadow-purple-500/30 hover:scale-105"
-          >
-            <Upload className="w-5 h-5" />
-            Parcourir les fichiers
-          </label>
-          <input
-            ref={fileInputRef}
-            id="file-upload"
-            type="file"
-            className="hidden"
-            accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
-            multiple
-            onChange={handleFileChange}
-          />
+        <p className="mt-2 text-xs text-gray-500">
+          PDF, JPG, PNG, GIF ou WebP. Une photo prise au téléphone convient aussi.
+        </p>
+        <p className="mt-1 text-xs text-gray-400">
+          {`Jusqu'à ${formatMB(CLAUDE_DOCUMENT_LIMITS.maxFileBytes)} par fichier, ${formatMB(CLAUDE_DOCUMENT_LIMITS.maxImageBytes)} par image et ${CLAUDE_DOCUMENT_LIMITS.maxPdfPages} pages de PDF au total.`}
+        </p>
 
-          {/* Formats acceptés */}
-          <div className="mt-6 pt-6 border-t border-gray-200">
-            <div className="flex items-center justify-center gap-6 flex-wrap max-w-2xl mx-auto">
-              {/* PDF */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 bg-red-100 rounded-xl flex items-center justify-center relative shadow-sm">
-                  <span className="text-sm font-bold text-red-600">PDF</span>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 bg-green-500 rounded-full flex items-center justify-center shadow-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                </div>
-                <span className="text-xs text-gray-700 font-semibold">Documents PDF</span>
-              </div>
-              
-              {/* JPG */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 bg-pink-100 rounded-xl flex items-center justify-center relative shadow-sm">
-                  <span className="text-sm font-bold text-pink-600">JPG</span>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 bg-green-500 rounded-full flex items-center justify-center shadow-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                </div>
-                <span className="text-xs text-gray-700 font-semibold">Photos JPEG</span>
-              </div>
-              
-              {/* PNG */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center relative shadow-sm">
-                  <span className="text-sm font-bold text-blue-600">PNG</span>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 bg-green-500 rounded-full flex items-center justify-center shadow-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                </div>
-                <span className="text-xs text-gray-700 font-semibold">Images PNG</span>
-              </div>
-              
-              {/* GIF */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center relative shadow-sm">
-                  <span className="text-sm font-bold text-purple-600">GIF</span>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 bg-green-500 rounded-full flex items-center justify-center shadow-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                </div>
-                <span className="text-xs text-gray-700 font-semibold">Images GIF</span>
-              </div>
-              
-              {/* WebP */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center relative shadow-sm">
-                  <span className="text-[11px] font-bold text-indigo-600">WebP</span>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 bg-green-500 rounded-full flex items-center justify-center shadow-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                </div>
-                <span className="text-xs text-gray-700 font-semibold">Images WebP</span>
-              </div>
-            </div>
-            <p className="text-sm text-gray-600 mt-6 font-medium">
-              📸 Vous pouvez photographier vos documents avec votre téléphone !
-            </p>
-            <p className="text-xs text-gray-400 mt-2">
-              {`Maximum : ${formatMB(CLAUDE_DOCUMENT_LIMITS.maxFileBytes)} par fichier, ${formatMB(CLAUDE_DOCUMENT_LIMITS.maxImageBytes)} par image, ${CLAUDE_DOCUMENT_LIMITS.maxPdfPages} pages de PDF au total`}
-            </p>
-          </div>
-        </div>
-      </div>
+        <input
+          ref={fileInputRef}
+          id="file-upload"
+          type="file"
+          className="sr-only"
+          accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
+          multiple
+          onChange={handleFileChange}
+        />
+      </label>
 
       {/* Liste des fichiers */}
       {uploadedUrls.length > 0 && (
@@ -557,12 +687,29 @@ export function Step2UploadDocuments({
               <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-semibold">
                 {totalSizeMB} MB
               </span>
-              <span
-                className={`px-3 py-1 rounded-full text-sm font-semibold ${limitCheck.ok ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
-                title="Estimation du contenu envoyé à l'IA, avant le prompt et la réponse"
-              >
-                ≈ {limitCheck.estimatedTokens.toLocaleString('fr-FR')} / {limitCheck.tokenBudget.toLocaleString('fr-FR')} tokens
-              </span>
+              {(() => {
+                const ratio = limitCheck.tokenBudget > 0 ? limitCheck.estimatedTokens / limitCheck.tokenBudget : 0;
+                const over = ratio > 1;
+                const percent = Math.min(100, Math.round(ratio * 100));
+                return (
+                  <div
+                    className="w-40"
+                    role="progressbar"
+                    aria-label={over ? 'Capacité d’analyse dépassée' : 'Capacité d’analyse utilisée'}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percent}
+                    title={over ? 'Ces documents dépassent la capacité d’analyse' : 'Capacité d’analyse utilisée'}
+                  >
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-200">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${over ? 'bg-red-500' : 'bg-green-500'}`}
+                        style={{ width: `${over ? 100 : Math.max(percent, 2)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -613,35 +760,21 @@ export function Step2UploadDocuments({
       )}
 
       {/* Conseils */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6 shadow-sm">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-blue-500/30">
-            <AlertCircle className="w-6 h-6 text-white" />
-          </div>
-          <div className="flex-1">
-            <h3 className="font-bold text-blue-900 text-lg mb-3">
-              Conseils pour une extraction optimale
-            </h3>
-            <ul className="space-y-2 text-sm text-blue-800">
-              <li className="flex items-start gap-2">
-                <span className="text-blue-600 mt-0.5">📄</span>
-                <span><strong>PDFs</strong> : Format idéal - le système analyse texte, images, graphiques et tableaux</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-600 mt-0.5">📸</span>
-                <span><strong>Photos</strong> : Prenez des photos claires de vos factures ou contrats</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-600 mt-0.5">💡</span>
-                <span>Assurez-vous que les documents sont bien éclairés et lisibles</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-blue-600 mt-0.5">✨</span>
-                <span>{"Le système extraira automatiquement toutes les informations pertinentes"}</span>
-              </li>
-            </ul>
-          </div>
-        </div>
+      <div className="rounded-lg border border-gray-200 bg-white px-5 py-4">
+        <h3 className="text-sm font-semibold text-gray-900">
+          Pour une extraction fiable
+        </h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600 marker:text-gray-300">
+          <li>
+            Privilégiez le PDF d&apos;origine : texte, tableaux et graphiques y sont lus sans perte.
+          </li>
+          <li>
+            Pour une photo, cadrez le document entier, à plat et bien éclairé, sans reflet.
+          </li>
+          <li>
+            Joignez toutes les pages de la facture ou du contrat, y compris les annexes tarifaires.
+          </li>
+        </ul>
       </div>
 
       {/* Actions */}

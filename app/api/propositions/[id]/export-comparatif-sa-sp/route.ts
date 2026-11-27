@@ -148,14 +148,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       .eq('id', templateId)
       .single();
     templateFileCfg = isRecord(tmpl?.file_config) ? (tmpl.file_config as Record<string, unknown>) : {};
-    if (!spConfigLoyer && isRecord(templateFileCfg.sp_config_loyer)) {
+    if (templateFileCfg.comparatif_sa_sp_actif === false) {
+      return NextResponse.json(
+        { error: "L'export comparatif SA/SP n'est pas activé sur ce template." },
+        { status: 403 },
+      );
+    }
+    if (isRecord(templateFileCfg.sp_config_loyer)) {
       spConfigLoyer = templateFileCfg.sp_config_loyer as unknown as SpConfigLoyer;
     }
   }
 
   // 7. Calculer le panier SP en temps réel
   const spPreferencesProduits = isRecord(templateFileCfg.sp_preferences_produits) ? (templateFileCfg.sp_preferences_produits as unknown as SpPreferencesProduits) : undefined;
-  const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, undefined, spPreferencesProduits);
+  const modeDirect = isRecord(templateFileCfg.sp_config_mode_direct) && templateFileCfg.sp_config_mode_direct.actif === true;
+  const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, undefined, spPreferencesProduits, modeDirect);
   const storedSpCompletes = (proposition.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null;
   const storedIndemnites = storedSpCompletes?.sp_indemnites_calcul?.montant_retenu;
   // Ne retomber sur l'estimation automatique que si aucune valeur n'a été résolue
