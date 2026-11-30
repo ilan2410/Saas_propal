@@ -4,51 +4,16 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { Zap, Info, Layers, Percent, FileSpreadsheet } from 'lucide-react';
+import { Zap, Info, Percent, FileSpreadsheet } from 'lucide-react';
 import type {
   PropositionTemplate,
-  SpBandeauFlottantChamp,
   SpConfigModeDirect,
-  SpLibellesConfig,
   WordConfig,
 } from '@/types';
 import { supportsSp } from '@/lib/templates/supportsSp';
-import { resolveLibelle, SP_LIBELLES_DEFAUT } from '@/lib/sp/libelles';
-
-export const DEFAULT_CHAMPS_BANDEAU_FLOTTANT: SpBandeauFlottantChamp[] = [
-  'total_mensuel',
-  'fas',
-  'indemnites',
-  'marge',
-  'montant_annee_lissee',
-  'base_loyer',
-  'loyer_mensuel',
-  'montant_finance',
-];
-
-export const ALL_BANDEAU_FLOTTANT_CHAMPS: {
-  key: SpBandeauFlottantChamp;
-  defaultExplanation: string;
-}[] = [
-  { key: 'total_mensuel', defaultExplanation: 'Total Abonnement' },
-  { key: 'fas', defaultExplanation: 'FAS (Frais d’accès au service)' },
-  { key: 'indemnites', defaultExplanation: 'Indemnités / Rachat' },
-  { key: 'marge', defaultExplanation: 'Marge' },
-  { key: 'montant_annee_lissee', defaultExplanation: 'Montant année lissée' },
-  { key: 'base_loyer', defaultExplanation: 'Base loyer / Coût Dossier' },
-  { key: 'loyer_mensuel', defaultExplanation: 'Loyer mensuel / Total Matériel' },
-  { key: 'montant_finance', defaultExplanation: 'Montant financé' },
-  { key: 'materiel', defaultExplanation: 'Matériel (ponctuel)' },
-  { key: 'installations', defaultExplanation: 'Installations' },
-  { key: 'cadeaux', defaultExplanation: 'Cadeaux / Avantages' },
-  { key: 'total_ponctuel', defaultExplanation: 'Total ponctuel' },
-  { key: 'remise_mois_offert', defaultExplanation: 'Remise mois offert' },
-  { key: 'loyer_trimestriel', defaultExplanation: 'Loyer trimestriel' },
-];
 
 export const DEFAULT_CONFIG_MODE_DIRECT: SpConfigModeDirect = {
   actif: false,
-  champs_bandeau_flottant: DEFAULT_CHAMPS_BANDEAU_FLOTTANT,
   mode_remises_operateur: 'manuel',
 };
 
@@ -62,9 +27,6 @@ export function getModeDirectConfig(template: PropositionTemplate | undefined): 
   const saved = cfg?.sp_config_mode_direct;
   return {
     actif: saved?.actif ?? false,
-    champs_bandeau_flottant: saved?.champs_bandeau_flottant
-      ? [...saved.champs_bandeau_flottant]
-      : [...DEFAULT_CHAMPS_BANDEAU_FLOTTANT],
     mode_remises_operateur: saved?.mode_remises_operateur ?? 'manuel',
   };
 }
@@ -82,9 +44,6 @@ export function SpModeDirectManager({ templates }: Props) {
   const [savedComparatif, setSavedComparatif] = useState<Record<string, boolean>>({});
 
   const selectedTemplate = wordTemplates.find((t) => t.id === templateId);
-  const spLibelles = (selectedTemplate?.file_config as WordConfig | undefined)?.sp_libelles as
-    | SpLibellesConfig
-    | undefined;
 
   const [config, setConfig] = useState<SpConfigModeDirect>(() =>
     getModeDirectConfig(selectedTemplate),
@@ -100,15 +59,6 @@ export function SpModeDirectManager({ templates }: Props) {
     setComparatifSaSpActif(
       savedComparatif[id] ?? ((tmpl?.file_config as WordConfig | undefined)?.comparatif_sa_sp_actif === true),
     );
-  };
-
-  const toggleChampBandeau = (champ: SpBandeauFlottantChamp) => {
-    setConfig((prev) => {
-      const current = prev.champs_bandeau_flottant ?? DEFAULT_CHAMPS_BANDEAU_FLOTTANT;
-      const exists = current.includes(champ);
-      const next = exists ? current.filter((c) => c !== champ) : [...current, champ];
-      return { ...prev, champs_bandeau_flottant: next };
-    });
   };
 
   const handleSave = async () => {
@@ -151,8 +101,6 @@ export function SpModeDirectManager({ templates }: Props) {
       </p>
     );
   }
-
-  const activeChamps = config.champs_bandeau_flottant ?? DEFAULT_CHAMPS_BANDEAU_FLOTTANT;
 
   return (
     <div className="space-y-6">
@@ -232,75 +180,7 @@ export function SpModeDirectManager({ templates }: Props) {
         </div>
       </div>
 
-      {/* Section 2 : Bandeau flottant compacté au scroll */}
-      <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0 mt-0.5">
-              <Layers className="w-5 h-5 text-indigo-600" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Bandeau flottant compacté au scroll
-              </h3>
-              <p className="text-xs text-gray-500 mt-1">
-                Choisissez les champs qui restent affichés en haut de l&apos;écran lorsque vous scrollez vers le bas
-                dans le Résumé SP. Les libellés personnalisés et la visibilité configurés dans l&apos;onglet
-                « Libellés » sont automatiquement respectés.
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              setConfig((prev) => ({
-                ...prev,
-                champs_bandeau_flottant: [...DEFAULT_CHAMPS_BANDEAU_FLOTTANT],
-              }))
-            }
-          >
-            Rétablir par défaut
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
-          {ALL_BANDEAU_FLOTTANT_CHAMPS.map(({ key, defaultExplanation }) => {
-            const checked = activeChamps.includes(key);
-            const customLabel = resolveLibelle(spLibelles, key);
-            const defaultLabel = SP_LIBELLES_DEFAUT[key];
-            const isRenamed = customLabel !== defaultLabel;
-
-            return (
-              <label
-                key={key}
-                className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
-                  checked
-                    ? 'border-blue-300 bg-blue-50/50 text-blue-950'
-                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleChampBandeau(key)}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold truncate">{customLabel}</p>
-                  <p className="text-[11px] text-gray-500 truncate">
-                    {isRenamed ? `Par défaut : ${defaultExplanation}` : defaultExplanation}
-                  </p>
-                </div>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Section 3 : Gestion des remises opérateur */}
+      {/* Section 2 : Gestion des remises opérateur */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center shrink-0 mt-0.5">
@@ -361,7 +241,7 @@ export function SpModeDirectManager({ templates }: Props) {
         </div>
       </div>
 
-      {/* Section 4 : Fichiers de comparaison SA/SP */}
+      {/* Section 3 : Fichiers de comparaison SA/SP */}
       <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
