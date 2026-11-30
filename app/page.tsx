@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   description:
     'Importez les factures opérateurs et les contrats. Préparez automatiquement la situation actuelle et générez vos propositions télécom dans vos modèles Word ou Excel.',
   alternates: { canonical: PUBLIC_SITE_URL },
+  verification: {
+    other: { 'msvalidate.01': '95829C8A4B48A3D397ADB55EAEBE3198' },
+  },
 };
 
 export default async function Home() {
