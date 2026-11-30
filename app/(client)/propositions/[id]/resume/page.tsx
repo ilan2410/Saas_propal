@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react';
 import { PropositionWizard } from '@/components/propositions/PropositionWizard';
 import { allowedSecteurs, resolveOrgContext } from '@/lib/auth/org-context';
 import { scopePropositionsQuery } from '@/lib/propositions/visibility';
+import { resolveOrganizationSubscriptionState } from '@/lib/stripe/subscriptions';
 
 export default async function ResumePropositionPage({
   params,
@@ -33,11 +34,12 @@ export default async function ResumePropositionPage({
   }
 
   const { data: organization } = await createServiceClient().from('organizations')
-    .select('secteur')
+    .select('secteur, preferences')
     .eq('id', ctx.organizationId)
     .single();
 
   const secteur = ctx.secteur ?? organization?.secteur ?? 'telephonie';
+  const canUseSansSa = resolveOrganizationSubscriptionState(organization).canUseSansSa;
 
   const { data: templates } = await supabase
     .from('proposition_templates')
@@ -165,6 +167,7 @@ export default async function ResumePropositionPage({
         templates={templates.map((t) => clientTemplate(t))}
         secteur={secteur}
         initialStep={initialStep}
+        canUseSansSa={canUseSansSa || Boolean(dataToEdit._sans_sa)}
         canDownloadProposition={ctx.role === 'owner' || ctx.permissions.download_proposition}
         canDownloadComparatifSaSp={ctx.role === 'owner' || ctx.permissions.download_comparatif_sa_sp}
         initialData={{

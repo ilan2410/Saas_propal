@@ -36,13 +36,14 @@ describe('direct SA confirmation', () => {
     expect(original.situation_actuelle.abonnements[0].tarif_net_mensuel).toBe(100);
   });
 
-  it('replays additions and deletions without accepting client supplied totals', () => {
+  it('replays additions, negative discounts and deletions without accepting client supplied totals', () => {
     const operations = SaOperationsSchema.parse([
       { kind: 'add', input: { section: 'location', designation: 'Téléphone', quantite: 2, montant: 10 } },
+      { kind: 'add', input: { section: 'abonnement', designation: 'Remise pro', quantite: 1, montant: -15 } },
       { kind: 'delete', id: 'locations:0' },
     ]);
-    expect(calculateSaCartSummary(buildEditedSaData(base(), operations)).totalMensuel).toBe(120);
-    expect(SaOperationsSchema.safeParse([{ kind: 'update', id: 'abonnements:0', patch: { montant: -1 } }]).success).toBe(false);
+    expect(calculateSaCartSummary(buildEditedSaData(base(), operations)).totalMensuel).toBe(105);
+    expect(SaOperationsSchema.safeParse([{ kind: 'update', id: 'abonnements:0', patch: { montant: -1e12 } }]).success).toBe(false);
     expect(SaOperationsSchema.safeParse([{ kind: 'update', id: 'abonnements:0', patch: { total_ht_mensuel_client: 1 } }]).success).toBe(false);
   });
 

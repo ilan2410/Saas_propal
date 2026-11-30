@@ -667,8 +667,27 @@ const SA_LIGNES_TELEPHONIQUES_ARRAY_FIELD: ArrayFieldDefinition = {
   ],
 };
 
+const SA_SYNTHESE_CATEGORIES_ARRAY_FIELD: ArrayFieldDefinition = {
+  id: 'sa_synthese_categories',
+  label: 'Synthèse mensuelle par catégorie (SA)',
+  description: 'Une ligne par catégorie facturée, avec son total mensuel HT.',
+  rowFields: [
+    { id: 'designation', label: 'Désignation', type: 'string' },
+    { id: 'prix_mensuel_ht', label: 'Total mensuel HT de la catégorie', type: 'number' },
+  ],
+};
+
+const SA_SYNTHESE_CATEGORIES_AVEC_REMISES_ARRAY_FIELD: ArrayFieldDefinition = {
+  ...SA_SYNTHESE_CATEGORIES_ARRAY_FIELD,
+  id: 'sa_synthese_categories_avec_remises',
+  label: 'Synthèse mensuelle par catégorie avec remises (SA)',
+  description: 'Montants mensuels HT avant remise par catégorie et une ligne pour le total des remises.',
+};
+
 export const ARRAY_FIELDS: Record<string, ArrayFieldDefinition[]> = {
   telephonie: [
+    SA_SYNTHESE_CATEGORIES_ARRAY_FIELD,
+    SA_SYNTHESE_CATEGORIES_AVEC_REMISES_ARRAY_FIELD,
     SA_LIGNES_TELEPHONIQUES_ARRAY_FIELD,
     {
       id: 'lignes_mobiles',
@@ -720,6 +739,8 @@ export const ARRAY_FIELDS: Record<string, ArrayFieldDefinition[]> = {
     },
   ],
   bureautique: [
+    SA_SYNTHESE_CATEGORIES_ARRAY_FIELD,
+    SA_SYNTHESE_CATEGORIES_AVEC_REMISES_ARRAY_FIELD,
     {
       id: 'materiels',
       label: '🖨️ Matériels',

@@ -3,7 +3,9 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { buildPropositionAuthorProfile, type OrgContext } from '@/lib/auth/org-context';
 import type { GenerateOptions } from './base-data';
 import { renderClauses } from '@/lib/sp/renderClauses';
+import { calculateCartSummary } from '@/lib/sp/calculateCart';
 import { buildSpReference } from '@/lib/sp/buildReference';
+import { resolveOrGeneratePropositionSepaRum } from '@/lib/sp/sepaRum';
 import { repairSpCompletesFromQuestionnaire } from '@/lib/sp/repairSpCompletes';
 import type { CatalogueProduit, SpClauseConditionnelle, SpQuestion, SpQuestionReponse, SuggestionsSpCompletes, SpPreferencesProduits, SpConfigLoyer, SpConfigResumeRef, OrganizationPreferences, SpTableProductOrders } from '@/types';
 import { catalogueForSecteur } from '@/lib/sectors';
@@ -11,6 +13,7 @@ type UnknownRecord = Record<string, unknown>;
 export async function preparePropositionGeneration(
  supabase: SupabaseClient, ctx: OrgContext,
  proposition: Record<string, unknown>, template: GenerateOptions['template'] & { secteur?: 'telephonie' | 'bureautique' },
+ prepareOptions?: { previewOnly?: boolean },
 ): Promise<GenerateOptions> {
     // Fusionner extracted_data + filled_data pour conserver les champs SA riches
     // tout en laissant les éventuelles corrections utilisateur prendre la priorité.
@@ -51,15 +54,21 @@ export async function preparePropositionGeneration(
       : {}) as OrganizationPreferences;
     const spConfigLoyer = (templateFileCfg.sp_config_loyer as SpConfigLoyer | undefined)?.baremes
       ? (templateFileCfg.sp_config_loyer as SpConfigLoyer)
-      : undefined;
+      : orgPreferences.sp_config_loyer;
     const spConfigMoisOfferts = orgPreferences.sp_config_mois_offerts;
 
     const isModeDirect = Boolean(
       (templateFileCfg.sp_config_mode_direct as { actif?: boolean } | undefined)?.actif,
     );
 
+    const cart = calculateCartSummary(
+      spReponses, templateQuestions, catalogue, donnees, spConfigLoyer,
+      spConfigMoisOfferts, spPreferencesProduits, isModeDirect,
+    );
+
+    const storedSp = (proposition.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null;
     const suggestionsSpCompletes = repairSpCompletesFromQuestionnaire(
-      (proposition.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null,
+      storedSp,
       spReponses,
       templateQuestions,
       catalogue,
@@ -69,7 +78,7 @@ export async function preparePropositionGeneration(
       spPreferencesProduits,
       orgPreferences.sp_categories_order,
       templateFileCfg.sp_table_product_orders as SpTableProductOrders | undefined,
-      isModeDirect ? { allowEmptyCart: true } : undefined,
+      { allowEmptyCart: isModeDirect, modeDirect: isModeDirect, cart },
     );
 
     // Clauses conditionnelles → variables Word {{sp_clause_<cle>}}
@@ -82,6 +91,7 @@ export async function preparePropositionGeneration(
       spReponses,
       donnees as UnknownRecord,
       catalogue,
+      { modeDirect: isModeDirect, panier: cart.lines },
     );
 
     // Référence proposition → variable Word {{sp_reference}}
@@ -96,6 +106,7 @@ export async function preparePropositionGeneration(
       spConfigLoyer,
       spConfigMoisOfferts,
       spPreferencesProduits,
+      isModeDirect,
     );
 
     // Profil entreprise transmis au générateur : champs société inchangés, mais
@@ -105,8 +116,18 @@ export async function preparePropositionGeneration(
       ? await buildPropositionAuthorProfile(supabase, organization, ctx, proposition.created_by as string | null)
       : organization;
 
+    const sepa_rum = await resolveOrGeneratePropositionSepaRum(
+      createServiceClient(),
+      ctx.organizationId,
+      proposition,
+      orgPreferences.sepa_rum_config,
+      { previewOnly: prepareOptions?.previewOnly },
+    );
 
  return { template, donnees, organization_id: ctx.organizationId, proposition_id: String(proposition.id),
  proposition_created_at: proposition.created_at as string, suggestions_sp_completes: suggestionsSpCompletes,
- sp_clauses_rendered, sp_reference, organization_profile: organizationProfile };
+ spBudget: { cart: suggestionsSpCompletes !== storedSp ? cart : undefined, modeTotalMensuel: spConfigLoyer?.mode_total_mensuel },
+ sp_clauses_rendered, sp_reference, sepa_rum, organization_profile: organizationProfile,
+ sa_categories_order: orgPreferences.sa_categories_order, sa_remises_mode: orgPreferences.sa_remises_mode,
+ sp_categories_order: orgPreferences.sp_categories_order, sp_remises_mode: orgPreferences.sp_remises_mode };
 }

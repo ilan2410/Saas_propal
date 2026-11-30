@@ -5,8 +5,8 @@ import type { SuggestionsSpCompletes, SpLigneMobile, SpLigneFixe, SpInternet, Sp
 import { orderProductBuckets } from '@/lib/sp/categoryOrder';
 import { getTableProductOrder, orderProductsByPreference } from '@/lib/sp/productTableOrder';
 import { formatBdcOperatorNameWithNumber } from '@/lib/sp/bdcOperator';
-import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, calculerRemiseMoisOffert, lireLoyerManuel, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
-import { findApplicableBareme } from '@/lib/sp/evaluateBareme';
+import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, DEFAULT_CONFIG_LOYER, lireLoyerManuel, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
+import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
 import { collectQuestionVariableValues } from '@/lib/sp/questionVariables';
 import { estimateResiliationFromSA } from '@/lib/sp/resiliation';
 import { calculateCartSummary, MANUAL_PRODUCT_PREFIX, type CartLine } from '@/lib/sp/calculateCart';
@@ -536,8 +536,11 @@ function buildSpCompletes(
     ? { situation_actuelle: raw.situation_actuelle }
     : {};
 
-  if (templateQuestions.length > 0 && catalogueProduits && catalogueProduits.length > 0) {
-    const questionnaireCart = calculateCartSummary(reponses, templateQuestions, catalogueProduits, donneesCart, undefined, undefined, wordCfg.sp_preferences_produits);
+  const modeDirect = wordCfg.sp_config_mode_direct?.actif === true;
+  const questionnaireCart = catalogueProduits
+    ? calculateCartSummary(reponses, templateQuestions, catalogueProduits, donneesCart, undefined, undefined, wordCfg.sp_preferences_produits, modeDirect)
+    : undefined;
+  if (questionnaireCart && (modeDirect || templateQuestions.length > 0)) {
     const mobileCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');
     const fixeCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'fixe');
     const internetCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'internet');
@@ -647,18 +650,23 @@ function buildSpCompletes(
   }
   // Même durée de secours que le panier affiché dans le questionnaire.
   if (!dureeMois) dureeMois = 63;
-  const bareme = spConfigLoyer?.baremes
-    ? findApplicableBareme(spConfigLoyer.baremes,
-        spConfigLoyer.widget_marge?.mode === 'automatique'
-          ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
-              !templateQuestions.some((q) => q.affichage === 'marge' &&
-                (r.question_id === q.id || r.question_id.startsWith(`${q.id}__iter_`))))
-          : reponses,
-        donneesCart, catalogueProduits) ?? spConfigLoyer.baremes[0] ?? null
-    : null;
+  const baremes = spConfigLoyer?.baremes ?? DEFAULT_CONFIG_LOYER.baremes;
+  const baremeFinancement = resolveBaremeFinancement(baremes);
+  const moisOfferts = resolveMoisOfferts(
+    baremes,
+    dureeMois,
+    spConfigLoyer?.widget_marge?.mode === 'automatique'
+      ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
+          !templateQuestions.some((q) => q.affichage === 'marge' &&
+            (r.question_id === q.id || r.question_id.startsWith(`${q.id}__iter_`))))
+      : reponses,
+    donneesCart,
+    catalogueProduits,
+    { modeDirect, panier: questionnaireCart?.lines },
+  );
   const margeRep = reponses.find((r) => r.question_id === 'sp_marge_calculee');
   let marge = margeRep ? (Number(margeRep.valeur) || 0) : 0;
-  const remisePourCalculLoyer = dureeMois > 0 ? calculerRemiseMoisOffert(bareme, totalRecurrent, dureeMois) : 0;
+  const remisePourCalculLoyer = totalRecurrent * moisOfferts;
   // Indemnités : prioriser réponse SP, sinon raw.sp_total_indemnites
   let indemnitesNum = 0;
   const indemRep = reponses.find((r) => r.question_id === 'sp_total_indemnites');
@@ -686,8 +694,8 @@ function buildSpCompletes(
   const loyerManuel = spConfigLoyer?.widget_marge?.mode === 'automatique' && spConfigLoyer.widget_marge.loyer_modifiable
     ? lireLoyerManuel(reponses)
     : null;
-  let loyer = dureeMois > 0
-    ? appliquerLoyerManuel(calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, spConfigLoyer?.formule), loyerManuel)
+  let loyer = baremeFinancement && dureeMois > 0
+    ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, spConfigLoyer?.formule, moisOfferts), loyerManuel)
     : null;
   if (spConfigLoyer?.widget_marge?.mode === 'automatique') {
     const auto = calculerMargeAuto({
@@ -702,8 +710,8 @@ function buildSpCompletes(
     marge = auto.valeur!;
     if (spConfigLoyer.composantes_base?.marge !== false) {
       baseCalculLoyer = calculerBaseLoyer({ ...composantesLoyer, marge }, spConfigLoyer);
-      loyer = dureeMois > 0
-        ? appliquerLoyerManuel(calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, spConfigLoyer.formule), loyerManuel)
+      loyer = baremeFinancement && dureeMois > 0
+        ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, spConfigLoyer.formule, moisOfferts), loyerManuel)
         : null;
     }
   }

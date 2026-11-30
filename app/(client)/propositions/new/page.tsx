@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { PropositionWizard } from '@/components/propositions/PropositionWizard';
 import { canAccessSecteur, canUseTemplate, resolveOrgContext } from '@/lib/auth/org-context';
+import { resolveOrganizationSubscriptionState } from '@/lib/stripe/subscriptions';
 
 export default async function NewPropositionPage() {
   const supabase = await createClient();
@@ -23,11 +24,12 @@ export default async function NewPropositionPage() {
   }
 
   const { data: organization } = await createServiceClient().from('organizations')
-    .select('secteur')
+    .select('secteur, preferences')
     .eq('id', ctx.organizationId)
     .single();
 
   const secteur = ctx.secteur ?? organization?.secteur ?? 'telephonie';
+  const canUseSansSa = resolveOrganizationSubscriptionState(organization).canUseSansSa;
 
   // Récupérer les templates actifs
   const { data: allTemplates, error: templatesError } = await supabase
@@ -112,6 +114,7 @@ export default async function NewPropositionPage() {
       <PropositionWizard
         templates={templates}
         secteur={secteur}
+        canUseSansSa={canUseSansSa}
         canDownloadProposition={ctx.role === 'owner' || ctx.permissions.download_proposition}
         canDownloadComparatifSaSp={ctx.role === 'owner' || ctx.permissions.download_comparatif_sa_sp}
       />

@@ -114,7 +114,7 @@ function NumField({
   value,
   onChange,
   step = 0.01,
-  min = 0,
+  min,
 }: {
   label: string;
   value: string;
@@ -223,11 +223,12 @@ function EditableLineRow({
   };
 
   const save = () => {
+    const parsedMontant = Number(draft.montant.replace(',', '.'));
     onUpdate({
       designation: draft.designation.trim() || line.designation,
       numero: draft.numero.trim(),
       quantite: Math.max(1, Math.round(Number(draft.quantite)) || 1),
-      montant: Math.max(0, Number(draft.montant)) || 0,
+      montant: Number.isFinite(parsedMontant) ? parsedMontant : 0,
     });
     setEditing(false);
   };
@@ -308,8 +309,9 @@ function AddLineForm({
   const [draft, setDraft] = useState<LineDraft>({ designation: '', numero: '', quantite: '1', montant: '' });
 
   const submit = () => {
-    const montant = Math.max(0, Number(draft.montant)) || 0;
-    if (!draft.designation.trim() && montant <= 0) {
+    const parsedMontant = Number(draft.montant.replace(',', '.'));
+    const montant = Number.isFinite(parsedMontant) ? parsedMontant : 0;
+    if (!draft.designation.trim() && montant === 0) {
       onCancel();
       return;
     }

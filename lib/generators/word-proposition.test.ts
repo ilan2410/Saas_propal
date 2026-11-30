@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PizZip from 'pizzip';
 import { generatePropositionFile } from './index';
+import type { SuggestionsSpCompletes } from '@/types';
 
 const upload = vi.fn().mockResolvedValue({ error: null });
 const getPublicUrl = vi.fn().mockReturnValue({ data: { publicUrl: 'https://example.test/generated.docx' } });
@@ -8,7 +9,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServiceClient: () => ({ storage: { from: () => ({ upload, getPublicUrl }) } }),
 }));
 
-function makeDocx(text = '{{societe}} - {{sp_reference}} - {{sp_date_limite_souscription-15}}'): Buffer {
+function makeDocx(text = '{{societe}} - {{sp_reference}} - {{sepa_rum}} - {{sp_date_limite_souscription-15}}'): Buffer {
   const zip = new PizZip();
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -32,6 +33,55 @@ afterEach(() => {
 });
 
 describe('generatePropositionFile Word', () => {
+  it('rend la synthèse SP avec sa ligne Remises pour une ancienne proposition', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://storage.example.test');
+    const docx = makeDocx('{{#sp_synthese_categories_avec_remises}}{{designation}} {{prix_mensuel_ht}} | {{/sp_synthese_categories_avec_remises}}{{sp_total_mensuel_final}}');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => Uint8Array.from(docx).buffer }));
+    await generatePropositionFile({
+      template: { id: 'word', file_type: 'word', file_url: 'https://storage.example.test/template.docx',
+        file_config: { sp_config_loyer: { mode_total_mensuel: 'separe' } }, champs_actifs: [],
+      },
+      donnees: {}, organization_id: 'org-1', proposition_id: 'prop-1',
+      suggestions_sp_completes: {
+        sp_lignes_mobiles: [{ _prix_propose_raw: 80, _prix_avant_remise_operateur_raw: 100 }],
+        sp_total_recurrent: '80,00 €', sp_loyer_mensuel: '30,00 €', sp_total_remise: '-20,00 €',
+      } as SuggestionsSpCompletes,
+    });
+    const xml = new PizZip(Buffer.from(upload.mock.calls[0][1])).file('word/document.xml')!.asText();
+    expect(xml).toMatch(/Abonnements mobiles 100,00.*Loyer mensuel 30,00.*Remises -20,00.*110,00/);
+  });
+
+  it.each([false, true])('rend le tableau Word SA et son total existant (remises séparées : %s)', async (avecRemises) => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://storage.example.test');
+    const zip = new PizZip(makeDocx());
+    const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const tableau = avecRemises ? 'sa_synthese_categories_avec_remises' : 'sa_synthese_categories';
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>
+<w:tr>${cell(`{{#${tableau}}}{{designation}}`)}${cell(`{{prix_mensuel_ht}}{{/${tableau}}}`)}</w:tr>
+<w:tr>${cell('Total mensuel HT')}${cell('{{situation_actuelle.total_loyer_mensuel}}')}</w:tr>
+</w:tbl><w:p/></w:body></w:document>`);
+    const docx = zip.generate({ type: 'nodebuffer' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => Uint8Array.from(docx).buffer }));
+    await generatePropositionFile({
+      template: { id: 'word', file_type: 'word', file_url: 'https://storage.example.test/template.docx', file_config: {}, champs_actifs: [] },
+      donnees: { situation_actuelle: {
+        total_loyer_mensuel: 208.15,
+        lignes: [{ type: 'internet', libelle: 'Fibre', tarif_brut_mensuel: 246.38, tarif_net_mensuel: 206.38 }],
+        charges_variables: [{ libelle: 'Hors forfait', montant: 1.77 }],
+      } },
+      organization_id: 'org-1', proposition_id: 'prop-1',
+    });
+    const xml = new PizZip(Buffer.from(upload.mock.calls[0][1])).file('word/document.xml')!.asText();
+    expect(xml.match(/<w:tr>/g)).toHaveLength(avecRemises ? 4 : 3);
+    expect(xml).toContain('Abonnements internet');
+    expect(xml).toContain('Frais variables');
+    expect(xml).toContain('1,77');
+    expect(xml).toMatch(/208[.,]15/);
+    expect(xml.includes('Remises')).toBe(avecRemises);
+    expect(xml).toContain(avecRemises ? '-40,00' : '206,38');
+  });
+
   it('rend les opérateurs télécom SA sans confondre le distributeur et les leasers', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://storage.example.test');
     const docx = makeDocx('{{sa_operateur_telephonique}}');
@@ -96,7 +146,7 @@ describe('generatePropositionFile Word', () => {
       },
       donnees: { client: { raison_sociale: 'SOCIÉTÉ TEST' } },
       organization_id: 'org-1', proposition_id: 'prop-1',
-      proposition_created_at: '2026-09-07T00:00:00.000Z', variant_name: 'Variante 2', sp_reference: 'REF-42',
+      proposition_created_at: '2026-09-07T00:00:00.000Z', variant_name: 'Variante 2', sp_reference: 'REF-42', sepa_rum: 'MANDAT-00042',
     });
     expect(url).toBe('https://example.test/generated.docx');
     expect(upload).toHaveBeenCalledOnce();
@@ -106,6 +156,7 @@ describe('generatePropositionFile Word', () => {
     const xml = new PizZip(Buffer.from(bytes)).file('word/document.xml')!.asText();
     expect(xml).toContain('Société Test');
     expect(xml).toContain('REF-42');
+    expect(xml).toContain('MANDAT-00042');
     expect(xml).toContain('22/09/2026');
   });
 });

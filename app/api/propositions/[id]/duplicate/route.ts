@@ -126,6 +126,7 @@ export async function POST(
         donnees_extraites: Object.keys(extractedData).length > 0 ? extractedData : null,
         duplicated_template_url: null,
         fichier_genere_url: null,
+        sepa_rum: null,
         created_at: new Date().toISOString(),
       })
       .select()

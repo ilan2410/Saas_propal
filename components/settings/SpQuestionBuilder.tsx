@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { HelpCircle, Plus, Trash2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SpConditionEditor } from './SpConditionEditor';
+import { useSpCatalogue } from './useSpCatalogue';
 
 import type {
   SpQuestion,
@@ -27,6 +28,7 @@ interface SpVariableOption {
 
 interface Props {
   templateId: string;
+  adminOrgId?: string;
   onSaved: (q: SpQuestion) => void;
   onCancel: () => void;
   initial?: Partial<SpQuestion>;
@@ -381,7 +383,7 @@ function FiltreCatalogueUI({
 }
 
 // ── Composant ─────────────────────────────────────────────────────────────────
-export function SpQuestionBuilder({ templateId, onSaved, onCancel, initial, onTitleChange, otherQuestions = [] }: Props) {
+export function SpQuestionBuilder({ templateId, adminOrgId, onSaved, onCancel, initial, onTitleChange, otherQuestions = [] }: Props) {
   const [activeBlock, setActiveBlock] = useState<Block>(1);
   const [source, setSource] = useState<SpQuestionSource>(initial?.source ?? 'aucune');
   const [affichage, setAffichage] = useState<SpQuestionAffichage>(initial?.affichage ?? 'texte_court');
@@ -590,22 +592,7 @@ export function SpQuestionBuilder({ templateId, onSaved, onCancel, initial, onTi
   const [filtresCatalogue, setFiltresCatalogue] = useState<SpFiltresCatalogue>(
     initial?.filtres_catalogue ?? {}
   );
-  const [allProduits, setAllProduits] = useState<CatalogueProduit[]>([]);
-  const [produitsLoaded, setProduitsLoaded] = useState(false);
-
-  useEffect(() => {
-    // Charger le catalogue dès l'ouverture : nécessaire pour la source 'catalogue'
-    // ET pour les conditions d'affichage basées sur les produits sélectionnés (Bloc 2).
-    if (!produitsLoaded) {
-      fetch(`/api/catalogue?template_id=${encodeURIComponent(templateId)}`)
-        .then((r) => r.json())
-        .then((d: { produits?: CatalogueProduit[] }) => {
-          setAllProduits(d.produits ?? []);
-          setProduitsLoaded(true);
-        })
-        .catch(() => setProduitsLoaded(true));
-    }
-  }, [produitsLoaded]);
+  const { products: allProduits } = useSpCatalogue(templateId, adminOrgId);
 
   // Boucle state
   const [groupeBoucleId, setGroupeBoucleId] = useState<string>(initial?.groupe_boucle_id ?? '');

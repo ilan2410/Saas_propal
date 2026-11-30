@@ -299,9 +299,10 @@ export default async function PropositionDetailPage({
       ? suggestionsSpCompletes.sp_indemnites_calcul.date_reference
       : undefined;
   const isModeDirect = spConfigModeDirect?.actif === true;
+  const isComparatifSaSpActif = templateFileCfg.comparatif_sa_sp_actif === true;
   if (requiresSaConfirmation(donneesExtraitesForCalc)) redirect(`/propositions/${id}/resume`);
   const hasGeneratedFile = Boolean(spProposition.duplicated_template_url || spProposition.fichier_genere_url);
-  const showSpResumeSection = Boolean(suggestionsSpCompletes || spReponses.length > 0 || isModeDirect);
+  const showSpResumeSection = Boolean(suggestionsSpCompletes || spReponses.length > 0 || isModeDirect || extractedDataRecord._sans_sa === true);
 
   let catalogue: CatalogueProduit[] = [];
   if (showSpResumeSection) {
@@ -411,7 +412,7 @@ export default async function PropositionDetailPage({
                 <PropositionSignature key={variantId ?? 'principale'} propositionId={proposition.id} spVariantId={variantId} />
               )}
 
-              {canDownloadComparatifSaSp && (proposition.suggestions_sp_completes || isModeDirect) && (
+              {canDownloadComparatifSaSp && isComparatifSaSpActif && (proposition.suggestions_sp_completes || isModeDirect) && (
                 <ExportSaSpButtons propositionId={proposition.id} spVariantId={variantId} variant="outline" />
               )}
 
@@ -455,7 +456,20 @@ export default async function PropositionDetailPage({
                   </p>
                 </div>
               </div>
-              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+              <div className="flex items-center gap-3 shrink-0">
+                {saTotalMensuel > 0 && (
+                  <div className="group-open:hidden flex items-baseline gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                      Total SA
+                    </span>
+                    <span className="text-sm font-bold text-slate-900 tabular-nums">
+                      {new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(saTotalMensuel)}
+                    </span>
+                    <span className="text-[11px] text-slate-400">/mois</span>
+                  </div>
+                )}
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+              </div>
             </summary>
             <div className="border-t border-slate-100 p-5">
               <SaResumeRenderer text={resume} donneesExtraites={donneesExtraitesForCalc} />

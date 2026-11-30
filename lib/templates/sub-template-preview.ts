@@ -28,7 +28,7 @@ export async function previewTemplateDocument(client: SupabaseClient, ctx: OrgCo
  const { data: latest, error: latestError } = withSp ? { data: withSp, error: null } : await source().maybeSingle();
  if (latestError) throw latestError;
  if (!latest) return NextResponse.json({ hasData: false });
- const options = await preparePropositionGeneration(client, ctx, latest, parent);
+ const options = await preparePropositionGeneration(client, ctx, latest, parent, { previewOnly: true });
  const draft = form.get('fileConfig');
  const document = childId ? child : parent;
  options.template = { ...options.template, id: document?.id ?? 'new', file_type: type, file_url: document?.file_url ?? '', file_config: subTemplateConfig(parent.file_config, typeof draft === 'string' ? JSON.parse(draft) : document?.file_config) };

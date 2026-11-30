@@ -83,7 +83,8 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
   const edit = (id: string, field: keyof SaLinePatch, rawValue: string) => {
     const value = field === 'numero' ? maskPhoneInput(rawValue) : rawValue;
     setDrafts(previous => ({ ...previous, [id]: { ...previous[id], [field]: value } }));
-    const patch = field === 'montant' ? { montant: Math.max(0, Number(value) || 0) }
+    const parsed = Number(value.replace(',', '.'));
+    const patch = field === 'montant' ? { montant: Number.isFinite(parsed) ? parsed : 0 }
       : field === 'quantite' ? { quantite: Math.max(1, Math.round(Number(value)) || 1) }
       : { [field]: value };
     setOperations(previous => [...previous, { kind: 'update', id, patch }]);
@@ -170,7 +171,7 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
                   <input aria-label={`${title} — ${line.designation}`} className="mt-1 w-full rounded border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900"
                     type={key === 'montant' || key === 'quantite' ? 'number' : key === 'numero' ? 'tel' : 'text'}
                     placeholder={key === 'numero' ? '01 23 45 67 89' : undefined}
-                    min={key === 'quantite' ? 1 : key === 'montant' ? 0 : undefined}
+                    min={key === 'quantite' ? 1 : key === 'montant' ? -1e9 : undefined}
                     max={key === 'quantite' ? 1e6 : key === 'montant' ? 1e9 : undefined}
                     maxLength={key === 'designation' ? 2000 : key === 'numero' ? 100 : undefined}
                     step={key === 'quantite' ? 1 : key === 'montant' ? '0.01' : undefined}

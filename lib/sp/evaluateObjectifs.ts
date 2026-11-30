@@ -4,7 +4,7 @@ import type {
   SuggestionsSpCompletes,
   CatalogueProduit,
 } from '@/types';
-import { evaluateGroupes } from './evaluateConditions';
+import { evaluateGroupes, type SpConditionContext } from './evaluateConditions';
 
 export interface ResolvedObjectif {
   config: SpObjectifConfig;
@@ -51,6 +51,7 @@ export function evaluateObjectifsForRender(
   reponses: SpQuestionReponse[],
   sp: SuggestionsSpCompletes | null,
   catalogue?: CatalogueProduit[],
+  context?: SpConditionContext,
 ): ResolvedObjectif[] {
   const donneesExtraites: Record<string, unknown> = {};
 
@@ -61,7 +62,7 @@ export function evaluateObjectifsForRender(
   const resolved: ResolvedObjectif[] = [];
 
   for (const objectif of actifs) {
-    if (!isObjectifTriggered(objectif, reponses)) continue;
+    if (objectif.question_id && (context?.modeDirect || !isObjectifTriggered(objectif, reponses))) continue;
 
     const messagesSorted = [...objectif.messages].sort((a, b) => a.ordre - b.ordre);
     const matchingTextes: string[] = [];
@@ -77,6 +78,7 @@ export function evaluateObjectifsForRender(
           donneesExtraites,
           sp,
           catalogue,
+          context,
         );
         if (match) {
           matchingTextes.push(interpolateObjectifTexte(message.texte, sp, reponses));

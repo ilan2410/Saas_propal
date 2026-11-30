@@ -3,6 +3,9 @@ import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { OrganizationPreferences } from '@/types';
 import { resolveOrgContext } from '@/lib/auth/org-context';
+import { normalizeSepaRumConfig } from '@/lib/sp/sepaRum';
+import { isSaCategorieOrder, isSaRemisesMode } from '@/lib/sa/categoryOrder';
+import { isSpOrder } from '@/lib/sp/categoryOrder';
 
 export async function PATCH(request: Request) {
   try {
@@ -50,6 +53,10 @@ export async function PATCH(request: Request) {
       'sp_codes_promo_masquer_saisie',
       'sp_objectifs_config',
       'sp_categories_order',
+      'sp_remises_mode',
+      'sa_categories_order',
+      'sa_remises_mode',
+      'sepa_rum_config',
     ];
     const bodyKeys = Object.keys(newPreferences) as (keyof OrganizationPreferences)[];
     const touchesSpTemplateSettings = bodyKeys.some((k) => SP_TEMPLATE_KEYS.includes(k));
@@ -59,6 +66,19 @@ export async function PATCH(request: Request) {
     const touchesBillingSettings = bodyKeys.includes('recharge_auto');
     if (touchesBillingSettings && ctx.role !== 'owner') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    if (newPreferences.sa_categories_order !== undefined && !isSaCategorieOrder(newPreferences.sa_categories_order)) {
+      return NextResponse.json({ error: 'Ordre des catégories SA invalide' }, { status: 400 });
+    }
+    if (newPreferences.sa_remises_mode !== undefined && !isSaRemisesMode(newPreferences.sa_remises_mode)) {
+      return NextResponse.json({ error: 'Affichage des remises SA invalide' }, { status: 400 });
+    }
+    if (newPreferences.sp_categories_order !== undefined && !isSpOrder(newPreferences.sp_categories_order)) {
+      return NextResponse.json({ error: 'Ordre des catégories SP invalide' }, { status: 400 });
+    }
+    if (newPreferences.sp_remises_mode !== undefined && !isSaRemisesMode(newPreferences.sp_remises_mode)) {
+      return NextResponse.json({ error: 'Affichage des remises SP invalide' }, { status: 400 });
     }
 
     // Récupérer les préférences actuelles
@@ -120,6 +140,9 @@ export async function PATCH(request: Request) {
         : {}),
       ...(newPreferences.sp_categories_order !== undefined
         ? { sp_categories_order: newPreferences.sp_categories_order }
+        : {}),
+      ...(newPreferences.sepa_rum_config !== undefined
+        ? { sepa_rum_config: normalizeSepaRumConfig(newPreferences.sepa_rum_config) }
         : {}),
     };
 

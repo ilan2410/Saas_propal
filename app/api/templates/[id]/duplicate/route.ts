@@ -29,7 +29,7 @@ const FILE_CONFIG_KEYS: Partial<Record<DuplicateOption, string[]>> = {
     'sheetMappings', 'arrayMappings', 'fieldMappings', 'cellMappings',
     'formatVariables', 'feuilleCiblee', 'preserverFormules', 'cellulesAvecFormules',
     'tableauxDynamiques', 'imagesARemplacer', 'forcerMajusculesVariables',
-    'prioriserLignesAvecNumero',
+    'prioriserLignesAvecNumero', 'comparatif_sa_sp_actif',
     'custom_fields', 'custom_array_fields', 'champsFormulaire',
   ],
   variables: ['spVariablesActives', 'spVariablesCustom'],

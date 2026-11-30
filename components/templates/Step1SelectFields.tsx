@@ -154,6 +154,22 @@ export function Step1SelectFields({ templateData, updateTemplateData, onNext, on
     });
   };
 
+  // Fichiers de comparaison SA/SP (Excel & Word) dans la fiche de proposition. Défaut : non.
+  const [comparatifSaSpActif, setComparatifSaSpActif] = useState<boolean>(
+    fileConfig.comparatif_sa_sp_actif === true
+  );
+
+  const toggleComparatifSaSpActif = () => {
+    const next = !comparatifSaSpActif;
+    setComparatifSaSpActif(next);
+    updateTemplateData({
+      file_config: {
+        ...(templateData.file_config || {}),
+        comparatif_sa_sp_actif: next,
+      },
+    });
+  };
+
   const customFieldsList = [...customFieldDefinitions.map((d) => d.fieldPath), ...legacyCustomFields].filter(Boolean);
 
   // Le prompt est généré et synchronisé exclusivement côté serveur.
@@ -582,6 +598,47 @@ export function Step1SelectFields({ templateData, updateTemplateData, onNext, on
               Consommations hors forfait, pénalités de retard et frais ponctuels. Décoché, ces
               montants restent extraits et affichés à titre indicatif mais ne sont pas ajoutés au
               coût mensuel de la situation actuelle.
+            </p>
+          </div>
+        </label>
+      </div>
+
+      {/* Fichiers de comparaison SA/SP */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg flex items-center justify-center shadow-lg">
+            <FileText className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h3 className="text-xl font-bold text-gray-900">Fichiers de comparaison SA / SP</h3>
+            <p className="text-sm text-gray-600">Exports comparatifs dans la fiche de proposition</p>
+          </div>
+        </div>
+
+        <label
+          className={`flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+            comparatifSaSpActif
+              ? 'border-emerald-400 bg-emerald-50'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center flex-shrink-0 mt-0.5 transition-all ${
+            comparatifSaSpActif ? 'bg-emerald-500 border-emerald-500' : 'border-gray-300'
+          }`}>
+            {comparatifSaSpActif && <CheckCircle2 className="w-4 h-4 text-white" />}
+          </div>
+          <input
+            type="checkbox"
+            checked={comparatifSaSpActif}
+            onChange={toggleComparatifSaSpActif}
+            className="sr-only"
+          />
+          <div className="flex-1">
+            <div className="font-semibold text-gray-900 mb-1">
+              Activer les fichiers de comparaison SA/SP (Excel &amp; Word)
+            </div>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Affiche les boutons « SA/SP Excel » et « SA/SP Word » dans la fiche de proposition générée avec ce template.
             </p>
           </div>
         </label>

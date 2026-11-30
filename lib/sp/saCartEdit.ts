@@ -117,7 +117,7 @@ function getStr(item: Record<string, unknown>, key: string): string {
 function pickMontant(item: Record<string, unknown>, keys: string[]): number {
   for (const key of keys) {
     const v = toNumber(item[key]);
-    if (v > 0) return v;
+    if (v !== 0) return v;
   }
   return 0;
 }
@@ -217,7 +217,7 @@ export function getSaEditableLines(situationActuelle: unknown, includeZeroAmount
   } else {
     records(sa.lignes).forEach((item, i) => {
       const montant = pickMontant(item, ABO_PRICE_KEYS);
-      if (!includeZeroAmounts && montant <= 0 && item._sa_residual !== true) return;
+      if (!includeZeroAmounts && montant === 0 && item._sa_residual !== true) return;
       lines.push(readLine(item, `lignes:${i}`, 'abonnement', montant, sa));
       if (item._sa_residual === true) hasMaterializedAbo = true;
     });
@@ -260,11 +260,11 @@ export function getSaEditableLines(situationActuelle: unknown, includeZeroAmount
   let hasChargeDetail = false;
   records(sa.charges_variables).forEach((item, i) => {
     const montant = pickMontant(item, CHARGE_PRICE_KEYS);
-    if (montant <= 0) return;
+    if (montant === 0 && !includeZeroAmounts) return;
     hasChargeDetail = true;
     lines.push(readLine(item, `charges_variables:${i}`, 'variable', montant, sa));
   });
-  if (!hasChargeDetail && summary.chargesVariables > 0.005) {
+  if (!hasChargeDetail && Math.abs(summary.chargesVariables) > 0.005) {
     lines.push({
       id: 'aggregate:variable',
       section: 'variable',
@@ -323,9 +323,9 @@ function materializeResiduals(sa: Record<string, unknown>): void {
   // sans détail ligne à ligne) : on les matérialise, sinon `syncSources` les
   // remettrait à zéro en recalculant depuis les lignes.
   const hasChargeDetail = records(sa.charges_variables).some(
-    (item) => pickMontant(item, CHARGE_PRICE_KEYS) > 0,
+    (item) => pickMontant(item, CHARGE_PRICE_KEYS) !== 0,
   );
-  if (!hasChargeDetail && summary.chargesVariables > 0.005) {
+  if (!hasChargeDetail && Math.abs(summary.chargesVariables) > 0.005) {
     ensureArray(sa, 'charges_variables').push({
       libelle: SA_VARIABLE_AGGREGATE_LABEL,
       montant: summary.chargesVariables,
@@ -367,7 +367,7 @@ function syncSources(sa: Record<string, unknown>): void {
 
 function addLine(sa: Record<string, unknown>, input: SaAddInput): void {
   const quantite = Math.max(1, Math.round(input.quantite) || 1);
-  const montant = Math.max(0, input.montant) || 0;
+  const montant = Number.isFinite(input.montant) ? input.montant : 0;
   const designation = input.designation.trim() || DEFAULT_LABELS[input.section];
   const numero = normalizePhoneNumber(input.numero ?? '');
 
@@ -469,10 +469,10 @@ function applyPatchToItem(
   }
   if (patch.quantite !== undefined && !isCharge) item.quantite = Math.max(1, Math.round(patch.quantite) || 1);
   if (patch.montant !== undefined) {
-    const value = Math.max(0, patch.montant) || 0;
+    const value = Number.isFinite(patch.montant) ? patch.montant : 0;
     if (array === 'locations') {
       item.loyer_net_mensuel = value;
-      if (value === 0) delete item.loyer_brut_mensuel;
+      if (value <= 0) delete item.loyer_brut_mensuel;
     }
     else if (isCharge) {
       item.montant = value;
@@ -481,7 +481,7 @@ function applyPatchToItem(
       for (const key of CHARGE_PRICE_KEYS.slice(1)) delete item[key];
     } else {
       item.tarif_net_mensuel = value;
-      if (value === 0) delete item.tarif_brut_mensuel;
+      if (value <= 0) delete item.tarif_brut_mensuel;
     }
   }
   // Une fois éditée, une ligne résiduelle devient une ligne normale.

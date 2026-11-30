@@ -15,10 +15,10 @@ import type {
   SpMargeOperande,
   SpMargeOperateur,
   SpLibellesConfig,
-  CatalogueProduit,
   WordConfig,
 } from '@/types';
 import { SpConditionEditor } from './SpConditionEditor';
+import { useSpCatalogue } from './useSpCatalogue';
 import {
   DEFAULT_BAREME,
   DEFAULT_COMPOSANTES_BASE_LOYER,
@@ -32,6 +32,7 @@ import { resolveLibelle, SP_LIBELLES_DEFAUT } from '@/lib/sp/libelles';
 
 interface Props {
   templates: PropositionTemplate[];
+  adminOrgId?: string;
 }
 
 function getWordTemplates(templates: PropositionTemplate[]) {
@@ -61,13 +62,13 @@ function getLoyerConfig(template: PropositionTemplate | undefined): SpConfigLoye
   };
 }
 
-export function SpLoyerManager({ templates }: Props) {
+export function SpLoyerManager({ templates, adminOrgId }: Props) {
   const wordTemplates = getWordTemplates(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [expandedBaremes, setExpandedBaremes] = useState<Set<string>>(new Set());
   const [spQuestions, setSpQuestions] = useState<SpQuestion[]>([]);
-  const [catalogueProduits, setCatalogueProduits] = useState<CatalogueProduit[]>([]);
+  const { products: catalogueProduits } = useSpCatalogue(templateId, adminOrgId);
 
   const selectedTemplate = wordTemplates.find((t) => t.id === templateId);
   const [spLibelles, setSpLibelles] = useState<SpLibellesConfig | undefined>(
@@ -77,19 +78,17 @@ export function SpLoyerManager({ templates }: Props) {
     getLoyerConfig(selectedTemplate),
   );
 
-  // Chargement questions SP + catalogue quand le template change
+  // Chargement des questions et libellés du modèle
   useEffect(() => {
     if (!templateId) return;
     Promise.all([
       fetch(`/api/templates/${templateId}/sp-questions`).then((r) => r.json()),
-      fetch(`/api/catalogue?template_id=${encodeURIComponent(templateId)}`).then((r) => r.json()),
       fetch(`/api/templates/${templateId}`).then((r) => r.json()),
-    ]).then(([qData, cData, templateData]) => {
+    ]).then(([qData, templateData]) => {
       const qs: SpQuestion[] = ((qData.questions ?? []) as SpQuestion[])
         .filter((q) => q.actif)
         .sort((a, b) => a.ordre - b.ordre);
       setSpQuestions(qs);
-      setCatalogueProduits(cData.produits ?? []);
       setSpLibelles((templateData.template?.file_config as WordConfig | undefined)?.sp_libelles);
     }).catch(() => { /* silencieux */ });
   }, [templateId]);
@@ -196,7 +195,7 @@ export function SpLoyerManager({ templates }: Props) {
         body: JSON.stringify({ file_config: newFileConfig }),
       });
       if (!res.ok) throw new Error('Erreur serveur');
-      toast.success('Barèmes enregistrés');
+      toast.success('Modifications enregistrées');
     } catch {
       toast.error('Erreur lors de la sauvegarde');
     } finally {
@@ -510,7 +509,8 @@ export function SpLoyerManager({ templates }: Props) {
         {loyerConfig.baremes
           .slice()
           .sort((a, b) => a.ordre - b.ordre)
-          .map((bareme) => {
+          .map((bareme, index) => {
+            const isBaremeFinancement = index === 0;
             const isOpen = expandedBaremes.has(bareme.id);
             return (
               <div key={bareme.id} className="rounded-lg border border-gray-200 overflow-hidden">
@@ -527,10 +527,11 @@ export function SpLoyerManager({ templates }: Props) {
                     onChange={(e) => updateBareme(bareme.id, { nom: e.target.value })}
                     placeholder="Nom du barème"
                   />
+                  {isBaremeFinancement && <span className="shrink-0 text-xs text-gray-600">Financement</span>}
                   <span className="text-xs text-gray-400 shrink-0">
                     {bareme.groupes_conditions?.length
                       ? `${bareme.groupes_conditions.length} condition(s)`
-                      : 'Sans condition (fallback)'}
+                      : 'Sans condition'}
                   </span>
                   <button
                     type="button"
@@ -549,12 +550,13 @@ export function SpLoyerManager({ templates }: Props) {
                     {/* Conditions de déclenchement */}
                     <div>
                       <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">
-                        Conditions de déclenchement
+                        Conditions des mois offerts
                       </h4>
                       <p className="text-xs text-gray-500 mb-3">
-                        Sans condition, ce barème s&apos;applique en fallback (premier barème sans condition qui match).
+                        Ces conditions déterminent le nombre de mois offerts. Pour la durée choisie, le premier barème sans condition sert de secours.
                       </p>
                       <SpConditionEditor
+                        modeDirect={(selectedTemplate?.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif}
                         groupes={bareme.groupes_conditions ?? []}
                         logiqueRacine={bareme.logique_declencheur ?? 'ET'}
                         onChange={(groupes: SpGroupeConditions[], logique: SpConditionLogique) =>
@@ -569,7 +571,7 @@ export function SpLoyerManager({ templates }: Props) {
                     <div>
                       <div className="flex items-center justify-between mb-2">
                         <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
-                          Taux par durée
+                          {isBaremeFinancement ? 'Financement et mois offerts par durée' : 'Mois offerts par durée'}
                         </h4>
                         <button
                           type="button"
@@ -585,7 +587,7 @@ export function SpLoyerManager({ templates }: Props) {
                             <tr className="text-left text-xs text-gray-500 border-b">
                               <th className="pb-2 pr-2 font-medium">Durée (mois)</th>
                               <th className="pb-2 pr-2 font-medium">Taux loyer</th>
-                              <th className="pb-2 pr-2 font-medium">Mois offerts (loyer mensuel)</th>
+                              <th className="pb-2 pr-2 font-medium">Mois offerts</th>
                               <th className="pb-2 pr-2 font-medium">Trimestres</th>
                               <th className="pb-2 w-8"></th>
                             </tr>
@@ -606,8 +608,9 @@ export function SpLoyerManager({ templates }: Props) {
                                     type="number"
                                     step="0.001"
                                     value={td.taux_loyer}
+                                    disabled={!isBaremeFinancement}
                                     onChange={(e) => updateTauxDuree(bareme.id, tdIdx, 'taux_loyer', Number(e.target.value) || 0)}
-                                    className="w-24 px-2 py-1 border border-gray-300 rounded text-sm font-mono"
+                                    className="w-24 px-2 py-1 border border-gray-300 rounded text-sm font-mono disabled:bg-gray-100 disabled:text-gray-500"
                                   />
                                 </td>
                                 <td className="py-1.5 pr-2">
@@ -622,8 +625,9 @@ export function SpLoyerManager({ templates }: Props) {
                                   <input
                                     type="number"
                                     value={td.trimestres}
+                                    disabled={!isBaremeFinancement}
                                     onChange={(e) => updateTauxDuree(bareme.id, tdIdx, 'trimestres', Number(e.target.value) || 0)}
-                                    className="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
+                                    className="w-20 px-2 py-1 border border-gray-300 rounded text-sm disabled:bg-gray-100 disabled:text-gray-500"
                                   />
                                 </td>
                                 <td className="py-1.5">
@@ -649,12 +653,12 @@ export function SpLoyerManager({ templates }: Props) {
           })}
       </div>
 
-      <div className="flex items-center gap-3 pt-2">
+      <div className="sticky bottom-0 z-10 -mx-1 flex items-center gap-3 border-t border-gray-200 bg-white/95 px-1 py-3 backdrop-blur">
         <Button variant="outline" size="sm" onClick={addBareme} className="flex items-center gap-1.5">
           <Plus className="w-4 h-4" /> Nouveau barème
         </Button>
         <Button onClick={handleSave} disabled={isSaving}>
-          {isSaving ? 'Sauvegarde...' : 'Enregistrer les barèmes'}
+          {isSaving ? 'Sauvegarde...' : 'Enregistrer les modifications'}
         </Button>
       </div>
     </div>

@@ -1,4 +1,6 @@
-import { Sparkles, TrendingUp } from 'lucide-react';
+import { Sparkles, TrendingUp, Zap } from 'lucide-react';
+import { SUBSCRIPTION_PACKS, DEFAULT_TARIF_PAR_PROPOSITION } from '@/lib/stripe/subscriptions';
+import { formatCurrency } from '@/lib/utils/formatting';
 
 export default function ForfaitsPage() {
   const forfaits = [
@@ -12,10 +14,54 @@ export default function ForfaitsPage() {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-gray-900">Forfaits & Bonus</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Abonnements, Forfaits &amp; Bonus</h1>
         <p className="text-gray-600 mt-2">
-          Configuration des forfaits de crédits et des bonus
+          Configuration des 3 packs d&apos;abonnement mensuel TTC et des recharges de crédits
         </p>
+      </div>
+
+      {/* Packs d'abonnement mensuel */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6">
+        <div className="flex items-center gap-3 mb-6">
+          <Zap className="w-6 h-6 text-indigo-600" />
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">
+              Packs d&apos;abonnement mensuel (Prix TTC — Autoentreprise)
+            </h2>
+            <p className="text-sm text-gray-500">
+              Débloquent automatiquement le mode Proposition sans SA (gratuit &amp; illimité). Hors-forfait au tarif de {formatCurrency(DEFAULT_TARIF_PAR_PROPOSITION)} TTC / proposition.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {SUBSCRIPTION_PACKS.map((pack) => (
+            <div
+              key={pack.id}
+              className={`p-6 rounded-lg border-2 ${
+                pack.popular ? 'border-indigo-500 bg-indigo-50/40' : 'border-gray-200 bg-gray-50'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-bold text-gray-900">{pack.label}</span>
+                {pack.popular && (
+                  <span className="px-2 py-0.5 bg-indigo-600 text-white text-xs font-semibold rounded-full">
+                    Populaire
+                  </span>
+                )}
+              </div>
+              <div className="text-3xl font-bold text-gray-900 mb-1">
+                {pack.prix_mensuel_ttc} € TTC <span className="text-sm font-normal text-gray-500">/ mois</span>
+              </div>
+              <div className="text-sm font-medium text-indigo-700 mb-3">
+                {pack.propositions_incluses} propositions avec SA ({formatCurrency(pack.cout_unitaire_ttc)} TTC / prop)
+              </div>
+              <div className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-100 text-emerald-800 text-xs font-medium rounded">
+                Mode Sans SA inclus &amp; gratuit
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Forfaits actuels */}

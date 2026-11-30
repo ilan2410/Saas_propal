@@ -100,6 +100,7 @@ const ENTREPRISE_VARS = [
   { key: 'entreprise_code_postal', label: 'Code postal' },
   { key: 'entreprise_ville', label: 'Ville' },
   { key: 'entreprise_logo_image_url', label: 'Logo (image) — balise {{%entreprise_logo_image_url}}' },
+  { key: 'sepa_rum', label: 'Référence Unique de Mandat SEPA (RUM)' },
 ];
 
 const SP_SIMPLE_VARS = [
@@ -112,6 +113,7 @@ const SP_SIMPLE_VARS = [
   { key: 'sp_nb_lignes', label: 'Nombre de lignes analysées' },
   { key: 'sp_est_economie', label: '"Oui" ou "Non"' },
   { key: 'sp_reference', label: 'Référence proposition (partie fixe + loyer final)' },
+  { key: 'sepa_rum', label: 'Référence Unique de Mandat SEPA (RUM)' },
   { key: 'sp_adresse_facturation', label: 'Adresse facturation complète' },
   { key: 'sp_adresse_livraison', label: 'Adresse livraison complète' },
   { key: 'sp_livraison_identique', label: '"Oui" ou "Non"' },
@@ -171,6 +173,18 @@ const SP_SIMPLE_VARS = [
 ];
 
 const SP_TABLE_BLOCKS = [
+  {
+    arrayId: 'sp_synthese_categories',
+    label: 'Synthèse mensuelle par catégorie (SP)',
+    fullBlock: `{{#sp_synthese_categories}}\n{{designation}}  {{prix_mensuel_ht}}\n{{/sp_synthese_categories}}`,
+    hint: 'Montants mensuels HT nets par catégorie. Pour le total, utilisez sp_total_mensuel_final.',
+  },
+  {
+    arrayId: 'sp_synthese_categories_avec_remises',
+    label: 'Synthèse mensuelle par catégorie avec remises (SP)',
+    fullBlock: `{{#sp_synthese_categories_avec_remises}}\n{{designation}}  {{prix_mensuel_ht}}\n{{/sp_synthese_categories_avec_remises}}`,
+    hint: 'Montants mensuels HT avant remise, avec une ligne pour les remises sur les abonnements et produits mensuels.',
+  },
   {
     arrayId: 'sp_lignes_mobiles',
     label: 'Tableau lignes mobiles',
@@ -254,7 +268,11 @@ function spBlockColumns(fullBlock: string): ArrayFieldDefinition['rowFields'] {
     const id = m[1].trim().replace(/^%/, '');
     if (id && !ids.includes(id)) ids.push(id);
   }
-  return ids.map((id) => ({ id, label: id, type: 'string' as const }));
+  return ids.map((id) => {
+    if (id === 'designation') return { id, label: 'Désignation', type: 'string' as const };
+    if (id === 'prix_mensuel_ht') return { id, label: 'Prix mensuel HT', type: 'number' as const };
+    return { id, label: id, type: 'string' as const };
+  });
 }
 
 // Tableaux SP standard exposés au mapping de cellules Excel.
@@ -2495,6 +2513,7 @@ export function Step2UploadTemplate({
               {/* Clauses conditionnelles */}
               {templateData?.id && !subTemplateId && (
                 <SpClausesManager
+                  adminOrgId={organizationId}
                   templateId={templateData.id}
                   fileConfig={(templateData.file_config ?? {}) as Record<string, unknown>}
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}
@@ -2765,6 +2784,7 @@ export function Step2UploadTemplate({
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}
                 />
                 <SpClausesManager
+                  adminOrgId={organizationId}
                   templateId={templateData.id}
                   fileConfig={(templateData.file_config ?? {}) as Record<string, unknown>}
                   onSaved={(updatedConfig) => updateTemplateData({ file_config: updatedConfig })}

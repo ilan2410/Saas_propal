@@ -1,10 +1,15 @@
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import { CreditCard, Plus, History, TrendingUp, Zap, Shield } from 'lucide-react';
+import { CreditCard, Plus, History, TrendingUp, Zap, Shield, Sparkles } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils/formatting';
 import { CreditPurchaseForm } from '@/components/credits/CreditPurchaseForm';
+import { SubscriptionPlansSection } from '@/components/credits/SubscriptionPlansSection';
 import { PendingTransactionActions } from '@/components/credits/PendingTransactionActions';
 import { resolveOrgContext } from '@/lib/auth/org-context';
+import {
+  DEFAULT_TARIF_PAR_PROPOSITION,
+  resolveOrganizationSubscriptionState,
+} from '@/lib/stripe/subscriptions';
 
 export const revalidate = 0;
 
@@ -43,8 +48,9 @@ export default async function CreditsPage() {
     .limit(20);
 
   const credits = organization?.credits || 0;
-  const tarifParProposition = organization?.tarif_par_proposition || 5;
+  const tarifParProposition = organization?.tarif_par_proposition || DEFAULT_TARIF_PAR_PROPOSITION;
   const propositionsPossibles = Math.floor(credits / tarifParProposition);
+  const subState = resolveOrganizationSubscriptionState(organization);
 
   return (
     <div className="mx-auto max-w-7xl space-y-12 pb-16">
@@ -52,10 +58,10 @@ export default async function CreditsPage() {
       <div className="space-y-6">
         <div>
           <h1 className="text-4xl font-bold tracking-tight text-gray-900">
-            Gestion des crédits
+            Abonnements &amp; Crédits
           </h1>
           <p className="mt-2 text-base text-gray-600">
-            Rechargez votre compte en quelques secondes et suivez vos dépenses en temps réel
+            Choisissez un abonnement mensuel (avec mode Sans SA gratuit) ou rechargez votre réserve de crédits
           </p>
         </div>
 
@@ -67,15 +73,20 @@ export default async function CreditsPage() {
           <div className="absolute right-1/4 top-1/3 h-32 w-32 rounded-full bg-pink-400/20 blur-2xl" />
 
           <div className="relative">
-            <div className="flex items-start justify-between">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
               <div className="flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm ring-1 ring-white/30">
                     <CreditCard className="h-6 w-6 text-white" />
                   </div>
                   <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold text-white/90 backdrop-blur-sm ring-1 ring-white/30">
-                    Solde actuel
+                    {subState.isActive ? 'Réserve hors-forfait (crédits)' : 'Solde de crédits actuel'}
                   </span>
+                  {subState.isActive && subState.pack && (
+                    <span className="rounded-full bg-emerald-400/25 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm ring-1 ring-emerald-300/40">
+                      {subState.pack.label} actif ({subState.propositionsRestantes}/{subState.propositionsIncluses} SA restantes)
+                    </span>
+                  )}
                 </div>
 
                 <div className="mt-6 flex items-baseline gap-4">
@@ -84,10 +95,13 @@ export default async function CreditsPage() {
                   </h2>
                   <div className="flex flex-col">
                     <span className="text-base font-medium text-white/80">
-                      ≈ {propositionsPossibles} proposition{propositionsPossibles > 1 ? 's' : ''}
+                      ≈ {propositionsPossibles} proposition{propositionsPossibles > 1 ? 's' : ''}{' '}
+                      {subState.isActive ? 'hors-forfait' : ''}
                     </span>
                     <span className="text-sm text-white/60">
-                      disponible{propositionsPossibles > 1 ? 's' : ''}
+                      {subState.isActive
+                        ? 'conservés en réserve si votre quota mensuel est dépassé'
+                        : `disponible${propositionsPossibles > 1 ? 's' : ''}`}
                     </span>
                   </div>
                 </div>
@@ -98,8 +112,14 @@ export default async function CreditsPage() {
                       <Zap className="h-5 w-5 text-white" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-white">Ajout instantané</p>
-                      <p className="text-xs text-white/70">Crédits disponibles immédiatement</p>
+                      <p className="text-sm font-medium text-white">
+                        {subState.canUseSansSa ? 'Mode Sans SA activé (Gratuit)' : 'Ajout instantané'}
+                      </p>
+                      <p className="text-xs text-white/70">
+                        {subState.canUseSansSa
+                          ? 'Propositions sans extraction SA gratuites et illimitées'
+                          : 'Crédits disponibles immédiatement'}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -107,8 +127,8 @@ export default async function CreditsPage() {
                       <Shield className="h-5 w-5 text-white" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-white">Paiement sécurisé</p>
-                      <p className="text-xs text-white/70">Powered by Stripe</p>
+                      <p className="text-sm font-medium text-white">Paiement sécurisé TTC</p>
+                      <p className="text-xs text-white/70">TVA non applicable, art. 293 B du CGI</p>
                     </div>
                   </div>
                 </div>
@@ -117,16 +137,47 @@ export default async function CreditsPage() {
               {/* Mini stats */}
               <div className="hidden lg:block">
                 <div className="rounded-2xl bg-white/10 p-5 backdrop-blur-sm ring-1 ring-white/20">
-                  <p className="text-sm font-medium text-white/80">Tarif unitaire</p>
+                  <p className="text-sm font-medium text-white/80">
+                    {subState.isActive ? 'Tarif hors-forfait / Recharge' : 'Tarif unitaire (Recharge)'}
+                  </p>
                   <p className="mt-2 text-3xl font-bold text-white">
                     {formatCurrency(tarifParProposition)}
                   </p>
-                  <p className="mt-1 text-xs text-white/70">par proposition</p>
+                  <p className="mt-1 text-xs text-white/70">TTC par proposition avec SA</p>
                 </div>
               </div>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Section Abonnements mensuels */}
+      <div className="rounded-3xl border border-gray-200 bg-white p-8 shadow-sm lg:p-10">
+        <div className="mb-8 flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/30">
+            <Sparkles className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900">
+              Abonnements mensuels
+            </h2>
+            <p className="text-sm text-gray-600">
+              Réduisez le coût de revient de vos propositions avec SA et débloquez le mode Proposition SP sans SA gratuitement
+            </p>
+          </div>
+        </div>
+
+        <SubscriptionPlansSection
+          activePackId={subState.packId}
+          isActive={subState.isActive}
+          propositionsIncluses={subState.propositionsIncluses}
+          propositionsUtilisees={subState.propositionsUtilisees}
+          propositionsRestantes={subState.propositionsRestantes}
+          periodeFin={subState.periodeFin}
+          cancelAtPeriodEnd={subState.cancelAtPeriodEnd}
+          tarifHorsForfait={tarifParProposition}
+          nextUpgradePack={subState.nextUpgradePack}
+        />
       </div>
 
       {/* Section de recharge */}
@@ -137,10 +188,12 @@ export default async function CreditsPage() {
           </div>
           <div>
             <h2 className="text-2xl font-bold text-gray-900">
-              Recharger votre compte
+              Recharger des crédits {subState.isActive ? '(Réserve hors-forfait)' : ''}
             </h2>
             <p className="text-sm text-gray-600">
-              Choisissez un pack ou entrez un montant personnalisé
+              {subState.isActive
+                ? `Vos crédits sont conservés sans limite de durée et utilisés uniquement si vous dépassez les ${subState.propositionsIncluses} propositions mensuelles de votre abonnement (${formatCurrency(tarifParProposition)} TTC / prop).`
+                : `Fonctionnez à la carte (${formatCurrency(tarifParProposition)} TTC / proposition avec SA) en choisissant un pack ou un montant libre.`}
             </p>
           </div>
         </div>

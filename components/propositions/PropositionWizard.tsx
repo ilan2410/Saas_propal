@@ -49,6 +49,8 @@ interface Props {
   secteur: string;
   initialData?: Partial<PropositionData>;
   initialStep?: number;
+  /** Mode Proposition sans SA (actif uniquement si abonnement actif). */
+  canUseSansSa?: boolean;
   /** Permission de générer / télécharger la proposition (défaut : autorisé). */
   canDownloadProposition?: boolean;
   /** Permission de télécharger les comparatifs SA/SP (défaut : autorisé). */
@@ -60,6 +62,7 @@ export function PropositionWizard({
   secteur,
   initialData,
   initialStep,
+  canUseSansSa = false,
   canDownloadProposition = true,
   canDownloadComparatifSaSp = true,
 }: Props) {
@@ -107,20 +110,22 @@ export function PropositionWizard({
 
   const prevStep = () => {
     if (currentStep > minStep) {
-      const prev = currentStep - 1;
+      const isSansSa = Boolean(propositionData.donnees_extraites && propositionData.donnees_extraites._sans_sa);
+      const prev = currentStep === 4 && isSansSa ? 2 : currentStep - 1;
       setCurrentStep(prev);
       persistProgress({ current_step: prev, statut: 'draft' });
     }
   };
 
-  const handleComplete = () => {
+  const handleComplete = (overridePropositionId?: string) => {
     try {
       sessionStorage.removeItem('propal:proposition-wizard:draftId');
       sessionStorage.removeItem('propal:proposition-wizard:createdAt');
     } catch {}
 
-    if (propositionData.proposition_id) {
-      router.push(`/propositions/${propositionData.proposition_id}`);
+    const targetId = overridePropositionId || propositionData.proposition_id;
+    if (targetId) {
+      router.push(`/propositions/${targetId}`);
     } else {
       router.push('/propositions');
     }
@@ -133,11 +138,33 @@ export function PropositionWizard({
     return cfg?.sp_config_mode_direct?.actif === true;
   };
 
+  const isSelectedTemplateComparatifSaSpActif = (): boolean => {
+    const tpl = templates.find((t) => t.id === propositionData.template_id);
+    if (!tpl || !supportsSp(tpl.file_type)) return false;
+    const cfg = tpl.file_config as WordConfig | undefined;
+    return cfg?.comparatif_sa_sp_actif === true;
+  };
+
+  const canDownloadComparatifForTemplate = canDownloadComparatifSaSp && isSelectedTemplateComparatifSaSpActif();
+
   const handleAfterExtraction = () => {
     if (isSelectedTemplateModeDirect()) {
       handleComplete();
     } else {
       nextStep();
+    }
+  };
+
+  const handleSkipSa = (sansSaData: Record<string, unknown>, nomClient: string, propositionId?: string) => {
+    updatePropositionData({
+      donnees_extraites: sansSaData,
+      nom_client: nomClient,
+      ...(propositionId ? { proposition_id: propositionId } : {}),
+    });
+    if (isSelectedTemplateModeDirect()) {
+      handleComplete(propositionId);
+    } else {
+      setCurrentStep(4);
     }
   };
 
@@ -201,6 +228,8 @@ export function PropositionWizard({
               onNext={nextStep}
               onPrev={templates.length > 1 ? prevStep : undefined}
               showCopieursCount={Boolean(singleTemplateId) && selectedSecteur === 'bureautique'}
+              canUseSansSa={canUseSansSa}
+              onSkipSa={handleSkipSa}
             />
           </div>
         )}
@@ -233,7 +262,7 @@ export function PropositionWizard({
               }
 
               if (propositionData.suggestions_sp_completes) {
-                return <Step5EditSp propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} canDownloadComparatifSaSp={canDownloadComparatifSaSp} />;
+                return <Step5EditSp propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} canDownloadComparatifSaSp={canDownloadComparatifForTemplate} />;
               }
               return <Step5SpQuestions propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
             })()}
@@ -246,7 +275,7 @@ export function PropositionWizard({
               onComplete={handleComplete}
               onPrev={prevStep}
               canDownloadProposition={canDownloadProposition}
-              canDownloadComparatifSaSp={canDownloadComparatifSaSp}
+              canDownloadComparatifSaSp={canDownloadComparatifForTemplate}
             />
           </div>
         )}

@@ -1,7 +1,85 @@
-import type { SuggestionsSpCompletes, SpAdresse, SpTableauFusionne } from '@/types';
+import type { SuggestionsSpCompletes, SpAdresse, SpOrderItem, SpRemisesMode, SpTableauFusionne, SpTableProductOrders } from '@/types';
+import { resolveSpOrder, sortBySpOrder, spRowCategory } from '@/lib/sp/categoryOrder';
+import { formatEuro } from '@/lib/sp/calculLoyer';
+import { parseExcelNumber } from './excel-values';
 import { deepApplyTitleCase } from '@/lib/generators/word-data-utils';
 import { normalizePhoneNumber } from '@/lib/utils/formatting';
 import { withTableTotals } from './table-row-total';
+import { buildSpBudgetTables, type SpBudgetSource } from './sp-budget-tables';
+
+export interface SpWordDisplayOptions {
+  /** Ordre SP de l'organisation (Internet, Fixe, Mobile, Matériel, Remises). */
+  order?: SpOrderItem[] | null;
+  /** `separees` : bloc « Remise » à sa position ; `categorie` : une remise après chaque catégorie. */
+  remisesMode?: SpRemisesMode | null;
+  /** Ordres produits par template : un tableau ainsi configuré garde l'ordre choisi produit par produit. */
+  productOrders?: SpTableProductOrders | null;
+}
+
+/** Tableaux SP qui mélangent plusieurs catégories (télécom, matériel, ligne de remise). */
+const MIXED_SP_TABLES = [
+  'sp_tout',
+  'sp_toutes_lignes',
+  'sp_fixes_mobiles_internet',
+  'sp_fixes_mobiles',
+  'sp_situation_proposee_forfaits',
+  'sp_situation_proposee_complet',
+  'sp_situation_proposee_forfaits_sans_remise',
+  'sp_bdc_operateur_table',
+  'sp_bdc_operateur_numeros_table',
+] as const;
+
+function amount(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  try {
+    return parseExcelNumber(value);
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Mode « avec leur catégorie » : la ligne « Remise » globale du tableau sans remise est
+ * remplacée par une ligne de remise par catégorie, placée juste après celle-ci. Si le détail
+ * par catégorie ne couvre pas le total (anciens dossiers), la ligne globale est conservée.
+ */
+function splitRemiseRow(
+  rows: unknown[],
+  sp: SuggestionsSpCompletes,
+  order: SpOrderItem[],
+): unknown[] {
+  const remiseIndex = rows.findIndex((row) => spRowCategory(row) === 'remises');
+  if (remiseIndex < 0) return rows;
+  const remiseRow = rows[remiseIndex] as Record<string, unknown>;
+  const parts: Partial<Record<SpOrderItem, { label: string; value: number }>> = {
+    internet: { label: 'Remise internet', value: Math.abs(amount(sp.sp_remise_internet)) },
+    fixe: { label: 'Remise fixe', value: Math.abs(amount(sp.sp_remise_fixe)) },
+    mobile: { label: 'Remise mobile', value: Math.abs(amount(sp.sp_remise_mobile)) },
+  };
+  const total = Math.abs(amount(remiseRow._prix_raw ?? remiseRow.sp_sp_prix_propose));
+  const detailTotal = Object.values(parts).reduce((sum, part) => sum + (part?.value ?? 0), 0);
+  if (Math.abs(detailTotal - total) > 0.01) return rows;
+
+  const others = rows.filter((_, index) => index !== remiseIndex);
+  const out: unknown[] = [];
+  for (const item of order) {
+    const inCategory = others.filter((row) => spRowCategory(row) === item);
+    out.push(...inCategory);
+    const part = parts[item];
+    if (part && part.value > 0.005) {
+      out.push({
+        ...remiseRow,
+        sp_sp_nom: part.label,
+        sp_sp_produit: part.label,
+        sp_sp_prix_propose: formatEuro(-part.value),
+        _prix_raw: -part.value,
+      });
+    }
+  }
+  out.push(...others.filter((row) => !order.includes(spRowCategory(row))));
+  return out;
+}
 
 function sanitizeLineNumber(value: unknown): string {
   if (typeof value !== 'string') return '';
@@ -37,8 +115,19 @@ function normalizeSpArrayRows(rows: unknown[]): unknown[] {
 export function buildSpWordData(
   sp: SuggestionsSpCompletes | null | undefined,
   tableauxFusionnes?: SpTableauFusionne[],
+  budgetSource?: SpBudgetSource,
+  display: SpWordDisplayOptions = {},
 ): Record<string, unknown> {
   if (!sp) return {};
+  const { totalMensuel, ...budgetTables } = buildSpBudgetTables(sp, budgetSource, display);
+  const order = resolveSpOrder(display.order);
+  const remisesMode: SpRemisesMode = display.remisesMode === 'categorie' ? 'categorie' : 'separees';
+  const orderRows = (rows: unknown[], tableId?: string): unknown[] => {
+    if (tableId && Array.isArray((display.productOrders as Record<string, unknown> | null | undefined)?.[tableId])) return rows;
+    const withRemises = remisesMode === 'categorie' ? splitRemiseRow(rows, sp, order) : rows;
+    if (withRemises !== rows) return withRemises;
+    return sortBySpOrder(rows, spRowCategory, order);
+  };
 
   const adresseFact = sp.sp_adresse_facturation;
   // Pour la variable 1-ligne formatée, livraison = facturation si identique
@@ -116,6 +205,7 @@ export function buildSpWordData(
     sp_total_complet: sp.sp_total_complet ?? '',
 
     sp_total_recurrent: sp.sp_total_recurrent ?? '',
+    sp_total_mensuel_final: sp.sp_total_mensuel_final || totalMensuel,
     sp_total_ponctuel: sp.sp_total_ponctuel ?? '',
     sp_total_indemnites: sp.sp_total_indemnites ?? '',
     sp_remise_mois_offert: sp.sp_remise_mois_offert ?? '',
@@ -137,6 +227,10 @@ export function buildSpWordData(
     sp_mois_offerts: sp.sp_mois_offerts ?? '',
   };
 
+  for (const tableId of MIXED_SP_TABLES) {
+    if (Array.isArray(data[tableId])) data[tableId] = orderRows(data[tableId] as unknown[], tableId);
+  }
+
   if (tableauxFusionnes) {
     for (const fusion of tableauxFusionnes) {
       if (sp[fusion.id] !== undefined) {
@@ -156,10 +250,11 @@ export function buildSpWordData(
         }
         data[fusion.id] = items;
       }
+      if (Array.isArray(data[fusion.id])) data[fusion.id] = orderRows(data[fusion.id] as unknown[]);
     }
   }
 
-  return withTableTotals(deepApplyTitleCase(data) as Record<string, unknown>);
+  return withTableTotals({ ...(deepApplyTitleCase(data) as Record<string, unknown>), ...budgetTables });
 }
 
 function formatAdresse(a: SpAdresse): string {

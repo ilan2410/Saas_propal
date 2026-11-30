@@ -80,7 +80,7 @@ export default async function TemplateDetailPage({
             <div>
               <dt className="text-sm text-gray-600">Type de fichier</dt>
               <dd className="text-sm font-medium text-gray-900 mt-1">
-                {template.type_fichier?.toUpperCase() || 'EXCEL'}
+                {template.file_type?.toUpperCase() || 'EXCEL'}
               </dd>
             </div>
             <div>

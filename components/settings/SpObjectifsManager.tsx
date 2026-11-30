@@ -5,19 +5,21 @@ import { Plus, Trash2, ChevronDown, ChevronRight, GripVertical, ArrowUp, ArrowDo
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { SpConditionEditor } from './SpConditionEditor';
+import { useSpCatalogue } from './useSpCatalogue';
 import type {
   PropositionTemplate,
   SpObjectifConfig,
+  WordConfig,
   SpObjectifMessage,
   SpGroupeConditions,
   SpConditionLogique,
   SpQuestion,
-  CatalogueProduit,
 } from '@/types';
 import { supportsSp } from '@/lib/templates/supportsSp';
 
 interface Props {
   templates: PropositionTemplate[];
+  adminOrgId?: string;
 }
 
 const ICONES_DISPONIBLES = [
@@ -64,16 +66,17 @@ function emptyObjectif(templateId: string, ordre: number): SpObjectifConfig {
   };
 }
 
-export function SpObjectifsManager({ templates }: Props) {
+export function SpObjectifsManager({ templates, adminOrgId }: Props) {
   const wTemplates = wordTemplates(templates);
   const [templateId, setTemplateId] = useState<string>(wTemplates[0]?.id ?? '');
+  const modeDirect = (wTemplates.find((template) => template.id === templateId)?.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif;
   const [objectifs, setObjectifs] = useState<SpObjectifConfig[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedMsgId, setExpandedMsgId] = useState<string | null>(null);
   const [spQuestions, setSpQuestions] = useState<SpQuestion[]>([]);
-  const [catalogue, setCatalogue] = useState<CatalogueProduit[]>([]);
+  const { products: catalogue } = useSpCatalogue(templateId, adminOrgId);
 
   // Load preferences + questions on mount / template change
   useEffect(() => {
@@ -82,15 +85,13 @@ export function SpObjectifsManager({ templates }: Props) {
     Promise.all([
       fetch('/api/settings/preferences').then((r) => r.json()),
       fetch(`/api/templates/${templateId}/sp-questions`).then((r) => r.json()),
-      fetch(`/api/catalogue?template_id=${encodeURIComponent(templateId)}`).then((r) => r.json()),
-    ]).then(([prefData, qData, catData]) => {
+    ]).then(([prefData, qData]) => {
       const allObjectifs: SpObjectifConfig[] = prefData.preferences?.sp_objectifs_config ?? [];
       setObjectifs(allObjectifs.filter((o) => o.template_id === templateId).sort((a, b) => a.ordre - b.ordre));
       const qs: SpQuestion[] = ((qData.questions ?? []) as SpQuestion[])
         .filter((q) => q.actif)
         .sort((a, b) => a.ordre - b.ordre);
       setSpQuestions(qs);
-      setCatalogue(catData.produits ?? []);
     }).catch(() => toast.error('Erreur lors du chargement'))
       .finally(() => setIsLoading(false));
   }, [templateId]);
@@ -321,21 +322,31 @@ export function SpObjectifsManager({ templates }: Props) {
                         ))}
                       </select>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-gray-600">Question déclencheur</label>
-                      <select
-                        value={obj.question_id}
-                        onChange={(e) => updateObjectif(obj.id, { question_id: e.target.value })}
-                        className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
-                      >
-                        <option value="">— Sélectionner une question —</option>
-                        {spQuestions.map((q) => (
-                          <option key={q.id} value={q.id}>
-                            {q.libelle.length > 60 ? q.libelle.slice(0, 60) + '…' : q.libelle}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {modeDirect && obj.question_id && (
+                      <div className="space-y-1 text-xs text-amber-700">
+                        <p>Cet objectif dépend d&apos;une question. Retirez ce déclencheur pour utiliser les conditions de ses messages en mode direct.</p>
+                        <button type="button" className="underline" onClick={() => updateObjectif(obj.id, { question_id: '' })}>
+                          Retirer la question déclencheur
+                        </button>
+                      </div>
+                    )}
+                    {!modeDirect && (
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-gray-600">Question déclencheur</label>
+                        <select
+                          value={obj.question_id}
+                          onChange={(e) => updateObjectif(obj.id, { question_id: e.target.value })}
+                          className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
+                        >
+                          <option value="">— Aucune question —</option>
+                          {spQuestions.map((q) => (
+                            <option key={q.id} value={q.id}>
+                              {q.libelle.length > 60 ? q.libelle.slice(0, 60) + '…' : q.libelle}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {/* Messages */}
@@ -447,6 +458,7 @@ export function SpObjectifsManager({ templates }: Props) {
                                     <span className="ml-1 font-normal text-gray-400">(vide = toujours affiché)</span>
                                   </label>
                                   <SpConditionEditor
+                                    modeDirect={modeDirect}
                                     groupes={msg.groupes_conditions}
                                     logiqueRacine={msg.logique_conditions}
                                     onChange={(groupes: SpGroupeConditions[], logique: SpConditionLogique) =>

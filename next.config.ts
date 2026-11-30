@@ -48,6 +48,10 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: csp },
         ],
       },
+      {
+        source: '/:section(admin|analytics|auth|catalogue|credits|dashboard|forgot-password|login|onboarding|propositions|reset-password|settings|templates)/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex' }],
+      },
       // Aperçu PDF des pièces jointes : cette route est affichée dans une iframe
       // de notre propre application. Seule exception à l'interdiction globale
       // d'iframe, limitée à la même origine ; la règle suivante l'emporte sur la

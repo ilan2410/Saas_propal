@@ -12,8 +12,8 @@ import type {
   SpLibellesConfig,
 } from '@/types';
 import { calculateCartSummary } from '@/lib/sp/calculateCart';
-import { findApplicableBareme } from '@/lib/sp/evaluateBareme';
-import { calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, calculerRemiseMoisOffert, resolveTotalMensuelFinal, DEFAULT_CONFIG_LOYER } from '@/lib/sp/calculLoyer';
+import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
+import { calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_CONFIG_LOYER } from '@/lib/sp/calculLoyer';
 import { resolveWidgetLibelle } from '@/lib/sp/libelles';
 
 interface SpMargeWidgetProps {
@@ -86,8 +86,6 @@ export function SpMargeWidget({
     (margeValue: string) => {
       const margeNum = Number(margeValue) || 0;
       const dureeMois = resolveDureeMois();
-      const baremes = (spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes;
-      const bareme = findApplicableBareme(baremes, reponses, donneesExtraites ?? {}, catalogue);
       const reponsesSansMarge = reponses.filter((r) => r.question_id !== 'sp_marge_calculee');
       const summary = calculateCartSummary(
         reponsesSansMarge,
@@ -98,10 +96,10 @@ export function SpMargeWidget({
         spConfigMoisOfferts,
         spPreferencesProduits,
       );
-      const remisePourCalculLoyer = bareme
-        ? calculerRemiseMoisOffert(bareme, summary.abonnements.totalMensuel, dureeMois)
-        : 0;
       const configLoyer = spConfigLoyer ?? DEFAULT_CONFIG_LOYER;
+      const baremeFinancement = resolveBaremeFinancement(configLoyer.baremes);
+      const moisOfferts = resolveMoisOfferts(configLoyer.baremes, dureeMois, reponses, donneesExtraites ?? {}, catalogue, { panier: summary.lines });
+      const remisePourCalculLoyer = summary.abonnements.totalMensuel * moisOfferts;
       const baseCalculLoyer = calculerBaseLoyer({
         materiel: summary.materiel,
         cadeaux: summary.cadeaux,
@@ -113,8 +111,8 @@ export function SpMargeWidget({
         marge: margeNum,
         annee_lissee: calculerMontantAnneeLissee(summary.abonnements.totalMensuel, configLoyer.multiplicateur_annee_lissee),
       }, configLoyer);
-      const loyer = bareme
-        ? calculerLoyer(bareme, baseCalculLoyer, dureeMois, undefined, configLoyer.formule)
+      const loyer = baremeFinancement
+        ? calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, configLoyer.formule, moisOfferts)
         : null;
       const totalMensuelFinal = resolveTotalMensuelFinal(
         summary.abonnements.totalMensuel,

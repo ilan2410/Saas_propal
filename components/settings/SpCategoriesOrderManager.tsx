@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Info, ListOrdered, Plus, RotateCcw, Search, Table2, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -9,31 +9,77 @@ import {
   SP_SORTABLE_TABLE_IDS,
   SP_SORTABLE_TABLE_LABELS,
 } from '@/lib/sp/productTableOrder';
+import { DEFAULT_SA_ORDER, DEFAULT_SA_REMISES_MODE, isSaCategorieOrder, isSaRemisesMode, resolveSaCategoryOrder } from '@/lib/sa/categoryOrder';
+import { DEFAULT_SP_ORDER, isSpOrder, resolveSpOrder } from '@/lib/sp/categoryOrder';
 import type {
   CatalogueProduit,
   PropositionTemplate,
-  SpCategorie,
+  SaOrderItem,
+  SaRemisesMode,
+  SpOrderItem,
   SpSortableTableId,
   SpTableProductOrders,
   WordConfig,
 } from '@/types';
 
-const DEFAULT_ORDER: SpCategorie[] = ['internet', 'fixe', 'mobile'];
-
-const LABELS: Record<SpCategorie, string> = {
+const SP_LABELS: Record<SpOrderItem, string> = {
   internet: 'Internet (fibre, satellite, backup 4G…)',
   fixe: 'Fixe / opérateur (E-standard, lignes fixes, fax…)',
   mobile: 'Mobile (forfaits, lignes data…)',
+  materiel: 'Matériel (équipements, locations…)',
+  remises: 'Remises (toutes les remises regroupées)',
+};
+
+const SA_LABELS: Record<SaOrderItem, string> = {
+  fixe: 'Fixe (abonnements et lignes fixes)',
+  mobile: 'Mobile (forfaits, lignes data…)',
+  internet: 'Internet (fibre, ADSL, SDSL…)',
+  location: 'Matériel et locations',
+  variable: 'Frais variables (hors forfait, pénalités, frais ponctuels…)',
+  autre: 'Autres éléments (non détaillés)',
+  remises: 'Remises (toutes les remises regroupées)',
 };
 
 interface Props {
   templates: PropositionTemplate[];
 }
 
-type OrderSection = 'categories' | 'tables';
+type OrderSection = 'sa' | 'sp' | 'tables';
 
-function CategoriesOrderSection() {
-  const [order, setOrder] = useState<SpCategorie[]>(DEFAULT_ORDER);
+const REMISES_MODE_OPTIONS: { value: SaRemisesMode; label: string; hint: string }[] = [
+  {
+    value: 'separees',
+    label: 'Séparées',
+    hint: 'Les remises sont regroupées dans un bloc « Remises », placé où vous le souhaitez dans la liste.',
+  },
+  {
+    value: 'categorie',
+    label: 'Avec leur catégorie',
+    hint: 'Chaque remise suit sa catégorie (ex. la remise mobile juste après les abonnements mobiles).',
+  },
+];
+
+function CategoriesOrderSection<C extends string>({
+  preferenceKey,
+  defaultOrder,
+  labels,
+  description,
+  successMessage,
+  normalizeSaved,
+  remisesModeKey,
+}: {
+  preferenceKey: 'sp_categories_order' | 'sa_categories_order';
+  defaultOrder: C[];
+  labels: Record<C, string>;
+  description: ReactNode;
+  successMessage: string;
+  /** Ordre enregistré exploitable, ou null pour garder l'ordre par défaut. */
+  normalizeSaved: (saved: unknown) => C[] | null;
+  /** Préférence du choix d'affichage des remises ; l'élément « remises » est masqué en mode « avec leur catégorie ». */
+  remisesModeKey?: 'sa_remises_mode' | 'sp_remises_mode';
+}) {
+  const [order, setOrder] = useState<C[]>(defaultOrder);
+  const [remisesMode, setRemisesMode] = useState<SaRemisesMode>(DEFAULT_SA_REMISES_MODE);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -42,18 +88,26 @@ function CategoriesOrderSection() {
     fetch('/api/settings/preferences')
       .then((r) => r.json())
       .then((data) => {
-        const saved: SpCategorie[] | undefined = data.preferences?.sp_categories_order;
-        if (Array.isArray(saved) && saved.length === DEFAULT_ORDER.length) setOrder(saved);
+        const saved = normalizeSaved(data.preferences?.[preferenceKey]);
+        if (saved) setOrder(saved);
+        const savedMode = remisesModeKey ? data.preferences?.[remisesModeKey] : undefined;
+        if (isSaRemisesMode(savedMode)) setRemisesMode(savedMode);
       })
       .catch(() => toast.error('Erreur lors du chargement'))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [preferenceKey, normalizeSaved, remisesModeKey]);
+
+  const visibleOrder = remisesModeKey && remisesMode === 'categorie'
+    ? order.filter((item) => item !== 'remises')
+    : order;
 
   const move = (index: number, direction: 'up' | 'down') => {
     const swapIndex = direction === 'up' ? index - 1 : index + 1;
-    if (swapIndex < 0 || swapIndex >= order.length) return;
+    if (swapIndex < 0 || swapIndex >= visibleOrder.length) return;
+    const from = order.indexOf(visibleOrder[index]);
+    const to = order.indexOf(visibleOrder[swapIndex]);
     const next = [...order];
-    [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
+    [next[from], next[to]] = [next[to], next[from]];
     setOrder(next);
   };
 
@@ -63,10 +117,10 @@ function CategoriesOrderSection() {
       const response = await fetch('/api/settings/update-preferences', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sp_categories_order: order }),
+        body: JSON.stringify({ [preferenceKey]: order, ...(remisesModeKey ? { [remisesModeKey]: remisesMode } : {}) }),
       });
       if (!response.ok) throw new Error('Erreur');
-      toast.success('Ordre des catégories enregistré');
+      toast.success(successMessage);
     } catch {
       toast.error('Erreur lors de la sauvegarde');
     } finally {
@@ -76,44 +130,72 @@ function CategoriesOrderSection() {
 
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-sm text-gray-600">
-        Définit l&apos;ordre général des catégories Internet, Fixe et Mobile dans les tableaux de la proposition.
-        Ce réglage s&apos;applique à toute l&apos;organisation.
-      </p>
+      <p className="max-w-3xl text-sm text-gray-600">{description}</p>
 
       {isLoading ? (
         <p className="text-sm text-gray-500">Chargement…</p>
       ) : (
-        <div className="space-y-2">
-          {order.map((categorie, index) => (
-            <div key={categorie} className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-4 py-2.5 shadow-sm">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
-                {index + 1}
-              </span>
-              <span className="flex-1 text-sm text-gray-900">{LABELS[categorie]}</span>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => move(index, 'up')}
-                  disabled={index === 0}
-                  aria-label={`Monter ${LABELS[categorie]}`}
-                  className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30"
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(index, 'down')}
-                  disabled={index === order.length - 1}
-                  aria-label={`Descendre ${LABELS[categorie]}`}
-                  className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30"
-                >
-                  <ArrowDown className="h-4 w-4" />
-                </button>
+        <>
+          {remisesModeKey && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-gray-800">Affichage des remises</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {REMISES_MODE_OPTIONS.map((option) => (
+                  <label
+                    key={option.value}
+                    className={`flex cursor-pointer gap-3 rounded-lg border px-4 py-3 transition-colors ${
+                      remisesMode === option.value ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:border-gray-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${remisesModeKey}-choice`}
+                      value={option.value}
+                      checked={remisesMode === option.value}
+                      onChange={() => setRemisesMode(option.value)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-gray-900">{option.label}</span>
+                      <span className="mt-0.5 block text-xs text-gray-600">{option.hint}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
-            </div>
-          ))}
-        </div>
+            </fieldset>
+          )}
+
+          <div className="space-y-2">
+            {visibleOrder.map((categorie, index) => (
+              <div key={categorie} className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-4 py-2.5 shadow-sm">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+                  {index + 1}
+                </span>
+                <span className="flex-1 text-sm text-gray-900">{labels[categorie]}</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => move(index, 'up')}
+                    disabled={index === 0}
+                    aria-label={`Monter ${labels[categorie]}`}
+                    className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => move(index, 'down')}
+                    disabled={index === visibleOrder.length - 1}
+                    aria-label={`Descendre ${labels[categorie]}`}
+                    className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       <div className="flex justify-end pt-2">
@@ -124,6 +206,12 @@ function CategoriesOrderSection() {
     </div>
   );
 }
+
+const normalizeSpOrder = (saved: unknown): SpOrderItem[] | null =>
+  isSpOrder(saved) ? resolveSpOrder(saved) : null;
+
+const normalizeSaOrder = (saved: unknown): SaOrderItem[] | null =>
+  isSaCategorieOrder(saved) ? resolveSaCategoryOrder(saved) : null;
 
 function isProductEligible(tableId: SpSortableTableId, product: CatalogueProduit): boolean {
   const isTelecom = ['internet', 'fixe', 'mobile'].includes(product.categorie);
@@ -583,41 +671,74 @@ function ProductTablesOrderSection({ templates }: Props) {
   );
 }
 
+const SECTIONS: { id: OrderSection; label: string; icon: typeof ListOrdered }[] = [
+  { id: 'sa', label: 'Catégories SA', icon: ListOrdered },
+  { id: 'sp', label: 'Catégories SP', icon: ListOrdered },
+  { id: 'tables', label: 'Produits dans les tableaux SP', icon: Table2 },
+];
+
 export function SpCategoriesOrderManager({ templates }: Props) {
-  const [section, setSection] = useState<OrderSection>('categories');
+  const [section, setSection] = useState<OrderSection>('sa');
 
   return (
     <div className="space-y-6">
-      <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1" role="tablist" aria-label="Ordre d’affichage">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'categories'}
-          onClick={() => setSection('categories')}
-          className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            section === 'categories' ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          <ListOrdered className="h-4 w-4" />
-          Ordre des catégories
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'tables'}
-          onClick={() => setSection('tables')}
-          className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            section === 'tables' ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          <Table2 className="h-4 w-4" />
-          Produits dans les tableaux
-        </button>
+      <div className="inline-flex flex-wrap rounded-lg border border-gray-200 bg-gray-50 p-1" role="tablist" aria-label="Ordre d’affichage">
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={section === id}
+            onClick={() => setSection(id)}
+            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              section === id ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
       </div>
 
-      {section === 'categories'
-        ? <CategoriesOrderSection />
-        : <ProductTablesOrderSection templates={templates} />}
+      {section === 'sa' && (
+        <CategoriesOrderSection
+          key="sa"
+          preferenceKey="sa_categories_order"
+          defaultOrder={DEFAULT_SA_ORDER}
+          labels={SA_LABELS}
+          normalizeSaved={normalizeSaOrder}
+          remisesModeKey="sa_remises_mode"
+          successMessage="Ordre des catégories SA et affichage des remises enregistrés"
+          description={
+            <>
+              Définit l&apos;ordre des catégories dans les tableaux de la <strong>situation actuelle</strong> (Word et Excel)
+              qui mélangent plusieurs catégories : lignes fusionnées, lignes téléphoniques détectées et synthèses
+              mensuelles par catégorie. Les comparatifs SA/SP ne sont pas concernés. Ce réglage s&apos;applique à
+              toute l&apos;organisation.
+            </>
+          }
+        />
+      )}
+      {section === 'sp' && (
+        <CategoriesOrderSection
+          key="sp"
+          preferenceKey="sp_categories_order"
+          defaultOrder={DEFAULT_SP_ORDER}
+          labels={SP_LABELS}
+          normalizeSaved={normalizeSpOrder}
+          remisesModeKey="sp_remises_mode"
+          successMessage="Ordre des catégories SP et affichage des remises enregistrés"
+          description={
+            <>
+              Définit l&apos;ordre des catégories Internet, Fixe, Mobile et Matériel dans les tableaux de la{' '}
+              <strong>situation proposée</strong> (Word et Excel) qui mélangent plusieurs catégories, ainsi que la place
+              des remises. Un tableau dont l&apos;ordre des produits est réglé dans « Produits dans les tableaux SP »
+              garde cet ordre-là. Ce réglage s&apos;applique à toute l&apos;organisation.
+            </>
+          }
+        />
+      )}
+      {section === 'tables' && <ProductTablesOrderSection templates={templates} />}
     </div>
   );
 }

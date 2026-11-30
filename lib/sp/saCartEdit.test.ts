@@ -109,6 +109,26 @@ describe('applySaEdit — recalcul des totaux', () => {
     applySaEdit(sa, { kind: 'update', id: lineIdByLabel(sa, 'Connect Pro Open Fibre'), patch: { montant: 100 } });
     expect(summaryOf(sa).totalMensuel).toBe(126.48);
   });
+
+  it('accepte des montants négatifs (remises) et les soustrait du total de la section et du panier', () => {
+    const sa = makeSa();
+    const withDiscount = applySaEdit(sa, {
+      kind: 'add',
+      input: { section: 'abonnement', designation: 'Remise pro 15E/mois', quantite: 1, montant: -15 },
+    });
+    const summary = summaryOf(withDiscount);
+    expect(summary.abonnements).toBe(81);
+    expect(summary.totalMensuel).toBe(111.48);
+
+    const updated = applySaEdit(withDiscount, {
+      kind: 'update',
+      id: lineIdByLabel(withDiscount, 'Remise pro 15E/mois'),
+      patch: { montant: -6 },
+    });
+    const updatedSummary = summaryOf(updated);
+    expect(updatedSummary.abonnements).toBe(90);
+    expect(updatedSummary.totalMensuel).toBe(120.48);
+  });
 });
 
 describe('numéros du widget SA', () => {

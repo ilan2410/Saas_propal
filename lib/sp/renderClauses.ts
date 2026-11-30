@@ -1,4 +1,4 @@
-import { evaluateGroupes } from '@/lib/sp/evaluateConditions';
+import { evaluateGroupes, type SpConditionContext } from '@/lib/sp/evaluateConditions';
 import type {
   SpClauseConditionnelle,
   SpClauseCollection,
@@ -118,6 +118,7 @@ export function renderClauses(
   reponses: SpQuestionReponse[],
   donneesExtraites: Record<string, unknown>,
   catalogue: CatalogueProduit[],
+  context?: SpConditionContext,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (!clauses || clauses.length === 0) return out;
@@ -144,6 +145,7 @@ export function renderClauses(
       donneesExtraites,
       sp,
       catalogue,
+      context,
     );
     if (!conditionsOk) continue;
 

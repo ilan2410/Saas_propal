@@ -6,7 +6,9 @@
  */
 
 import { buildSituationActuelleLines } from '@/lib/sp/buildExportSaSpData';
-import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
+import { billableSaCartLines, calculateSaCartSummary, SA_RESIDUAL_LABEL, type SaCartLine } from '@/lib/sp/calculateSaCart';
+import { DEFAULT_SA_REMISES_MODE, resolveSaCategoryOrder, sortBySaCategory, toSaCategorie } from '@/lib/sa/categoryOrder';
+import type { SaCategorie, SaOrderItem, SaRemisesMode } from '@/types';
 import { normalizePhoneNumber } from '@/lib/utils/formatting';
 import { withTableTotals } from './table-row-total';
 
@@ -275,7 +277,29 @@ function scoreSaArray(value: unknown): number {
  * via la notation pointée de façon fiable, on remonte chaque tableau au niveau racine.
  * On préserve aussi les tableaux déjà présents à la racine.
  */
-export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
+export interface SaWordDataOptions {
+  /**
+   * Ordre des catégories SA (préférence organisation). Sans valeur, la synthèse garde
+   * l'ordre par défaut et les tableaux de lignes gardent l'ordre des données sources.
+   */
+  categoriesOrder?: SaOrderItem[] | null;
+  /**
+   * `separees` : les lignes de remise forment un bloc placé à la position « remises » de l'ordre.
+   * `categorie` : chaque remise reste avec sa catégorie (dans la synthèse avec remises, juste après elle).
+   */
+  remisesMode?: SaRemisesMode | null;
+}
+
+/** Montant affiché négatif (« -20,00 € », « −20 »…) : ligne de remise / avoir. */
+function isNegativeAmount(value: unknown): boolean {
+  if (typeof value === 'number') return value < 0;
+  return typeof value === 'string' && /^\s*[-−]/.test(value);
+}
+
+export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOptions = {}): UnknownRecord {
+  const categoriesOrder = resolveSaCategoryOrder(options.categoriesOrder);
+  const sortLines = Boolean(options.categoriesOrder && options.categoriesOrder.length > 0);
+  const remisesMode: SaRemisesMode = options.remisesMode === 'categorie' ? 'categorie' : DEFAULT_SA_REMISES_MODE;
   const out: UnknownRecord = {};
   const operators = saTelecomOperators(baseData);
   out.sa_operateur_telephonique = operators.join(', ');
@@ -297,7 +321,10 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
   // 2. Tableaux imbriqués sous situation_actuelle
   hoistArrays(baseData.situation_actuelle);
 
-  out.sa_lignes_telephoniques = buildSaTelephoneLines(baseData);
+  const telephoneLines = buildSaTelephoneLines(baseData);
+  out.sa_lignes_telephoniques = sortLines
+    ? sortBySaCategory(telephoneLines, (line) => toSaCategorie(line.sa_type_ligne), categoriesOrder)
+    : telephoneLines;
 
   const currentLines = Array.isArray(out.lignes) ? out.lignes : [];
   const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
@@ -306,26 +333,46 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
       Array.isArray(source[key])
         ? source[key].filter(isPlainObject).map((row: UnknownRecord) => ({ row, key }))
         : []));
-  const typeForExportLine = (offre: string, numero: string): string => {
+  const sourceAbonnements = [baseData, sa].flatMap((source) =>
+    Array.isArray(source.abonnements)
+      ? source.abonnements.filter(isPlainObject).map((row) => ({ row, key: 'abonnements' }))
+      : []);
+  const categorySources = [...sourceAbonnements, ...sourceLines];
+  const typeForExportLine = (offre: string, numero: string, synthese = false): string => {
+    const sources = synthese ? categorySources : sourceLines;
     const sameNumber = numero.replace(/\D/g, '');
-    const byNumber = sameNumber ? sourceLines.filter(({ row }) =>
+    const byNumber = sameNumber ? sources.filter(({ row }) =>
       (pickFirstString(row, ['numero_ligne', 'numero']) ?? '').replace(/\D/g, '') === sameNumber) : [];
-    const byLabel = sourceLines.filter(({ row }) =>
-      ['libelle', 'designation', 'forfait'].some((key) =>
+    const byLabel = sources.filter(({ row }) =>
+      ['libelle', 'designation', 'forfait', ...(synthese ? ['libelle_contrat'] : [])].some((key) =>
         normalizeText(pickFirstString(row, [key]) ?? '') === normalizeText(offre)));
     // Le panier SA peut ordonner les abonnements autrement que les lignes extraites.
-    for (const matches of [byNumber, byLabel]) {
-      const types = new Set(matches.map(({ row, key }) => inferSaTelecomType(row, key)).filter(Boolean));
+    for (const matches of synthese ? [byLabel, byNumber] : [byNumber, byLabel]) {
+      const types = new Set(matches.map(({ row, key }) => {
+        const type = inferSaTelecomType(row, key);
+        return synthese ? normalizeText(type) : type;
+      }).filter(Boolean));
       if (types.size === 1) return [...types][0];
       if (types.size > 1 && matches === byLabel) return '';
     }
     return inferSaTelecomType({ libelle: offre, numero_ligne: numero }, 'lignes');
   };
+  const cartSummary = calculateSaCartSummary(baseData);
+  const cartCategory = (line: SaCartLine): SaCategorie => {
+    if (line.categorie !== 'abonnement' && line.categorie !== 'autre') return toSaCategorie(line.categorie);
+    if (line.libelle === SA_RESIDUAL_LABEL) return 'autre';
+    return toSaCategorie(normalizeText(typeForExportLine(line.libelle, line.numero ?? '', true)));
+  };
+  // Catégorie connue par le panier SA pour chaque ligne reconstruite (même ordre
+  // que `billableSaCartLines`, cf. buildSituationActuelleLines).
+  const billableLines = billableSaCartLines(cartSummary);
+  const rowCategories = new Map<UnknownRecord, SaCategorie>();
+  const discountRows = new Set<UnknownRecord>();
   const fallbackSaLines = buildSituationActuelleLines(baseData, 0).lines.map((line, index) => {
     const existing = isPlainObject(currentLines[index]) ? currentLines[index] : {};
     const numero = line.numero || pickFirstString(existing, ['numero', 'numero_ligne']) || '';
     const prixFormatted = formatEuro(line.prixHt);
-    return {
+    const row: UnknownRecord = {
       designation: line.offre,
       libelle: line.offre,
       numero,
@@ -336,6 +383,11 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
       type: typeForExportLine(line.offre, line.numero),
       ...(line.operateur ? { operateur: line.operateur } : {}),
     };
+    if (billableLines[index]) {
+      rowCategories.set(row, cartCategory(billableLines[index]));
+      if (billableLines[index].montant < 0) discountRows.add(row);
+    }
+    return row;
   });
   if (scoreSaArray(fallbackSaLines) >= scoreSaArray(out.lignes)) {
     out.lignes = fallbackSaLines;
@@ -349,7 +401,6 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
   // avoir déjà incluses) et respecte le même critère d'inclusion que le
   // total SA : si le template exclut ces charges du total, elles ne sont pas
   // non plus imprimées dans le tableau de lignes.
-  const cartSummary = calculateSaCartSummary(baseData);
   if (cartSummary.chargesVariablesIncluses) {
     const existingLignes = Array.isArray(out.lignes) ? (out.lignes as UnknownRecord[]) : [];
     const existingKeys = new Set(
@@ -378,6 +429,19 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
     }
   }
 
+  if (sortLines && Array.isArray(out.lignes)) {
+    out.lignes = sortBySaCategory(
+      out.lignes as unknown[],
+      (row): SaOrderItem => {
+        if (!isPlainObject(row)) return 'autre';
+        const isDiscount = discountRows.has(row) || (!rowCategories.has(row) && isNegativeAmount(row.prix_mensuel_ht));
+        if (isDiscount && remisesMode === 'separees') return 'remises';
+        return rowCategories.get(row) ?? toSaCategorie(row.type);
+      },
+      categoriesOrder,
+    );
+  }
+
   if (Array.isArray(out.lignes)) {
     out.lignes = out.lignes.map((row) => {
       if (!isPlainObject(row)) return row;
@@ -390,6 +454,47 @@ export function buildSaWordData(baseData: UnknownRecord): UnknownRecord {
 
   const formatted = deepApplyTitleCase(out) as UnknownRecord;
   formatted.sa_operateur_telephonique = out.sa_operateur_telephonique;
+  const buckets = {
+    fixe: { designation: 'Abonnements fixes', cents: 0, remiseCents: 0 },
+    mobile: { designation: 'Abonnements mobiles', cents: 0, remiseCents: 0 },
+    internet: { designation: 'Abonnements internet', cents: 0, remiseCents: 0 },
+    location: { designation: 'Matériel et locations', cents: 0, remiseCents: 0 },
+    variable: { designation: 'Frais variables', cents: 0, remiseCents: 0 },
+    autre: { designation: 'Autres éléments', cents: 0, remiseCents: 0 },
+  };
+  let totalCents = 0;
+  let remisesCents = 0;
+  for (const line of billableLines) {
+    const category = cartCategory(line);
+    const cents = Math.round(line.montant * 100);
+    const remiseCents = Math.round((line.remise ?? 0) * 100);
+    buckets[category].cents += cents;
+    buckets[category].remiseCents += remiseCents;
+    totalCents += cents;
+    remisesCents += remiseCents;
+  }
+  // Les totaux source priment, y compris pour les anciens dossiers sans ventilation complète.
+  buckets.autre.cents += Math.round(cartSummary.totalMensuel * 100) - totalCents;
+  const formatCategories = (rows: { designation: string; cents: number }[]) => rows
+    .filter(({ cents }) => cents !== 0)
+    .map(({ designation, cents }) => ({ designation, prix_mensuel_ht: formatEuro(cents / 100) }));
+  const categoryOrder = categoriesOrder.filter((item): item is SaCategorie => item !== 'remises');
+  formatted.sa_synthese_categories = formatCategories(categoryOrder.map((category) => buckets[category]));
+  // Synthèse avec remises : montants avant remise, et remises soit regroupées en une
+  // ligne « Remises » placée selon l'ordre, soit détaillées juste après leur catégorie.
+  formatted.sa_synthese_categories_avec_remises = formatCategories(remisesMode === 'categorie'
+    ? categoryOrder.flatMap((category) => {
+        const { designation, cents, remiseCents } = buckets[category];
+        return [
+          { designation, cents: cents + remiseCents },
+          { designation: `Remises ${designation.charAt(0).toLowerCase()}${designation.slice(1)}`, cents: -remiseCents },
+        ];
+      })
+    : categoriesOrder.map((item) => {
+        if (item === 'remises') return { designation: 'Remises', cents: -remisesCents };
+        const { designation, cents, remiseCents } = buckets[item];
+        return { designation, cents: cents + remiseCents };
+      }));
   if (Array.isArray(out.lignes)) {
     const originalLines = out.lignes as UnknownRecord[];
     formatted.lignes = (formatted.lignes as UnknownRecord[]).map((row, index) => ({

@@ -19,13 +19,21 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const isAdmin = user.app_metadata?.role === 'admin';
+    const adminOrgId = request.headers.get('x-admin-org-id');
+    if (adminOrgId && !isAdmin) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     const ctx = await resolveOrgContext(supabase, user);
+    if (adminOrgId && ctx?.organizationId !== adminOrgId) {
+      return NextResponse.json({ error: 'Organisation introuvable' }, { status: 404 });
+    }
     if (!ctx) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const service = createServiceClient();
-    const db = user.app_metadata?.role === 'admin' ? service : supabase;
+    const db = isAdmin ? service : supabase;
     const { data: organization } = await service.from('organizations').select('secteur').eq('id', ctx.organizationId).single();
     const orgSecteur = organization?.secteur as Secteur;
     if (!orgSecteur) return NextResponse.json({ error: 'Organisation introuvable' }, { status: 404 });

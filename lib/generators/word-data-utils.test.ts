@@ -6,6 +6,91 @@ function euro(value: number): string {
 }
 
 describe('buildSaWordData', () => {
+  it('ventile la SA au centime par catégorie et conserve les remises dans les montants nets', () => {
+    const data = buildSaWordData({
+      situation_actuelle: {
+        abonnements: [
+          { libelle: 'Maintenance de services', tarif_net_mensuel: 13.83, type: 'fixe' },
+          { libelle: 'Abonnement SDA', tarif_net_mensuel: 4.55 },
+          { libelle: 'Fibre FTTH', tarif_net_mensuel: 160 },
+          { libelle: 'Adresses IP supplémentaires', tarif_net_mensuel: 12, type: 'Internet' },
+          { libelle: 'Forfait opérateurs', tarif_net_mensuel: 40 },
+          { libelle: 'Remise forfait mobile', tarif_net_mensuel: -20 },
+          { libelle: 'Remise abonnement fibre', tarif_net_mensuel: -16 },
+        ],
+        lignes: [{ libelle: 'Forfait opérateurs', type: 'mobile', tarif_net_mensuel: 40 }],
+        locations: [{ libelle: 'Interface PBX', loyer_net_mensuel: 12 }],
+        charges_variables: [{ libelle: 'Services spéciaux', montant: 1.77 }],
+        totaux: { total_solution_actuelle_source: 208.15 },
+      },
+    });
+    expect(data.sa_synthese_categories).toEqual([
+      { designation: 'Abonnements fixes', prix_mensuel_ht: euro(18.38) },
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(20) },
+      { designation: 'Abonnements internet', prix_mensuel_ht: euro(156) },
+      { designation: 'Matériel et locations', prix_mensuel_ht: euro(12) },
+      { designation: 'Frais variables', prix_mensuel_ht: euro(1.77) },
+    ]);
+    expect(data.sa_synthese_categories_avec_remises).toEqual([
+      { designation: 'Abonnements fixes', prix_mensuel_ht: euro(18.38) },
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(40) },
+      { designation: 'Abonnements internet', prix_mensuel_ht: euro(172) },
+      { designation: 'Matériel et locations', prix_mensuel_ht: euro(12) },
+      { designation: 'Frais variables', prix_mensuel_ht: euro(1.77) },
+      { designation: 'Remises', prix_mensuel_ht: euro(-36) },
+    ]);
+  });
+
+  it('isole un montant non ventilé et suit le réglage d’inclusion des frais variables', () => {
+    const data = buildSaWordData({
+      situation_actuelle: {
+        lignes: [{ libelle: 'Forfait fixe', type: 'fixe', tarif_net_mensuel: 50 }],
+        charges_variables: [{ libelle: 'Hors forfait', montant: 1.77 }],
+        totaux: { charges_variables_incluses: false, total_solution_actuelle_source: 55 },
+      },
+    });
+    expect(data.sa_synthese_categories).toEqual([
+      { designation: 'Abonnements fixes', prix_mensuel_ht: euro(50) },
+      { designation: 'Autres éléments', prix_mensuel_ht: euro(5) },
+    ]);
+    expect(data.sa_synthese_categories_avec_remises).toEqual(data.sa_synthese_categories);
+  });
+
+  it('reprend le tarif net et conserve une remise sans catégorie comme montant négatif', () => {
+    const data = buildSaWordData({
+      situation_actuelle: {
+        abonnements: [
+          { libelle: 'Forfait mobile', tarif_brut_mensuel: 45, tarif_net_mensuel: 40, remise_mensuelle: 5 },
+          { libelle: 'Remise globale', tarif_net_mensuel: -10 },
+        ],
+      },
+    });
+    expect(data.sa_synthese_categories).toEqual([
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(40) },
+      { designation: 'Autres éléments', prix_mensuel_ht: euro(-10) },
+    ]);
+    expect(data.sa_synthese_categories_avec_remises).toEqual([
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(45) },
+      { designation: 'Remises', prix_mensuel_ht: euro(-15) },
+    ]);
+  });
+
+  it('compte une remise totale, une remise sur location et un avoir typé sans les doubler', () => {
+    const ligne = { libelle: 'Forfait mobile offert', type: 'mobile', tarif_brut_mensuel: 10, tarif_net_mensuel: '0,00', quantite: 2 };
+    const data = buildSaWordData({
+      situation_actuelle: {
+        lignes: [ligne],
+        abonnements: [ligne, { libelle: 'Ajustement commercial', tarif_net_mensuel: -4, type_ligne_source: 'discount', remise_mensuelle: 4 }],
+        locations: [{ materiel: 'Routeur', loyer_brut_mensuel: 20, remise_mensuelle: 2 }],
+      },
+    });
+    expect(data.sa_synthese_categories_avec_remises).toEqual([
+      { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(20) },
+      { designation: 'Matériel et locations', prix_mensuel_ht: euro(20) },
+      { designation: 'Remises', prix_mensuel_ht: euro(-26) },
+    ]);
+  });
+
   // Régression : la charge variable (hors forfait) doit apparaître dans le
   // même tableau {{#lignes}} que les autres lignes SA, avec les mêmes clés
   // {{designation}}/{{prix_mensuel_ht}} — pas dans un tableau Word séparé.

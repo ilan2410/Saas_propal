@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { SpConditionEditor } from '@/components/settings/SpConditionEditor';
+import { useSpCatalogue } from '@/components/settings/useSpCatalogue';
 import type {
   SpClauseConditionnelle,
   SpClausePortee,
@@ -10,11 +11,12 @@ import type {
   SpGroupeConditions,
   SpConditionLogique,
   SpQuestion,
-  CatalogueProduit,
+  WordConfig,
 } from '@/types';
 
 interface Props {
   templateId: string;
+  adminOrgId?: string;
   fileConfig: Record<string, unknown>;
   onSaved: (updatedConfig: Record<string, unknown>) => void;
 }
@@ -67,7 +69,7 @@ function emptyClause(ordre: number): SpClauseConditionnelle {
   };
 }
 
-export function SpClausesManager({ templateId, fileConfig, onSaved }: Props) {
+export function SpClausesManager({ templateId, adminOrgId, fileConfig, onSaved }: Props) {
   const initial = Array.isArray(fileConfig.spClausesConditionnelles)
     ? (fileConfig.spClausesConditionnelles as SpClauseConditionnelle[])
     : [];
@@ -77,22 +79,18 @@ export function SpClausesManager({ templateId, fileConfig, onSaved }: Props) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [spQuestions, setSpQuestions] = useState<SpQuestion[]>([]);
-  const [catalogue, setCatalogue] = useState<CatalogueProduit[]>([]);
+  const { products: catalogue } = useSpCatalogue(templateId, adminOrgId);
 
-  // Charge questions + catalogue pour l'éditeur de conditions
   useEffect(() => {
     if (!templateId) return;
-    Promise.all([
-      fetch(`/api/templates/${templateId}/sp-questions`).then((r) => r.json()).catch(() => ({})),
-      fetch(`/api/catalogue?template_id=${encodeURIComponent(templateId)}`).then((r) => r.json()).catch(() => ({})),
-    ]).then(([qData, catData]) => {
+    const headers = adminOrgId ? { 'x-admin-org-id': adminOrgId } : undefined;
+    fetch(`/api/templates/${templateId}/sp-questions`, { headers }).then((r) => r.json()).catch(() => ({})).then((qData) => {
       const qs: SpQuestion[] = ((qData.questions ?? []) as SpQuestion[])
         .filter((q) => q.actif)
         .sort((a, b) => a.ordre - b.ordre);
       setSpQuestions(qs);
-      setCatalogue(catData.produits ?? []);
     });
-  }, [templateId]);
+  }, [templateId, adminOrgId]);
 
   const persist = async (raw: SpClauseConditionnelle[]) => {
     if (!templateId) return;
@@ -109,7 +107,7 @@ export function SpClausesManager({ templateId, fileConfig, onSaved }: Props) {
       const newConfig = { ...fileConfig, spClausesConditionnelles: updated };
       const res = await fetch(`/api/templates/${templateId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(adminOrgId ? { 'x-admin-org-id': adminOrgId } : {}) },
         body: JSON.stringify({ file_config: newConfig }),
       });
       if (!res.ok) {
@@ -338,6 +336,7 @@ export function SpClausesManager({ templateId, fileConfig, onSaved }: Props) {
                       <span className="ml-1 font-normal text-gray-400">(vide = toujours affichée)</span>
                     </label>
                     <SpConditionEditor
+                      modeDirect={(fileConfig as Partial<WordConfig>).sp_config_mode_direct?.actif}
                       groupes={clause.groupes_conditions}
                       logiqueRacine={clause.logique_conditions}
                       onChange={(groupes: SpGroupeConditions[], logique: SpConditionLogique) =>

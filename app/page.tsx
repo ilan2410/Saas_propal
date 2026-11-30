@@ -3,12 +3,14 @@ import { cookies } from 'next/headers';
 
 import { createClient } from '@/lib/supabase/server';
 import { LandingPage } from '@/components/marketing/LandingPage';
+import { PUBLIC_SITE_URL } from '@/lib/marketing/site';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Proboost — Gagnez du temps sur vos propositions téléphonie',
+  title: 'Logiciel de propositions commerciales télécom | Proboost',
   description:
-    'Passez moins de temps à préparer vos propositions commerciales en téléphonie. Importez les factures opérateurs et automatisez le remplissage de vos propres modèles Word ou Excel.',
+    'Importez les factures opérateurs et les contrats. Préparez automatiquement la situation actuelle et générez vos propositions télécom dans vos modèles Word ou Excel.',
+  alternates: { canonical: PUBLIC_SITE_URL },
 };
 
 export default async function Home() {

@@ -174,7 +174,7 @@ export function normalizePhoneNumber(raw: string): string {
 /**
  * Masque de saisie « temps réel » pour un champ numéro de téléphone.
  * Pensé pour être appelé dans un onChange : reformate au fur et à mesure de la
- * frappe, en insérant un espace toutes les 2 décimales (max 10 chiffres).
+ * frappe, en insérant un espace toutes les 2 décimales (jusqu'à 10 chiffres).
  * - Tolérant : si la valeur contient des lettres (libellé non téléphonique) ou
  *   un « + » (international saisi à la main), elle n'est pas masquée durement.
  * - Le formatage final (ex : +33 → 0…) est assuré par {@link normalizePhoneNumber} au blur.
@@ -186,7 +186,10 @@ export function maskPhoneInput(value: string): string {
   if (/[A-Za-zÀ-ÿ]/.test(value)) return value;
   // International saisi à la main → on garde chiffres / + / espaces.
   if (value.includes('+')) return value.replace(/[^\d+\s]/g, '').replace(/\s+/g, ' ');
-  const digits = value.replace(/\D/g, '').slice(0, 10);
+  const digits = value.replace(/\D/g, '');
+  // Au-delà de 10 chiffres (ex : SIM data/M2M en 0700, 14 chiffres), on ne
+  // tronque jamais : on rend les chiffres compacts.
+  if (digits.length > 10) return digits;
   return digits.replace(/(\d{2})(?=\d)/g, '$1 ');
 }
 
