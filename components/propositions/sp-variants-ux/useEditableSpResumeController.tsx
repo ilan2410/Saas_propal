@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Circle,
   Gift,
+  History,
   Loader2,
   MapPin,
   Pencil,
@@ -39,6 +40,8 @@ import {
   type CartLine,
 } from '@/lib/sp/calculateCart';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
+import type { SaLineCategorie } from '@/lib/sp/saReference';
+import { SaReferencePanel } from '@/components/propositions/sp-variants-ux/SaReference';
 import { setCartReponseMapValue, updateCartLinePriceOrQuantity } from '@/lib/sp/cartLineEdits';
 import { buildSpResumeBreakdown } from '@/lib/sp/spResumeBreakdown';
 import {
@@ -2796,12 +2799,15 @@ export function SpInteractiveCartAndChecklist({
   ctrl,
   onSelectChecklistItem,
   compact = false,
+  saHighlightCategories,
 }: {
   ctrl: SpResumeController;
   onSelectChecklistItem?: (item: SpChecklistItem) => void;
   compact?: boolean;
+  /** Catégories SA liées à l'étape en cours, mises en avant dans l'onglet SA. */
+  saHighlightCategories?: SaLineCategorie[];
 }) {
-  const [activeSubTab, setActiveSubTab] = useState<'panier' | 'checklist'>('panier');
+  const [activeSubTab, setActiveSubTab] = useState<'panier' | 'sa' | 'checklist'>('panier');
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [addingInCart, setAddingInCart] = useState(false);
   const [cartSearch, setCartSearch] = useState('');
@@ -2887,8 +2893,8 @@ export function SpInteractiveCartAndChecklist({
         </div>
       </div>
 
-      {/* Onglets internes : Synthèse & Édition rapide | Checklist Anti-oubli */}
-      <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 text-xs font-semibold shrink-0">
+      {/* Onglets internes : Synthèse & Édition rapide | Situation actuelle | Checklist Anti-oubli */}
+      <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs font-semibold shrink-0">
         <button
           type="button"
           onClick={() => setActiveSubTab('panier')}
@@ -2900,6 +2906,19 @@ export function SpInteractiveCartAndChecklist({
         >
           <ShoppingCart className="w-3.5 h-3.5" />
           <span>Calcul &amp; Panier</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('sa')}
+          title="Situation actuelle du client (lecture seule)"
+          className={`py-2 px-3 flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+            activeSubTab === 'sa'
+              ? 'border-indigo-600 text-indigo-700 bg-white'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>SA actuelle</span>
         </button>
         <button
           type="button"
@@ -3288,6 +3307,13 @@ export function SpInteractiveCartAndChecklist({
             </div>
           </div>
         </>
+      ) : activeSubTab === 'sa' ? (
+        <SaReferencePanel
+          summary={ctrl.saCart}
+          saTotalMensuel={ctrl.saTotalMensuel}
+          highlightCategories={saHighlightCategories}
+          scrollClassName={scrollHeightClass}
+        />
       ) : (
         /* Onglet Checklist Anti-oubli avec ascenseur de navigation */
         <div className={`p-3.5 space-y-2.5 ${scrollHeightClass}`}>

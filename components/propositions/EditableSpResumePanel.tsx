@@ -48,6 +48,8 @@ import {
   SpInteractiveCartAndChecklist,
   useEditableSpResumeController,
 } from '@/components/propositions/sp-variants-ux/useEditableSpResumeController';
+import { SaCategoryReference } from '@/components/propositions/sp-variants-ux/SaReference';
+import { SA_CATEGORIES_BY_STEP } from '@/lib/sp/saReference';
 
 export interface EditableSpResumePanelProps {
   spVariantId?: string;
@@ -407,6 +409,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                         {formatEuroValue(ctrl.abosMobile)}/mois
                       </span>
                     </div>
+                    <SaCategoryReference summary={ctrl.saCart} categorie="mobile" spTotal={ctrl.abosMobile} />
                     <div className="divide-y divide-slate-100 flex-1">
                       {ctrl.grouped.mobile.length === 0 ? (
                         <p className="px-4 py-3 text-xs text-slate-500">
@@ -459,6 +462,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                         {formatEuroValue(ctrl.abosFixe)}/mois
                       </span>
                     </div>
+                    <SaCategoryReference summary={ctrl.saCart} categorie="fixe" spTotal={ctrl.abosFixe} />
                     <div className="divide-y divide-slate-100 flex-1">
                       {ctrl.grouped.fixe.length === 0 ? (
                         <p className="px-4 py-3 text-xs text-slate-500">
@@ -512,6 +516,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                       {formatEuroValue(ctrl.abosInternet)}/mois
                     </span>
                   </div>
+                  <SaCategoryReference summary={ctrl.saCart} categorie="internet" spTotal={ctrl.abosInternet} />
                   <div className="divide-y divide-slate-100 flex-1">
                     {ctrl.grouped.internet.length === 0 ? (
                       <p className="px-4 py-3 text-xs text-slate-500">
@@ -564,6 +569,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                       )}
                     </span>
                   </div>
+                  <SaCategoryReference summary={ctrl.saCart} categorie="location" unitLabel="location" />
                   <div className="divide-y divide-slate-100 flex-1">
                     {ctrl.grouped.materiel.length === 0 ? (
                       <p className="px-4 py-3 text-xs text-slate-500">
@@ -829,6 +835,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
           <SpInteractiveCartAndChecklist
             ctrl={ctrl}
             onSelectChecklistItem={navigateToItem}
+            saHighlightCategories={SA_CATEGORIES_BY_STEP[activeTab]}
           />
         </div>
       </div>
