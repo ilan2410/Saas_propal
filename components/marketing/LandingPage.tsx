@@ -7,7 +7,7 @@ import {
 import { BrandLogo } from '@/components/shared/BrandLogo';
 import { TutorialVideo } from '@/components/shared/TutorialVideo';
 import { ContactForm } from '@/components/marketing/ContactForm';
-import { ProductScreenshot } from '@/components/marketing/ProductScreenshot';
+import { ProposalFeatureAnimation, ProposalWorkflowAnimation } from '@/components/marketing/ProposalWorkflowAnimation';
 
 const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-4';
 const primaryButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-700 ${focusRing}`;
@@ -15,7 +15,7 @@ const sectionTitle = 'text-balance text-3xl font-semibold leading-[1.1] tracking
 const eyebrow = 'text-xs font-bold uppercase tracking-[0.16em] text-blue-700';
 
 const steps = [
-  { icon: FileInput, title: 'Importez les documents du client', description: 'Réunissez les factures opérateurs, les contrats et les autres pièces du dossier, en PDF ou en image.' },
+  { icon: FileInput, title: 'Importez les factures opérateurs et les contrats', description: 'Réunissez les pièces du client en PDF ou en image dans un même dossier pour que Proboost en extraie les données.' },
   { icon: WandSparkles, title: 'Vérifiez la situation actuelle', description: 'Proboost prépare automatiquement la situation actuelle à partir des informations extraites. Vous vérifiez les données et les corrigez si besoin.' },
   { icon: SlidersHorizontal, title: 'Construisez la solution proposée', description: 'Composez et chiffrez votre offre à partir de votre catalogue, avec un questionnaire guidé ou en saisie directe selon le modèle.' },
   { icon: FileCheck2, title: 'Générez la proposition dans votre modèle', description: 'Proboost remplit le modèle Word ou Excel configuré pour votre équipe. Téléchargez votre proposition et retrouvez-la dans le dossier.' },
@@ -31,8 +31,9 @@ const features = [
 ];
 
 const questions = [
-  { question: 'À qui s’adresse Proboost ?', answer: 'Aux équipes commerciales en téléphonie d’entreprise qui préparent leurs offres à partir de documents clients. Le parcours pour les équipes bureautique est en développement.' },
-  { question: 'Est-ce que je garde mes modèles Word et Excel ?', answer: 'Oui. Nous importons vos propres modèles Word ou Excel, ceux que votre entreprise utilise déjà au quotidien, puis nous les configurons pour qu’ils se remplissent automatiquement à chaque proposition.' },
+  { question: 'Quel logiciel permet de préparer une proposition commerciale télécom à partir de factures opérateurs et de contrats ?', answer: 'Proboost analyse les factures opérateurs et les contrats pour préparer automatiquement la situation actuelle du client. Votre équipe vérifie les données, chiffre l’offre et génère la proposition commerciale dans son propre modèle Word ou Excel.' },
+  { question: 'Comment générer une proposition commerciale télécom dans mon propre modèle Word ou Excel ?', answer: 'Vous nous fournissez le modèle Word ou Excel que votre équipe utilise déjà. Nous configurons ses champs et tableaux dans Proboost pour que les données vérifiées et la solution proposée s’y reportent à la génération.' },
+  { question: 'À qui s’adresse Proboost ?', answer: 'Aux équipes commerciales des intégrateurs télécom qui préparent des offres de téléphonie d’entreprise. Un parcours pour les propositions commerciales en bureautique est en développement.' },
   { question: 'Et si mon modèle est en PDF ?', answer: 'Nous convertissons d’abord votre modèle PDF en fichier Word, puis nous le configurons pour qu’il se remplisse automatiquement dans Proboost.' },
   { question: 'Quels modes sont disponibles pour préparer mon offre ?', answer: 'Vous choisissez le mode qui convient à votre équipe lors de la configuration de votre modèle. Le questionnaire accompagne le commercial pas à pas. En mode direct, il compose et ajuste l’offre dans le dossier.' },
   { question: 'Quels documents puis-je importer ?', answer: 'Les documents sources peuvent être des PDF ou des images JPEG, PNG, GIF et WebP. Vous pouvez notamment importer des factures opérateurs, des contrats ou des photos de documents. Les informations extraites restent à vérifier avant de les utiliser.' },
@@ -72,7 +73,7 @@ export function LandingPage() {
                 De la facture opérateur à <span className="text-blue-600">votre offre télécom.</span>
               </h1>
               <p className="mx-auto mt-7 max-w-3xl text-pretty text-lg leading-8 text-slate-600">
-                Proboost extrait les données de vos factures et contrats. Votre équipe les vérifie, chiffre l’offre et génère la proposition dans son propre modèle Word ou Excel.
+                Proboost est un logiciel de propositions commerciales pour intégrateurs télécom. Il prépare automatiquement la situation actuelle à partir des factures opérateurs et des contrats. Votre équipe vérifie les données, chiffre l’offre et génère la proposition dans son propre modèle Word ou Excel.
               </p>
               <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
                 <a href="#contact" className={primaryButton}>Demander une démonstration <ArrowRight className="size-4" aria-hidden="true" /></a>
@@ -82,7 +83,7 @@ export function LandingPage() {
               </div>
             </div>
             <div className="mx-auto mt-12 max-w-6xl sm:mt-16">
-              <ProductScreenshot src="/marketing/promo-facture-proposition.webp" alt="Une facture opérateur à gauche et une proposition commerciale prête à envoyer à droite" caption="De la facture opérateur à la proposition commerciale, dans votre modèle Word ou Excel. Illustration tirée de la démo Proboost." width={1440} height={680} priority />
+              <ProposalWorkflowAnimation />
             </div>
           </div>
         </section>
@@ -106,7 +107,7 @@ export function LandingPage() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <p className={eyebrow}>De la facture opérateur à la proposition</p>
             <h2 className={`mt-4 max-w-3xl ${sectionTitle}`}>Votre prochaine proposition,<br />avec moins de saisie.</h2>
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Choisissez votre modèle habituel, puis laissez les données du dossier alimenter votre proposition. Vous gardez la main à chaque étape.</p>
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Automatisez la préparation de vos propositions commerciales en téléphonie d’entreprise. Proboost analyse les factures opérateurs et les contrats, puis prépare la situation actuelle que votre équipe vérifie.</p>
             <div className="mt-12 grid items-center gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
               <ol className="divide-y divide-slate-200 border-y border-slate-200">
                 {steps.map((step, index) => (
@@ -116,7 +117,7 @@ export function LandingPage() {
                   </li>
                 ))}
               </ol>
-              <ProductScreenshot src="/marketing/promo-analyse.webp" alt="Illustration de l’analyse des factures opérateurs et de la situation actuelle" caption="Extrait de la présentation animée : les données des factures et contrats alimentent la situation actuelle. Les informations extraites restent à vérifier." width={1440} height={667} />
+              <ProposalFeatureAnimation feature="extraction" />
             </div>
           </div>
         </section>
@@ -124,11 +125,10 @@ export function LandingPage() {
         <section id="modeles" className="scroll-mt-8 border-y border-slate-200 bg-slate-50 py-20 sm:py-28">
           <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-8">
             <div className="order-2 mx-auto w-full max-w-sm lg:order-1">
-              <ProductScreenshot src="/marketing/promo-document.webp" alt="Illustration d’une proposition commerciale aux couleurs de l’entreprise" caption="Exemple de document dans la présentation animée. Vos propres modèles Word ou Excel sont importés et configurés pour être remplis automatiquement." width={560} height={792} />
+              <ProposalFeatureAnimation feature="document" />
             </div>
             <div className="order-1 lg:order-2">
-              <p className={eyebrow}>Vos modèles Word & Excel</p>
-              <h2 className={`mt-4 ${sectionTitle}`}>Vos modèles du quotidien.<br />Le remplissage en moins.</h2>
+              <h2 className={sectionTitle}>Générez vos propositions dans vos propres modèles Word ou Excel</h2>
               <p className="mt-6 text-lg leading-8 text-slate-600">Nous importons les modèles Word ou Excel que votre entreprise utilise déjà tous les jours, puis nous les configurons pour qu’ils se remplissent automatiquement à chaque proposition, avec votre présentation et vos tableaux.</p>
               <ul className="mt-7 space-y-4">
                 {['Vos fichiers Word ou Excel comme point de départ', 'Les champs et tableaux préparés pour vos données', 'Des documents complémentaires à générer, si configurés'].map((item) => (
@@ -146,16 +146,16 @@ export function LandingPage() {
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-300">Deux façons de construire votre offre</p>
                 <h2 className={`mt-4 ${sectionTitle}`}>Une offre adaptée au client.<br />Deux façons de la construire.</h2>
-                <p className="mt-6 text-lg leading-8 text-slate-300">La Situation proposée (SP) permet de composer et chiffrer une offre à partir de votre catalogue, puis de la comparer à l’existant.</p>
+                <p className="mt-6 text-lg leading-8 text-slate-300">Composez et chiffrez votre offre à partir du catalogue de votre entreprise. Comparez ensuite la situation actuelle du client et la solution proposée.</p>
                 <p className="mt-4 leading-7 text-slate-300">Choisissez le mode de préparation qui convient à votre équipe lors de la configuration de vos modèles.</p>
                 <div className="mt-8 space-y-5 border-t border-white/15 pt-7">
                   <div><h3 className="flex items-center gap-2 font-semibold"><ListChecks className="size-4 text-blue-300" aria-hidden="true" />Avec un questionnaire</h3><p className="mt-2 text-sm leading-6 text-slate-300">Le commercial suit des questions préparées pour votre activité. Ses réponses le guident pas à pas dans le choix des produits et services adaptés au client.</p></div>
                   <div><h3 className="flex items-center gap-2 font-semibold"><SlidersHorizontal className="size-4 text-blue-300" aria-hidden="true" />En mode direct</h3><p className="mt-2 text-sm leading-6 text-slate-300">Le commercial sélectionne les produits et services du catalogue directement dans le dossier. Il compose son panier et ajuste les quantités au même endroit.</p></div>
                 </div>
+                <p className="mt-6 flex items-center gap-2 text-xs leading-6 text-slate-300"><FileText className="size-4 shrink-0 text-blue-300" aria-hidden="true" />Le comparatif est exportable en Word ou Excel selon vos droits d’accès.</p>
               </div>
-              <div className="min-w-0 rounded-2xl bg-white p-3 sm:p-5 lg:mt-4">
-                <ProductScreenshot src="/marketing/promo-comparaison.webp" alt="Illustration de deux variantes d’une situation proposée" caption="Extrait de la présentation animée : deux variantes pour ajuster l’offre. Les marges affichées sont illustratives." width={1440} height={667} />
-                <p className="mt-6 flex items-center gap-2 border-t border-slate-200 pt-4 text-xs leading-6 text-slate-600"><FileText className="size-4 shrink-0 text-blue-600" aria-hidden="true" />Comparatif SA/SP exportable en Word ou Excel selon les droits d’accès.</p>
+              <div className="min-w-0 lg:mt-4">
+                <ProposalFeatureAnimation feature="offerModes" />
               </div>
             </div>
           </div>
@@ -188,7 +188,7 @@ export function LandingPage() {
                 Voyez comment se prépare une offre télécom dans Proboost.
               </h2>
               <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg leading-8 text-slate-600">
-                En 1 min 12, suivez le parcours depuis l’import d’une facture opérateur jusqu’à la proposition prête à envoyer.
+                En 1 min 12, suivez le parcours depuis l’import d’une facture opérateur jusqu’à la proposition prête à envoyer. La vidéo utilise des données d’exemple.
               </p>
             </div>
             <TutorialVideo />
@@ -200,13 +200,14 @@ export function LandingPage() {
             </div>
           </div>
         </section>
-        <p className="bg-[#edf3ff] px-4 pb-8 text-center text-sm leading-6 text-slate-600">Présentation animée du parcours en téléphonie. Les visuels et les données sont illustratifs.</p>
-
         <section id="equipe" className="scroll-mt-8 py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid gap-6 lg:grid-cols-2 lg:gap-16">
               <div><p className={eyebrow}>Le travail continue après la génération</p><h2 className={`mt-4 ${sectionTitle}`}>Votre équipe retrouve<br />le fil de chaque dossier.</h2></div>
-              <p className="max-w-xl text-lg leading-8 text-slate-600 lg:self-end">Un brouillon à reprendre, une relance à préparer, une offre à ajuster : les ressources et le suivi restent dans l’espace de votre organisation, selon les accès de chacun.</p>
+              <div className="max-w-xl space-y-3 text-lg leading-8 text-slate-600 lg:self-end">
+                <p>Reprenez un brouillon, préparez une relance ou ajustez une offre depuis l’espace de votre organisation. Chaque membre de l’équipe accède aux dossiers selon ses droits.</p>
+                <p>Proboost évolue en continu et s’enrichit régulièrement de nouvelles fonctionnalités pour faciliter la préparation et le suivi de vos propositions.</p>
+              </div>
             </div>
             <div className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
               {features.map((feature) => (
@@ -239,7 +240,7 @@ export function LandingPage() {
         <section id="bureautique" aria-labelledby="bureautique-title" className="scroll-mt-8 py-14 sm:py-16">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <h2 id="bureautique-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Vous travaillez dans la bureautique ?</h2>
-            <p className="mt-3 max-w-2xl leading-7 text-slate-600">Un parcours Proboost dédié à vos propositions commerciales arrive prochainement. Restez à l’écoute pour être informé de son lancement.</p>
+            <p className="mt-3 max-w-2xl leading-7 text-slate-600">Le parcours Proboost pour les propositions commerciales en bureautique est en développement.</p>
           </div>
         </section>
 

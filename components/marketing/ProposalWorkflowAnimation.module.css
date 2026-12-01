@@ -1,0 +1,216 @@
+.screen {
+  display: grid;
+  background: radial-gradient(ellipse at 85% 15%, #e7f0ff, #f8fbff 72%);
+}
+
+.scene {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: center;
+  gap: 1.15rem;
+  min-width: 0;
+  min-height: 23rem;
+  padding: 1.1rem;
+  visibility: hidden;
+}
+
+.scene[data-active] {
+  visibility: visible;
+}
+
+.feature {
+  background: radial-gradient(ellipse at 75% 0%, #e3eeff, #f3f7fd 78%);
+}
+
+.offerModes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+}
+
+.swap {
+  display: grid;
+}
+
+.swap > :is(.before, .after) {
+  grid-area: 1 / 1;
+}
+
+.before {
+  visibility: hidden;
+}
+
+.track {
+  display: block;
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #c5d7f0;
+}
+
+.step[aria-current='step'] {
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.step[aria-current='step'] .track {
+  background: #a4c0f6;
+}
+
+.progress {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+  transform-origin: left;
+}
+
+.pdf {
+  --entry-x: -12px;
+  --entry-angle: -9deg;
+  --entry-delay: 120ms;
+}
+
+.photo {
+  --entry-x: 12px;
+  --entry-angle: 9deg;
+  --entry-delay: 550ms;
+}
+
+.scanLine {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(37 99 235 / 28%) 0 2px, rgb(59 130 246 / 10%) 2px, transparent 24px);
+}
+
+.row:nth-child(2) { --row-delay: 420ms; }
+.row:nth-child(3) { --row-delay: 640ms; }
+
+@media (min-width: 48rem) {
+  .scene {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: clamp(1.5rem, 5vw, 4rem);
+    min-height: 23rem;
+    padding: 2.5rem clamp(2rem, 5vw, 4.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress {
+    animation: chapter-progress linear both;
+  }
+
+  .scene[data-animate] {
+    animation: slide-in 280ms ease-out both;
+  }
+
+  [data-animate] :is(.pdf, .photo) {
+    animation: deposit-file 780ms cubic-bezier(0.2, 0.75, 0.2, 1) var(--entry-delay) both;
+  }
+
+  [data-animate] .dropzone {
+    animation: acknowledge-drop 460ms ease-out 1080ms;
+  }
+
+  [data-animate] .scanLine {
+    animation: extract-data 900ms ease-in-out 160ms;
+  }
+
+  [data-animate] .row {
+    animation: reveal-row 360ms ease-out var(--row-delay, 250ms) both;
+  }
+
+  [data-animate] .status {
+    animation: reveal-row 380ms ease-out 950ms both;
+  }
+
+  [data-animate] .document {
+    animation: slide-in 500ms ease-out 100ms both;
+  }
+
+  .feature [data-animate] .before {
+    animation: hide-example-step 2150ms step-end both;
+  }
+
+  .feature [data-animate] .after {
+    animation: show-example-step 2150ms step-end both;
+  }
+
+  .feature [data-animate] .yes {
+    animation: select-answer 280ms ease-out 650ms both;
+  }
+
+  .feature [data-animate] .answer {
+    animation: reveal-row 280ms ease-out 2670ms both;
+  }
+
+  .feature [data-animate] .addProduct {
+    animation: add-product 360ms ease-in-out 620ms, add-product 360ms ease-in-out 2460ms;
+  }
+
+  .feature [data-animate] .firstProduct {
+    animation: reveal-row 300ms ease-out 920ms both;
+  }
+
+  .feature [data-animate] .secondProduct {
+    animation: reveal-row 300ms ease-out 2750ms both;
+  }
+
+  .player:not([data-playing]) :is(.progress, [data-animate], .dropzone, .pdf, .photo, .scanLine, .row, .status, .document) {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes chapter-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes deposit-file {
+  from { opacity: 0; transform: translate(var(--entry-x), -58px) rotate(var(--entry-angle)) scale(0.94); }
+  32% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes acknowledge-drop {
+  50% { background-color: #dbeafe; border-color: #3b82f6; }
+}
+
+@keyframes extract-data {
+  from { opacity: 0; transform: translateY(0); }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  to { opacity: 0; transform: translateY(100%); }
+}
+
+@keyframes reveal-row {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes hide-example-step {
+  from { visibility: visible; }
+  to { visibility: hidden; }
+}
+
+@keyframes show-example-step {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
+@keyframes select-answer {
+  to { background-color: #dbeafe; border-color: #93c5fd; color: #1e3a8a; }
+}
+
+@keyframes add-product {
+  50% { background-color: #dbeafe; transform: scale(1.15); }
+}

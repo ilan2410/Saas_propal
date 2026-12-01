@@ -9,7 +9,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Logiciel de propositions commerciales télécom | Proboost',
   description:
-    'Importez les factures opérateurs et les contrats. Préparez automatiquement la situation actuelle et générez vos propositions télécom dans vos modèles Word ou Excel.',
+    'Pour les intégrateurs télécom : analysez les factures opérateurs et les contrats, préparez la situation actuelle et générez vos propositions dans vos modèles Word ou Excel.',
   alternates: { canonical: PUBLIC_SITE_URL },
   verification: {
     other: { 'msvalidate.01': '95829C8A4B48A3D397ADB55EAEBE3198' },
