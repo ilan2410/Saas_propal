@@ -64,6 +64,15 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: `frame-ancestors 'self'` },
         ],
       },
+      // Aperçu avant envoi en signature : PDF généré par DocuSeal, servi par notre
+      // route et affiché dans une iframe de l'application (même raison que ci-dessus).
+      {
+        source: '/api/propositions/:id/signature/preview',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy', value: `frame-ancestors 'self'` },
+        ],
+      },
     ];
   },
 };

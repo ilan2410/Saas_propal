@@ -1,95 +1,98 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit } from '@/lib/security/rate-limit';
-import { isSignatureAvailable, loadDocusealSettings } from '@/lib/docuseal/settings';
+import { credentialsFromSettings, isSignatureAvailable, loadDocusealSettings } from '@/lib/docuseal/settings';
+import { DocusealError, renderDocxPreviewPdf } from '@/lib/docuseal/client';
 import { resolveSignatureAccess } from '@/lib/docuseal/proposition-access';
 import { loadSignatureDocumentContext, renderSignatureDocuments } from '@/lib/docuseal/proposition-documents';
 import { previewSignatureLabels } from '@/lib/docuseal/signature-tags';
-import { SIGNED_DOCUMENTS_BUCKET } from '@/lib/docuseal/sync';
-import { createServiceClient } from '@/lib/supabase/server';
 
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
 
-// Assez long pour que Google Docs Viewer récupère le fichier, comme pour les pièces jointes.
-const PREVIEW_URL_TTL_SECONDS = 300;
-// Les aperçus plus anciens sont supprimés à chaque nouvel aperçu de l'organisation.
-const PREVIEW_RETENTION_MS = 15 * 60 * 1000;
-
-async function purgeOldPreviews(service: ReturnType<typeof createServiceClient>, folder: string) {
-  try {
-    const { data } = await service.storage.from(SIGNED_DOCUMENTS_BUCKET).list(folder, { limit: 100 });
-    const cutoff = Date.now() - PREVIEW_RETENTION_MS;
-    const stale = (data ?? []).filter((entry) => {
-      const ts = Number(entry.name.split('-')[0]);
-      return Number.isFinite(ts) && ts < cutoff;
-    });
-    for (const entry of stale) {
-      const { data: files } = await service.storage.from(SIGNED_DOCUMENTS_BUCKET).list(`${folder}/${entry.name}`);
-      const paths = (files ?? []).map((f) => `${folder}/${entry.name}/${f.name}`);
-      if (paths.length) await service.storage.from(SIGNED_DOCUMENTS_BUCKET).remove(paths);
-    }
-  } catch (error) {
-    console.error('Purge des aperçus de signature', error instanceof Error ? error.message : error);
-  }
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET ?variant=<id>&document=main|<annexId> — URL temporaire du fichier Word exact
-// qui partira en signature (variante appliquée), zone de signature rendue lisible.
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+/**
+ * Le mode PDF est chargé dans une iframe : une erreur en JSON s'y afficherait
+ * brute. On renvoie donc une petite page lisible ; le mode `meta` reste en JSON.
+ */
+function fail(message: string, status: number, asHtml: boolean, headers?: HeadersInit): NextResponse {
+  if (!asHtml) return NextResponse.json({ error: message }, { status, headers });
+  const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><body style="margin:0;display:flex;height:100vh;align-items:center;justify-content:center;font:14px system-ui,sans-serif;color:#be123c;padding:24px;text-align:center">${escapeHtml(message)}</body></html>`;
+  return new NextResponse(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(headers as Record<string, string> | undefined) } });
+}
+
+// GET ?variant=<id>&document=main|<annexId>
+//   (défaut)  PDF du fichier Word exact qui partira en signature (variante appliquée,
+//             zone de signature rendue lisible), converti par DocuSeal : même rendu
+//             que le document signé. Servi depuis notre domaine pour l'iframe.
+//   &meta=1   JSON { placement } : indique si un bloc « Bon pour accord » a été ajouté.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const meta = request.nextUrl.searchParams.get('meta') === '1';
+  const html = !meta;
+
   const access = await resolveSignatureAccess(id);
-  if (access instanceof NextResponse) return access;
+  if (access instanceof NextResponse) return html ? fail('Accès refusé.', access.status, true) : access;
   const { ctx, proposition: parent, canSend, supabase, userId } = access;
-  if (!canSend) return NextResponse.json({ error: "Vous n'avez pas la permission d'envoyer en signature." }, { status: 403 });
+  if (!canSend) return fail("Vous n'avez pas la permission d'envoyer en signature.", 403, html);
 
   const settings = await loadDocusealSettings(ctx.organizationId).catch(() => null);
-  if (!isSignatureAvailable(settings)) return NextResponse.json({ error: 'La signature électronique n’est pas activée pour votre compte.' }, { status: 403 });
-
-  const limit = rateLimit(`docuseal-preview:${ctx.organizationId}`, 60, 10 * 60_000);
-  if (!limit.allowed) return NextResponse.json({ error: 'Trop d’aperçus, réessayez plus tard.' }, { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } });
+  if (!isSignatureAvailable(settings)) return fail('La signature électronique n’est pas activée pour votre compte.', 403, html);
 
   const document = request.nextUrl.searchParams.get('document') ?? 'main';
-  if (document !== 'main' && !UUID_RE.test(document)) return NextResponse.json({ error: 'Document invalide' }, { status: 400 });
+  if (document !== 'main' && !UUID_RE.test(document)) return fail('Document invalide', 400, html);
+
+  // Seule la génération du PDF appelle DocuSeal : c'est elle qu'on limite.
+  if (!meta) {
+    const limit = rateLimit(`docuseal-preview:${ctx.organizationId}`, 60, 10 * 60_000);
+    if (!limit.allowed) return fail('Trop d’aperçus, réessayez plus tard.', 429, html, { 'Retry-After': String(limit.retryAfter) });
+  }
 
   try {
     const context = await loadSignatureDocumentContext(supabase, ctx.organizationId, userId, parent, request.nextUrl.searchParams.get('variant'));
-    if (context === 'variant_not_found') return NextResponse.json({ error: 'Variante introuvable' }, { status: 404 });
+    if (context === 'variant_not_found') return fail('Variante introuvable', 404, html);
     const { template } = context;
-    if (!template || template.file_type !== 'word') return NextResponse.json({ error: 'Seules les propositions Word peuvent être envoyées en signature.' }, { status: 400 });
+    if (!template || template.file_type !== 'word') return fail('Seules les propositions Word peuvent être envoyées en signature.', 400, html);
 
     const annex = document === 'main' ? null : context.annexes.find((a) => a.id === document);
-    if (document !== 'main' && (!annex || annex.file_type !== 'word')) return NextResponse.json({ error: 'Annexe introuvable' }, { status: 404 });
+    if (document !== 'main' && (!annex || annex.file_type !== 'word')) return fail('Annexe introuvable', 404, html);
 
     const { documents, placement } = await renderSignatureDocuments(supabase, ctx, { ...context, template }, annex ? [annex] : [], document);
     const doc = documents[0];
-    if (!doc) return NextResponse.json({ error: 'Document introuvable' }, { status: 404 });
+    if (!doc) return fail('Document introuvable', 404, html);
+
+    if (meta) {
+      return NextResponse.json({ placement: placement ?? null, name: doc.name }, { headers: { 'Cache-Control': 'no-store' } });
+    }
 
     const body = previewSignatureLabels(doc.buffer);
-
-    // Google Docs Viewer (même rendu que les pièces jointes) doit pouvoir lire le
-    // fichier : dépôt temporaire + URL signée courte. Les anciens aperçus sont purgés.
-    const service = createServiceClient();
-    const folder = `${ctx.organizationId}/signature-previews`;
-    await purgeOldPreviews(service, folder);
-    const safeName = doc.name.replace(/[^\w.-]+/g, '_').slice(0, 120) || 'document.docx';
-    const path = `${folder}/${Date.now()}-${crypto.randomUUID()}/${safeName}`;
-    const { error: uploadError } = await service.storage.from(SIGNED_DOCUMENTS_BUCKET).upload(path, body, {
-      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      upsert: false,
+    const pdf = await renderDocxPreviewPdf(credentialsFromSettings(settings), {
+      name: doc.name.replace(/[^\w. -]+/g, '_').slice(0, 120) || 'document.docx',
+      docxBase64: Buffer.from(body).toString('base64'),
     });
-    if (uploadError) throw new Error(`Dépôt de l'aperçu impossible : ${uploadError.message}`);
-    const { data: signed, error: signError } = await service.storage.from(SIGNED_DOCUMENTS_BUCKET).createSignedUrl(path, PREVIEW_URL_TTL_SECONDS);
-    if (signError || !signed?.signedUrl) throw new Error('Lien d’aperçu indisponible');
 
-    return NextResponse.json(
-      { url: signed.signedUrl, name: doc.name, placement: placement ?? null, expires_in: PREVIEW_URL_TTL_SECONDS },
-      { headers: { 'Cache-Control': 'no-store' } },
-    );
+    return new NextResponse(Buffer.from(pdf), {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'inline; filename="apercu.pdf"',
+        // L'URL porte un identifiant d'ouverture : le navigateur réutilise le PDF
+        // pendant la durée de la fenêtre (changement d'onglet) sans rappeler DocuSeal.
+        'Cache-Control': 'private, max-age=600',
+      },
+    });
   } catch (error) {
     console.error('Aperçu signature', error);
+    if (error instanceof DocusealError) {
+      const message = error.code === 'unauthorized'
+        ? 'Clé API DocuSeal refusée : vérifiez la configuration de la signature.'
+        : error.code === 'network' ? 'DocuSeal est injoignable, réessayez dans un instant.' : 'DocuSeal n’a pas pu générer l’aperçu.';
+      return fail(message, 502, html);
+    }
     const message = error instanceof Error && error.message.startsWith('Erreur Docxtemplater') ? error.message : 'Aperçu impossible';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return fail(message, 500, html);
   }
 }

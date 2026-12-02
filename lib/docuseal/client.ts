@@ -217,6 +217,42 @@ export async function archiveDocusealSubmission(credentials: DocusealCredentials
   await docusealFetch(credentials, `/submissions/${encodeURIComponent(String(submissionId))}`, { method: 'DELETE' });
 }
 
+/** Archive un modèle (DocuSeal n'expose pas de suppression définitive). */
+export async function archiveDocusealTemplate(credentials: DocusealCredentials, templateId: number): Promise<void> {
+  await docusealFetch(credentials, `/templates/${encodeURIComponent(String(templateId))}`, { method: 'DELETE' });
+}
+
+interface DocusealTemplate {
+  id: number;
+  documents?: { url?: string; filename?: string }[];
+}
+
+/**
+ * Aperçu fidèle d'un fichier Word : DocuSeal le convertit en PDF comme pour la
+ * signature (mêmes polices, même pagination). On crée un modèle temporaire, on
+ * récupère le PDF converti, puis on archive le modèle : aucune soumission n'est
+ * créée, donc rien n'est envoyé ni facturé comme signature.
+ */
+export async function renderDocxPreviewPdf(
+  credentials: DocusealCredentials,
+  input: { name: string; docxBase64: string },
+): Promise<Uint8Array> {
+  const template = await docusealFetch<DocusealTemplate>(credentials, '/templates/docx', {
+    method: 'POST',
+    body: { name: `Aperçu – ${input.name}`.slice(0, 200), documents: [{ name: input.name, file: input.docxBase64 }] },
+  });
+  try {
+    const pdfUrl = template.documents?.[0]?.url;
+    if (!pdfUrl) throw new DocusealError('DocuSeal n’a pas renvoyé de document converti.', null, 'server');
+    return await downloadDocusealFile(pdfUrl);
+  } finally {
+    // Un échec d'archivage ne doit pas empêcher l'aperçu : on le journalise seulement.
+    await archiveDocusealTemplate(credentials, template.id).catch((error) => {
+      console.error('Archivage du modèle d’aperçu DocuSeal', template.id, error instanceof Error ? error.message : error);
+    });
+  }
+}
+
 /** Télécharge un fichier signé (lien DocuSeal valable ~40 min). */
 export async function downloadDocusealFile(url: string): Promise<Uint8Array> {
   if (!isPublicHttpsUrl(url)) throw new DocusealError('URL de document DocuSeal refusée.', null, 'invalid_request');
