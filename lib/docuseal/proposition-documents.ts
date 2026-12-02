@@ -11,6 +11,7 @@ import { preparePropositionGeneration } from '@/lib/generators/prepare-propositi
 import { renderWordPropositionFromTemplate, wordPropositionFileName } from '@/lib/generators/word-proposition';
 import { applySignatureTags, type SignaturePlacement } from './signature-tags';
 import { normalizeDocxLayout } from './docx-layout';
+import { loadWordOverride } from './word-override';
 
 export type SignatureTemplate = GenerateOptions['template'] & { secteur?: 'telephonie' | 'bureautique'; nom?: string };
 
@@ -97,6 +98,7 @@ export async function renderSignatureDocuments(
   context: SignatureDocumentContext & { template: SignatureTemplate },
   annexes: SignatureAnnex[],
   only?: string,
+  { ignoreCorrected = false }: { ignoreCorrected?: boolean } = {},
 ): Promise<{ documents: SignatureDocument[]; placement: SignaturePlacement | null }> {
   const { template } = context;
   const options = await preparePropositionGeneration(supabase, ctx, context.proposition, template);
@@ -105,11 +107,25 @@ export async function renderSignatureDocuments(
   const documents: SignatureDocument[] = [];
   let placement: SignaturePlacement | null = null;
 
+  const propositionId = context.proposition.id;
+  const variantId = context.variant?.id ?? null;
+  // Version corrigée par le client : elle remplace le document généré (déjà prête, sans retouche).
+  const corrected = (document: string) => ignoreCorrected ? Promise.resolve(null) : loadWordOverride(ctx.organizationId, propositionId, variantId, document).catch((error) => {
+    console.error('Lecture du Word corrigé', error);
+    return null;
+  });
+
   if (!only || only === 'main') {
-    const rendered = await renderWordPropositionFromTemplate({ ...options, signatureMode: true });
-    const tagged = applySignatureTags(rendered);
-    placement = tagged.placement ?? 'placeholder';
-    documents.push({ key: 'main', name: wordPropositionFileName(options), buffer: normalizeDocxLayout(tagged.buffer) });
+    const override = await corrected('main');
+    if (override) {
+      placement = 'placeholder';
+      documents.push({ key: 'main', name: wordPropositionFileName(options), buffer: override.buffer });
+    } else {
+      const rendered = await renderWordPropositionFromTemplate({ ...options, signatureMode: true });
+      const tagged = applySignatureTags(rendered);
+      placement = tagged.placement ?? 'placeholder';
+      documents.push({ key: 'main', name: wordPropositionFileName(options), buffer: normalizeDocxLayout(tagged.buffer) });
+    }
   }
 
   for (const annex of annexes) {
@@ -125,6 +141,11 @@ export async function renderSignatureDocuments(
         file_config: subTemplateConfig(template.file_config, annex.source.file_config),
       },
     };
+    const annexOverride = await corrected(annex.id);
+    if (annexOverride) {
+      documents.push({ key: annex.id, name: wordPropositionFileName(annexOptions), buffer: annexOverride.buffer });
+      continue;
+    }
     // Annexes : paraphes (et signature) uniquement si le modèle de l'annexe contient
     // les variables ; jamais de bloc « Bon pour accord » automatique.
     const annexRendered = await renderWordPropositionFromTemplate({ ...annexOptions, signatureMode: true });

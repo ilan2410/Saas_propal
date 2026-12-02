@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Loader2 } from 'lucide-react';
+import { Download, FileText, Loader2, RotateCcw, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { SIGNATURE_PROVIDER_NAMES, type SignatureProvider } from '@/lib/signature-providers';
 
@@ -50,18 +51,25 @@ function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<P
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [placements, setPlacements] = useState<Record<string, string | null>>({});
   const requestedMeta = useRef(new Set<string>());
+  // Versions corrigées par le client (document → date d'import) ; `version` relance l'aperçu après un import.
+  const [corrected, setCorrected] = useState<Record<string, string>>({});
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const base = `/api/propositions/${propositionId}/signature/preview`;
   const query = useMemo(
-    () => new URLSearchParams({ provider, document: active, ...(spVariantId ? { variant: spVariantId } : {}), t: String(session) }),
-    [provider, active, spVariantId, session],
+    () => new URLSearchParams({ provider, document: active, ...(spVariantId ? { variant: spVariantId } : {}), t: `${session}-${version}` }),
+    [provider, active, spVariantId, session, version],
   );
   const pdfSrc = `${base}?${query}`;
 
   // Indication « bloc ajouté automatiquement », sans appel au prestataire.
   useEffect(() => {
-    if (requestedMeta.current.has(active)) return;
-    requestedMeta.current.add(active);
+    const metaKey = `${active}:${version}`;
+    if (requestedMeta.current.has(metaKey)) return;
+    requestedMeta.current.add(metaKey);
     const params = new URLSearchParams(query);
     params.set('meta', '1');
     void fetch(`${base}?${params}`, { cache: 'no-store' })
@@ -70,7 +78,57 @@ function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<P
         if (data && typeof data === 'object') setPlacements((prev) => ({ ...prev, [active]: typeof data.placement === 'string' ? data.placement : null }));
       })
       .catch(() => {});
-  }, [active, query, base]);
+  }, [active, query, base, version]);
+
+  const wordBase = `/api/propositions/${propositionId}/signature/word`;
+  const wordParams = (extra: Record<string, string> = {}) => new URLSearchParams({ ...(spVariantId ? { variant: spVariantId } : {}), ...extra });
+
+  useEffect(() => {
+    const params = new URLSearchParams({ ...(spVariantId ? { variant: spVariantId } : {}), meta: '1' });
+    void fetch(`/api/propositions/${propositionId}/signature/word?${params}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (data?.overrides) setCorrected(data.overrides); })
+      .catch(() => {});
+  }, [propositionId, spVariantId]);
+
+  const upload = async (file: File) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const body = new FormData();
+      body.set('file', file);
+      body.set('document', active);
+      const res = await fetch(`${wordBase}?${wordParams()}`, { method: 'POST', body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Import impossible');
+      setCorrected(data.overrides ?? {});
+      setVersion((v) => v + 1);
+      setMessage(data.placement === 'auto_block'
+        ? { kind: 'info', text: 'Aucune zone de signature dans votre fichier : un bloc « Bon pour accord » a été ajouté en fin de document.' }
+        : null);
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof Error ? e.message : 'Import impossible' });
+    } finally {
+      setBusy(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  const revert = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`${wordBase}?${wordParams({ document: active })}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Suppression impossible');
+      setCorrected(data.overrides ?? {});
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof Error ? e.message : 'Suppression impossible' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const loading = loadedSrc !== pdfSrc;
   const activeLabel = documents.find((d) => d.key === active)?.label ?? 'Document';
@@ -95,6 +153,37 @@ function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<P
             </button>
           ))}
         </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild type="button" variant="outline" size="sm">
+          <a href={`${wordBase}?${wordParams({ document: active })}`} download>
+            <Download className="h-4 w-4" /> Télécharger le Word
+          </a>
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Remplacer par ma version corrigée
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          className="hidden"
+          onChange={(e) => { const file = e.target.files?.[0]; if (file) void upload(file); }}
+        />
+        <p className="text-xs text-gray-500">Corrigez la mise en page dans Word, gardez les repères {'{{Signature…}}'}, puis réimportez le fichier.</p>
+      </div>
+
+      {corrected[active] && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-800">
+          <span>Version corrigée importée le {new Date(corrected[active]).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} : elle est envoyée à la place du document généré, sans tenir compte des modifications faites depuis dans la proposition.</span>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void revert()}>
+            <RotateCcw className="h-3.5 w-3.5" /> Revenir à la version générée
+          </Button>
+        </div>
+      )}
+      {message && (
+        <p className={cn('rounded-md px-3 py-2 text-xs', message.kind === 'error' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800')}>{message.text}</p>
       )}
 
       {active === 'main' && placements.main === 'auto_block' && (
