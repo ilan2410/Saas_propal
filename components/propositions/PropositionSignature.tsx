@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { CheckCircle2, Clock, Download, Eye, FileCheck2, Loader2, PenLine, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
@@ -113,6 +113,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<SignatureProvider | null>(null);
+  const refreshedCompletion = useRef<string | null>(null);
 
   const query = useCallback((extra: Record<string, string> = {}) => {
     const params = new URLSearchParams({ ...(spVariantId ? { variant: spVariantId } : {}), ...extra });
@@ -120,16 +121,54 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
     return value ? `?${value}` : '';
   }, [spVariantId]);
 
-  const load = useCallback(async (refresh = false) => {
-    const data = await readJson(await fetch(`/api/propositions/${propositionId}/signature${query(refresh ? { refresh: '1' } : {})}`, { cache: 'no-store' }));
+  const load = useCallback(async (refresh?: '1' | 'docusign') => {
+    const data = await readJson(await fetch(`/api/propositions/${propositionId}/signature${query(refresh ? { refresh } : {})}`, { cache: 'no-store' }));
     setState(data as SignatureState);
     return data as SignatureState;
   }, [propositionId, query]);
 
   useEffect(() => {
     // Statuts relus au chargement, y compris en l'absence de webhook.
-    load(true).catch(() => setState(null));
+    load('1').catch(() => setState(null));
   }, [load]);
+
+  const hasActiveDocusign = state?.signatures.some((row) => row.provider === 'docusign' && ACTIVE.includes(row.status));
+  const completedSignatureId = state?.signatures.find((row) => row.status === 'completed')?.id;
+
+  useEffect(() => {
+    if (!hasActiveDocusign || refreshing || busyId || sending) return;
+
+    let inProgress = false;
+    let lastCheck = 0;
+    async function refreshDocusign() {
+      if (document.hidden || inProgress || Date.now() - lastCheck < 5_000) return;
+      inProgress = true;
+      lastCheck = Date.now();
+      try {
+        // The server limits calls to DocuSign even when several tabs are open.
+        await load('docusign');
+      } catch {
+        // The next interval or a manual refresh can retry.
+      } finally {
+        inProgress = false;
+      }
+    }
+
+    const interval = window.setInterval(refreshDocusign, 60_000);
+    document.addEventListener('visibilitychange', refreshDocusign);
+    window.addEventListener('focus', refreshDocusign);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshDocusign);
+      window.removeEventListener('focus', refreshDocusign);
+    };
+  }, [busyId, hasActiveDocusign, load, refreshing, sending]);
+
+  useEffect(() => {
+    if (!completedSignatureId || refreshedCompletion.current === completedSignatureId) return;
+    refreshedCompletion.current = completedSignatureId;
+    router.refresh();
+  }, [completedSignatureId, router]);
 
   if (!state || (!state.enabled && state.signatures.length === 0)) return null;
 
@@ -170,7 +209,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Envoi impossible');
-      const updated = await load(true).catch(() => undefined);
+      const updated = await load('1').catch(() => undefined);
       if (updated?.signatures.some((signature) => ACTIVE.includes(signature.status))) {
         setSendOpen(false);
         setHistoryOpen(true);
@@ -183,9 +222,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   const refresh = async () => {
     setRefreshing(true);
     try {
-      const before = state.signatures.find((s) => s.status === 'completed')?.id;
-      const data = await load(true);
-      if (!before && data.signatures.some((s) => s.status === 'completed')) router.refresh();
+      await load('1');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Actualisation impossible');
     } finally {

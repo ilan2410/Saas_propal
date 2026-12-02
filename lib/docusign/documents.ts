@@ -3,7 +3,9 @@ import { DATE_TAG, NAME_TAG, PARAPHE_TAG, SIGNATURE_TAG } from '@/lib/docuseal/s
 
 const ANCHORS = {
   signHereTabs: { tag: SIGNATURE_TAG, anchor: 'XPROPOBOOSTSIGNHEREX', offset: '-8' },
-  initialHereTabs: { tag: PARAPHE_TAG, anchor: 'XPROPOBOOSTINITIALX', offset: '-8' },
+  // AutoPlace positions the bottom of the initial tab at the anchor by default.
+  // Lower it so the initials sit beside the footer text.
+  initialHereTabs: { tag: PARAPHE_TAG, anchor: 'XPROPOBOOSTINITIALX', offset: '24' },
   fullNameTabs: { tag: NAME_TAG, anchor: 'XPROPOBOOSTFULLNAMEX', offset: '0' },
   dateSignedTabs: { tag: DATE_TAG, anchor: 'XPROPOBOOSTDATESIGNEDX', offset: '0' },
 } as const;

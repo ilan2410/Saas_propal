@@ -342,6 +342,7 @@ export default async function PropositionDetailPage({
                   <PropositionStatusBadge statut={proposition.statut} />
                   {proposition.statut === 'exported' && (
                     <StatutCommercialSelect
+                      key={proposition.statut_commercial ?? 'en_cours'}
                       propositionId={proposition.id}
                       value={proposition.statut_commercial}
                     />
@@ -393,9 +394,14 @@ export default async function PropositionDetailPage({
               )}
 
               {canDownloadProposition &&
-                ['draft', 'ready', 'extracted', 'exported'].includes(proposition.statut) &&
+                ['draft', 'ready', 'extracted', 'exported', 'error'].includes(proposition.statut) &&
                 !hasGeneratedFile && (
-                  <GenerateButton propositionId={proposition.id} spVariantId={variantId} variant="primary" />
+                  <GenerateButton
+                    propositionId={proposition.id}
+                    spVariantId={variantId}
+                    variant="primary"
+                    label={!variantId && proposition.statut === 'error' ? 'Relancer la génération' : undefined}
+                  />
                 )}
 
               {canDownloadProposition && hasGeneratedFile && (

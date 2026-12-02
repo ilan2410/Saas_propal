@@ -38,7 +38,7 @@ async function listSignatures(organizationId: string, propositionId: string): Pr
 }
 
 // GET ?variant=<id> — disponibilité, annexes proposées et historique des envois.
-// `?refresh=1` relit les statuts chez le prestataire de chaque envoi.
+// `?refresh=1` relit tous les prestataires. `?refresh=docusign` ne suit que DocuSign.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const access = await resolveSignatureAccess(id);
@@ -56,7 +56,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const enabled = providers.length > 0;
     let signatures = await listSignatures(ctx.organizationId, id);
 
-    if (request.nextUrl.searchParams.get('refresh') === '1' && (settings?.verified_at || docusign) && signatures.length) {
+    const refresh = request.nextUrl.searchParams.get('refresh');
+    const shouldRefresh = refresh === '1' ? (settings?.verified_at || docusign) : refresh === 'docusign' && docusign;
+    if (shouldRefresh && signatures.length) {
       const limit = rateLimit(`signature-refresh:${ctx.organizationId}:${id}`, 10, 60_000);
       if (limit.allowed) {
         signatures = await Promise.all(signatures.map(async (row) => {
@@ -66,7 +68,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             if (row.provider === 'docusign') {
               return matchesDocusignAccount(docusign, row) ? await syncDocusignSignature(docusignCredentials(docusign), row) : row;
             }
-            return settings?.verified_at ? await syncSignature(credentialsFromSettings(settings), row) : row;
+            return refresh === '1' && settings?.verified_at ? await syncSignature(credentialsFromSettings(settings), row) : row;
           } catch (error) {
             console.error('Actualisation signature', error instanceof Error ? error.message : error);
             return row;

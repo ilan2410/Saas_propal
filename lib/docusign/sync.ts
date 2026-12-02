@@ -27,13 +27,14 @@ export async function syncDocusignSignature(credentials: DocusignCredentials, ro
 
   // Connect is the primary source of updates. Keep fallback status GETs within DocuSign's per-envelope limit.
   const now = Date.now();
-  const cutoff = new Date(now - 20 * 60_000).toISOString();
-  if (row.docusign_polled_at && row.docusign_polled_at >= cutoff) return row;
-  const { data, error } = await createServiceClient().from('proposition_signatures')
+  const cutoff = now - 20 * 60_000;
+  if (row.docusign_polled_at && Date.parse(row.docusign_polled_at) >= cutoff) return row;
+  let claim = createServiceClient().from('proposition_signatures')
     .update({ docusign_polled_at: new Date(now).toISOString() })
-    .eq('id', row.id).eq('organization_id', row.organization_id)
-    .or(`docusign_polled_at.is.null,docusign_polled_at.lt.${cutoff}`)
-    .select(SIGNATURE_COLUMNS).maybeSingle();
+    .eq('id', row.id).eq('organization_id', row.organization_id);
+  // Compare against the value read so that only one request can claim the refresh.
+  claim = row.docusign_polled_at ? claim.eq('docusign_polled_at', row.docusign_polled_at) : claim.is('docusign_polled_at', null);
+  const { data, error } = await claim.select(SIGNATURE_COLUMNS).maybeSingle();
   if (error) throw error;
   if (!data) return row;
   const claimed = data as PropositionSignatureRow;

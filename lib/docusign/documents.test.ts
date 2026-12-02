@@ -20,6 +20,8 @@ describe('prepareDocusignDocuments', () => {
     expect(xml).toContain('<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> après</w:t></w:r>');
     expect(zip.file('word/footer1.xml')?.asText()).toContain('XPROPOBOOSTINITIALX');
     expect(Object.keys(result.tabs)).toEqual(['signHereTabs', 'initialHereTabs']);
+    expect(result.tabs.initialHereTabs).toEqual([expect.objectContaining({ anchorUnits: 'pixels', anchorYOffset: '24' })]);
+    expect(result.tabs.signHereTabs).toEqual([expect.objectContaining({ anchorYOffset: '-8' })]);
   });
 
   it('adds name and date for the automatic approval block only on the main document', () => {
