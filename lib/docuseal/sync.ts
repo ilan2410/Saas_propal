@@ -2,6 +2,7 @@ import 'server-only';
 import { createServiceClient } from '@/lib/supabase/server';
 import { attachSignedFiles } from './attachments';
 import { downloadDocusealFile, getDocusealSubmission, type DocusealCredentials, type DocusealSubmission } from './client';
+import type { DocusignEnvironment, SignatureProvider } from '@/lib/signature-providers';
 
 export type SignatureStatus = 'sending' | 'sent' | 'opened' | 'completed' | 'declined' | 'expired' | 'cancelled' | 'error';
 
@@ -11,6 +12,11 @@ export interface PropositionSignatureRow {
   proposition_id: string;
   submission_id: number | null;
   submitter_id: number | null;
+  provider: SignatureProvider;
+  docusign_envelope_id: string | null;
+  docusign_account_id: string | null;
+  docusign_environment: DocusignEnvironment | null;
+  docusign_polled_at: string | null;
   document_name: string;
   signer_name: string;
   signer_email: string;
@@ -32,7 +38,7 @@ export interface PropositionSignatureRow {
 }
 
 export const SIGNATURE_COLUMNS =
-  'id, organization_id, proposition_id, submission_id, submitter_id, document_name, signer_name, signer_email, status, sent_by, sent_at, opened_at, completed_at, declined_at, expire_at, signed_document_path, audit_log_path, last_event_at, error, variant_id, variant_name, annex_names, attachments_added_at';
+  'id, organization_id, proposition_id, submission_id, submitter_id, provider, docusign_envelope_id, docusign_account_id, docusign_environment, docusign_polled_at, document_name, signer_name, signer_email, status, sent_by, sent_at, opened_at, completed_at, declined_at, expire_at, signed_document_path, audit_log_path, last_event_at, error, variant_id, variant_name, annex_names, attachments_added_at';
 
 export const SIGNED_DOCUMENTS_BUCKET = 'propositions';
 
@@ -158,7 +164,7 @@ export async function syncSignature(credentials: DocusealCredentials, row: Propo
  * Ajoute une seule fois le PDF signé et le journal d'audit aux pièces jointes
  * (sans bloquer le suivi en cas d'échec : nouvelle tentative au prochain passage).
  */
-async function ensureSignedAttachments(row: PropositionSignatureRow): Promise<void> {
+export async function ensureSignedAttachments(row: PropositionSignatureRow): Promise<void> {
   if (row.attachments_added_at || !row.signed_document_path || !row.audit_log_path) return;
   try {
     await attachSignedFiles(row);
@@ -177,6 +183,8 @@ async function ensureSignedAttachments(row: PropositionSignatureRow): Promise<vo
 export function publicSignature(row: PropositionSignatureRow) {
   return {
     id: row.id,
+    provider: row.provider,
+    docusign_environment: row.docusign_environment,
     document_name: row.document_name,
     variant_id: row.variant_id,
     variant_name: row.variant_name,

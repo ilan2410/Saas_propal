@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { CheckCircle2, Copy, ExternalLink, KeyRound, Loader2, PenLine, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { DocusignSettingsPanel } from './DocusignSettingsPanel';
+import { SIGNATURE_PROVIDER_NAMES, type SignatureProvider } from '@/lib/signature-providers';
 
 type Region = 'eu' | 'us';
 
@@ -60,7 +62,25 @@ interface SignatureTabProps {
   adminOrgId?: string;
 }
 
-export function SignatureTab({ isOwner, adminOrgId }: SignatureTabProps) {
+export function SignatureTab(props: SignatureTabProps) {
+  const [provider, setProvider] = useState<SignatureProvider>('docuseal');
+  if (!props.isOwner) return <DocusealSettingsPanel {...props} />;
+
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2 px-6 pt-6" role="group" aria-label="Prestataire de signature">
+        {(Object.keys(SIGNATURE_PROVIDER_NAMES) as SignatureProvider[]).map((value) => (
+          <Button type="button" key={value} size="sm" variant={value === provider ? 'default' : 'outline'} aria-pressed={value === provider} onClick={() => setProvider(value)}>
+            {SIGNATURE_PROVIDER_NAMES[value]}
+          </Button>
+        ))}
+      </div>
+      {provider === 'docuseal' ? <DocusealSettingsPanel {...props} /> : <DocusignSettingsPanel adminOrgId={props.adminOrgId} />}
+    </div>
+  );
+}
+
+function DocusealSettingsPanel({ isOwner, adminOrgId }: SignatureTabProps) {
   const adminHeaders: Record<string, string> = adminOrgId ? { 'x-admin-org-id': adminOrgId } : {};
   const [state, setState] = useState<DocusealSettingsState | null>(null);
   const [memberEnabled, setMemberEnabled] = useState<boolean | null>(null);
@@ -179,11 +199,11 @@ export function SignatureTab({ isOwner, adminOrgId }: SignatureTabProps) {
 
   const header = (
     <div className="border-b border-gray-100 pb-4">
-      <h2 className="text-lg font-semibold text-gray-900">Signature électronique</h2>
+      <h2 className="text-lg font-semibold text-gray-900">{isOwner ? 'Compte DocuSeal' : 'Signature électronique'}</h2>
       <p className="mt-1 max-w-3xl text-sm text-gray-600">
-        Envoyez vos propositions Word en signature à vos prospects directement depuis PropoBoost, avec votre propre compte{' '}
-        <a href="https://www.docuseal.eu" target="_blank" rel="noreferrer" className="font-medium text-blue-700 hover:underline">DocuSeal</a>.
-        Les emails de signature sont envoyés par DocuSeal ; la proposition passe automatiquement en « Signée » et le PDF signé est archivé.
+        Envoyez vos propositions Word en signature à vos prospects directement depuis PropoBoost{isOwner && <> avec votre compte{' '}
+        <a href="https://www.docuseal.eu" target="_blank" rel="noreferrer" className="font-medium text-blue-700 hover:underline">DocuSeal</a></>}.
+        La proposition passe automatiquement en « Signée » et le PDF signé est archivé.
       </p>
     </div>
   );
@@ -236,7 +256,7 @@ export function SignatureTab({ isOwner, adminOrgId }: SignatureTabProps) {
       {/* Clé API */}
       <div className="max-w-2xl space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-gray-900">Compte DocuSeal</h3>
+          <h3 className="text-sm font-semibold text-gray-900">Clé API DocuSeal</h3>
           <p className="mt-1 text-sm text-gray-600">
             L’API DocuSeal nécessite un abonnement <strong>Pro</strong>. Votre clé se trouve dans{' '}
             <a href={consoleUrl(region, '/api')} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-blue-700 hover:underline">{consoleUrl(region, '/api').replace('https://', '')} <ExternalLink className="h-3 w-3" /></a>.

@@ -7,12 +7,15 @@ import { CheckCircle2, Clock, Download, Eye, FileCheck2, Loader2, PenLine, Refre
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { SIGNATURE_PROVIDER_NAMES, type DocusignEnvironment, type SignatureProvider } from '@/lib/signature-providers';
 import { SignaturePreviewDialog } from './SignaturePreviewDialog';
 
 type SignatureStatus = 'sending' | 'sent' | 'opened' | 'completed' | 'declined' | 'expired' | 'cancelled' | 'error';
 
 interface SignatureItem {
   id: string;
+  provider: SignatureProvider;
+  docusign_environment: DocusignEnvironment | null;
   document_name: string;
   variant_name: string | null;
   annex_names: string[];
@@ -31,7 +34,10 @@ interface SignatureItem {
 
 interface SignatureState {
   enabled: boolean;
+  providers: SignatureProvider[];
+  docusign_environment: DocusignEnvironment | null;
   can_send: boolean;
+  can_manage: boolean;
   file_type_supported: boolean;
   suggested_signer: { name: string; email: string };
   variant_name: string | null;
@@ -88,7 +94,7 @@ interface Props {
 }
 
 /**
- * Bouton « Envoyer en signature » + suivi DocuSeal. N'affiche rien tant que la
+ * Bouton « Envoyer en signature » et suivi. N'affiche rien tant que la
  * signature électronique n'est pas activée pour l'organisation (sauf historique).
  */
 export function PropositionSignature({ propositionId, spVariantId, buttonClassName }: Props) {
@@ -106,6 +112,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   const [annexIds, setAnnexIds] = useState<string[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<SignatureProvider | null>(null);
 
   const query = useCallback((extra: Record<string, string> = {}) => {
     const params = new URLSearchParams({ ...(spVariantId ? { variant: spVariantId } : {}), ...extra });
@@ -120,7 +127,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   }, [propositionId, query]);
 
   useEffect(() => {
-    // Statuts relus chez DocuSeal au chargement (filet de sécurité sans webhook).
+    // Statuts relus au chargement, y compris en l'absence de webhook.
     load(true).catch(() => setState(null));
   }, [load]);
 
@@ -129,6 +136,9 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   const latest = state.signatures[0];
   const hasActive = state.signatures.some((s) => ACTIVE.includes(s.status));
   const canSendNow = state.can_send && !hasActive;
+  const provider = selectedProvider && state.providers.includes(selectedProvider) ? selectedProvider : state.providers[0];
+  const providerName = provider === 'docusign' && state.docusign_environment === 'demo'
+    ? 'DocuSign Démo' : provider ? SIGNATURE_PROVIDER_NAMES[provider] : 'le prestataire de signature';
   const wordAnnexes = state.annexes.filter((a) => a.file_type === 'word');
   const excelAnnexes = state.annexes.filter((a) => a.file_type !== 'word');
 
@@ -143,9 +153,10 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
   };
 
   const send = async () => {
+    if (!provider) return;
     setSending(true);
     try {
-      const data = await readJson(await fetch(`/api/propositions/${propositionId}/signature${query()}`, {
+      const data = await readJson(await fetch(`/api/propositions/${propositionId}/signature${query({ provider })}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ signer_name: signerName, signer_email: signerEmail, message: message || undefined, expire_days: expireDays, annex_ids: annexIds }),
@@ -159,7 +170,11 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Envoi impossible');
-      await load().catch(() => undefined);
+      const updated = await load(true).catch(() => undefined);
+      if (updated?.signatures.some((signature) => ACTIVE.includes(signature.status))) {
+        setSendOpen(false);
+        setHistoryOpen(true);
+      }
     } finally {
       setSending(false);
     }
@@ -219,10 +234,19 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
           <DialogHeader>
             <DialogTitle>Envoyer en signature</DialogTitle>
             <DialogDescription>
-              {state.variant_name ? <>La variante <strong>{state.variant_name}</strong> de la proposition</> : 'La proposition'} est générée en Word avec une zone de signature, puis envoyée par DocuSeal au client, qui signe en ligne.
+              {state.variant_name ? <>La variante <strong>{state.variant_name}</strong> de la proposition</> : 'La proposition'} sera envoyée par {providerName} pour signature en ligne.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {state.providers.length > 1 && (
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium text-gray-700">Prestataire de signature</span>
+                <select value={provider} onChange={(e) => setSelectedProvider(e.target.value as SignatureProvider)} disabled={sending}
+                  className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm">
+                  {state.providers.map((value) => <option key={value} value={value}>{value === 'docusign' && state.docusign_environment === 'demo' ? 'DocuSign Démo' : SIGNATURE_PROVIDER_NAMES[value]}</option>)}
+                </select>
+              </label>
+            )}
             {state.annexes.length > 0 && (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium text-gray-700">Annexes à joindre</legend>
@@ -237,12 +261,12 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
                   </label>
                 ))}
                 {excelAnnexes.map((annex) => (
-                  <label key={annex.id} className="flex items-center gap-2 text-sm text-gray-400" title="DocuSeal n’accepte que les fichiers Word">
+                  <label key={annex.id} className="flex items-center gap-2 text-sm text-gray-400">
                     <input type="checkbox" disabled checked={false} readOnly />
                     {annex.nom} <span className="text-xs">(Excel, non envoyable)</span>
                   </label>
                 ))}
-                <p className="text-xs text-gray-500">Le client signe une seule fois ; le PDF signé regroupe la proposition et les annexes jointes.</p>
+                <p className="text-xs text-gray-500">Le PDF signé regroupe la proposition et les annexes jointes.</p>
               </fieldset>
             )}
             <label className="block space-y-1.5">
@@ -257,7 +281,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-gray-700">Message personnalisé <span className="font-normal text-gray-500">(optionnel)</span></span>
               <textarea value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} rows={3} placeholder="Bonjour, voici notre proposition à signer…" className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
-              <span className="text-xs text-gray-500">Le lien de signature est ajouté automatiquement. Sans message, l’email standard de DocuSeal est utilisé.</span>
+              <span className="text-xs text-gray-500">{providerName} ajoute automatiquement le lien de signature à l’email.</span>
             </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-gray-700">Validité de la demande</span>
@@ -267,12 +291,12 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
             </label>
           </div>
           <DialogFooter className="gap-2 sm:justify-between">
-            <Button type="button" variant="outline" onClick={() => setPreviewOpen(true)} disabled={sending}>
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(true)} disabled={sending || !provider}>
               <Eye className="h-4 w-4" /> Prévisualiser {annexIds.length > 0 ? `(${annexIds.length + 1} documents)` : 'le document'}
             </Button>
             <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={() => setSendOpen(false)} disabled={sending}>Annuler</Button>
-            <Button type="button" onClick={() => void send()} disabled={sending || !signerName.trim() || !emailValid}>
+            <Button type="button" onClick={() => void send()} disabled={sending || !provider || !canSendNow || !signerName.trim() || !emailValid}>
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Envoyer
             </Button>
             </div>
@@ -280,23 +304,24 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
         </DialogContent>
       </Dialog>
 
-      <SignaturePreviewDialog
+      {provider && <SignaturePreviewDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}
         propositionId={propositionId}
+        provider={provider}
         spVariantId={spVariantId}
         documents={[
           { key: 'main', label: state.variant_name ? `Proposition — ${state.variant_name}` : 'Proposition' },
           ...wordAnnexes.filter((a) => annexIds.includes(a.id)).map((a) => ({ key: a.id, label: a.nom })),
         ]}
-      />
+      />}
 
       {/* Suivi */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Signature électronique</DialogTitle>
-            <DialogDescription>Suivi des demandes de signature envoyées via DocuSeal pour cette proposition.</DialogDescription>
+            <DialogDescription>Suivi des demandes de signature envoyées pour cette proposition.</DialogDescription>
           </DialogHeader>
           <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
             {state.signatures.map((s) => (
@@ -305,7 +330,7 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-900">{s.signer_name} <span className="font-normal text-slate-500">· {s.signer_email}</span></p>
                     <p className="truncate text-xs text-slate-500">
-                      {s.document_name}
+                      {s.document_name} · {s.docusign_environment === 'demo' ? 'DocuSign Démo' : SIGNATURE_PROVIDER_NAMES[s.provider]}
                       {s.variant_name && <> · variante <strong className="font-medium text-slate-700">{s.variant_name}</strong></>}
                     </p>
                     {s.annex_names.length > 0 && (
@@ -330,13 +355,13 @@ export function PropositionSignature({ propositionId, spVariantId, buttonClassNa
                   )}
                   {s.has_audit_log && (
                     <Button asChild size="sm" variant="outline">
-                      <a href={`/api/propositions/${propositionId}/signature/${s.id}/download?type=audit`}><ShieldCheck className="h-3.5 w-3.5" /> Journal d’audit</a>
+                      <a href={`/api/propositions/${propositionId}/signature/${s.id}/download?type=audit`}><ShieldCheck className="h-3.5 w-3.5" /> {s.provider === 'docusign' ? 'Certificat DocuSign' : 'Journal d’audit'}</a>
                     </Button>
                   )}
                   {s.status === 'completed' && !s.has_signed_document && (
                     <span className="inline-flex items-center gap-1 text-xs text-slate-500"><Download className="h-3.5 w-3.5" /> Archivage du PDF en cours — cliquez sur Actualiser.</span>
                   )}
-                  {state.can_send && (ACTIVE.includes(s.status) || s.status === 'error') && (
+                  {state.can_manage && (ACTIVE.includes(s.status) || s.status === 'error') && (
                     <Button type="button" size="sm" variant="outline" disabled={busyId === s.id} onClick={() => void cancel(s.id)} className="text-rose-700 hover:bg-rose-50 hover:text-rose-800">
                       {busyId === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />} {s.status === 'error' ? 'Retirer' : 'Annuler la demande'}
                     </Button>

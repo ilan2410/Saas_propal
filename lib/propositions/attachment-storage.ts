@@ -57,6 +57,7 @@ export async function uploadAttachmentObject(input: {
   organizationId: string;
   body: Buffer;
   contentType: string;
+  upsert?: boolean;
 }): Promise<AttachmentStorageRef> {
   if (!isOrganizationStorageKey(input.key, input.organizationId)) throw new Error('attachment_storage_forbidden');
   const provider = configuredProvider();
@@ -64,7 +65,7 @@ export async function uploadAttachmentObject(input: {
     const supabase = createServiceClient();
     const { error } = await supabase.storage.from(SUPABASE_BUCKET).upload(input.key, input.body, {
       contentType: input.contentType,
-      upsert: false,
+      upsert: input.upsert ?? false,
     });
     if (error) throw error;
     return {

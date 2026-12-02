@@ -119,5 +119,14 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
     flatData['client.fixe'] = normalizePhoneNumber(flatData['client.fixe']);
   }
 
+  // Variable simple {{client.siren}} : dérivée du SIRET (9 premiers chiffres) car
+  // l'extraction range SIREN et SIRET dans client.siret. Fallback sur l'adresse
+  // de facturation SP quand la SA n'a rien fourni.
+  if (!flatData['client.siren']) {
+    const siretSource = flatData['client.siret'] ?? spData['Adresse_facturation_SP_siret'];
+    const digits = typeof siretSource === 'string' ? siretSource.replace(/\D/g, '') : '';
+    if (digits.length >= 9) flatData['client.siren'] = digits.slice(0, 9);
+  }
+
   return withTableTotals({ ...flatData, ...saData, ...spData, ...entrepriseData, ...clausesData, ...referenceData });
 }

@@ -4,6 +4,11 @@ import { rateLimit } from '@/lib/security/rate-limit';
 import { AUTO_BLOCK_NAME_FIELD } from '@/lib/docuseal/signature-tags';
 import { createDocxSubmission, DocusealError } from '@/lib/docuseal/client';
 import { credentialsFromSettings, isSignatureAvailable, loadDocusealSettings } from '@/lib/docuseal/settings';
+import { DocusignError } from '@/lib/docusign/client';
+import { docusignCredentials, loadDocusignSettings } from '@/lib/docusign/settings';
+import { sendDocusignSignature } from '@/lib/docusign/send';
+import { matchesDocusignAccount, syncDocusignSignature } from '@/lib/docusign/sync';
+import type { SignatureProvider } from '@/lib/signature-providers';
 import { resolveSignatureAccess, suggestedSigner } from '@/lib/docuseal/proposition-access';
 import { loadSignatureDocumentContext, renderSignatureDocuments } from '@/lib/docuseal/proposition-documents';
 import {
@@ -33,7 +38,7 @@ async function listSignatures(organizationId: string, propositionId: string): Pr
 }
 
 // GET ?variant=<id> — disponibilité, annexes proposées et historique des envois.
-// `?refresh=1` relit les statuts chez DocuSeal.
+// `?refresh=1` relit les statuts chez le prestataire de chaque envoi.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const access = await resolveSignatureAccess(id);
@@ -44,19 +49,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const context = await loadSignatureDocumentContext(supabase, ctx.organizationId, userId, parent, request.nextUrl.searchParams.get('variant'));
     if (context === 'variant_not_found') return NextResponse.json({ error: 'Variante introuvable' }, { status: 404 });
 
-    const settings = await loadDocusealSettings(ctx.organizationId);
-    const enabled = isSignatureAvailable(settings);
+    const [settings, docusign] = await Promise.all([loadDocusealSettings(ctx.organizationId), loadDocusignSettings(ctx.organizationId)]);
+    const providers: SignatureProvider[] = [];
+    if (isSignatureAvailable(settings)) providers.push('docuseal');
+    if (docusign?.enabled) providers.push('docusign');
+    const enabled = providers.length > 0;
     let signatures = await listSignatures(ctx.organizationId, id);
 
-    if (request.nextUrl.searchParams.get('refresh') === '1' && settings?.verified_at && signatures.length) {
-      const limit = rateLimit(`docuseal-refresh:${ctx.organizationId}:${id}`, 10, 60_000);
+    if (request.nextUrl.searchParams.get('refresh') === '1' && (settings?.verified_at || docusign) && signatures.length) {
+      const limit = rateLimit(`signature-refresh:${ctx.organizationId}:${id}`, 10, 60_000);
       if (limit.allowed) {
-        const credentials = credentialsFromSettings(settings);
         signatures = await Promise.all(signatures.map(async (row) => {
           // Signatures en cours, et signées (archivage / pièces jointes à compléter).
           if (!isActiveSignature(row.status) && row.status !== 'completed') return row;
           try {
-            return await syncSignature(credentials, row);
+            if (row.provider === 'docusign') {
+              return matchesDocusignAccount(docusign, row) ? await syncDocusignSignature(docusignCredentials(docusign), row) : row;
+            }
+            return settings?.verified_at ? await syncSignature(credentialsFromSettings(settings), row) : row;
           } catch (error) {
             console.error('Actualisation signature', error instanceof Error ? error.message : error);
             return row;
@@ -68,6 +78,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const wordTemplate = context.template?.file_type === 'word';
     return NextResponse.json({
       enabled,
+      providers,
+      docusign_environment: docusign?.enabled ? docusign.environment : null,
+      can_manage: canSend,
       can_send: enabled && canSend && wordTemplate,
       file_type_supported: wordTemplate,
       variant_name: context.variant?.nom ?? null,
@@ -83,7 +96,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 // POST ?variant=<id> — génère les fichiers Word (proposition avec zone de signature
-// + annexes choisies) et les envoie au prospect via DocuSeal.
+// + annexes choisies) et les envoie au prospect via le prestataire sélectionné.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const access = await resolveSignatureAccess(id);
@@ -92,12 +105,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (!canSend) return NextResponse.json({ error: "Vous n'avez pas la permission d'envoyer en signature." }, { status: 403 });
 
-  const settings = await loadDocusealSettings(ctx.organizationId).catch(() => null);
-  if (!isSignatureAvailable(settings)) {
+  const provider = request.nextUrl.searchParams.get('provider') ?? 'docuseal';
+  if (provider !== 'docuseal' && provider !== 'docusign') return NextResponse.json({ error: 'Prestataire de signature invalide.' }, { status: 400 });
+  const settings = provider === 'docuseal' ? await loadDocusealSettings(ctx.organizationId).catch(() => null) : null;
+  const docusign = provider === 'docusign' ? await loadDocusignSettings(ctx.organizationId).catch(() => null) : null;
+  if (!isSignatureAvailable(settings) && !docusign?.enabled) {
     return NextResponse.json({ error: 'La signature électronique n’est pas activée pour votre compte.' }, { status: 403 });
   }
 
-  const limit = rateLimit(`docuseal-send:${ctx.organizationId}`, 30, 10 * 60_000);
+  const limit = rateLimit(`signature-send:${ctx.organizationId}`, 30, 10 * 60_000);
   if (!limit.allowed) return NextResponse.json({ error: 'Trop d’envois, réessayez plus tard.' }, { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } });
 
   const body = (await request.json().catch(() => null)) as { signer_name?: unknown; signer_email?: unknown; message?: unknown; expire_days?: unknown; annex_ids?: unknown } | null;
@@ -134,13 +150,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const service = createServiceClient();
   const expireAt = new Date(Date.now() + expireDays * 24 * 60 * 60 * 1000);
 
-  // La ligne est créée avant l'appel DocuSeal : son id sert d'external_id et
+  // La ligne est créée avant l'appel au prestataire : son id identifie la demande et
   // l'index unique partiel empêche deux envois simultanés.
   const { data: created, error: insertError } = await service
     .from('proposition_signatures')
     .insert({
       organization_id: ctx.organizationId,
       proposition_id: id,
+      provider,
+      ...(docusign ? { docusign_account_id: docusign.account_id, docusign_environment: docusign.environment } : {}),
       document_name: 'Proposition',
       signer_name: signerName,
       signer_email: signerEmail,
@@ -165,6 +183,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const { documents: rendered, placement } = await renderSignatureDocuments(supabase, ctx, { ...context, template }, chosenAnnexes);
     const mainName = rendered[0].name;
+    if (docusign) {
+      const updated = await sendDocusignSignature(docusign, row, rendered, { message, expireDays, requestUrl: request.url });
+      const { error } = await service.from('propositions').update({ statut_commercial: 'en_attente_client' })
+        .eq('id', id).eq('organization_id', ctx.organizationId).or('statut_commercial.is.null,statut_commercial.neq.signee');
+      if (error) console.error('Mise à jour statut commercial (en attente)', error.message);
+      return NextResponse.json({ signature: publicSignature(updated), placement });
+    }
+
+    if (!settings) throw new Error('Paramètres DocuSeal indisponibles');
     const documents = rendered.map((doc) => ({ name: doc.name, docxBase64: Buffer.from(doc.buffer).toString('base64') }));
 
     const submission = await createDocxSubmission(credentialsFromSettings(settings), {
@@ -201,13 +228,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json({ signature: publicSignature(updated as PropositionSignatureRow), placement });
   } catch (error) {
-    const messageText = error instanceof DocusealError
+    const providerError = error instanceof DocusealError || error instanceof DocusignError;
+    const messageText = providerError
       ? error.message
       : error instanceof Error && error.message.startsWith('Erreur Docxtemplater')
         ? error.message
         : 'L’envoi en signature a échoué.';
-    if (!(error instanceof DocusealError)) console.error('Envoi signature', error);
-    await service.from('proposition_signatures').update({ status: 'error', error: messageText.slice(0, 1000) }).eq('id', row.id);
-    return NextResponse.json({ error: messageText }, { status: error instanceof DocusealError ? 502 : 500 });
+    if (!providerError) console.error('Envoi signature', error);
+    const table = service.from('proposition_signatures');
+    const fail = { status: 'error', error: messageText.slice(0, 1000) };
+    if (docusign) {
+      const pending = await table.update({ error: messageText.slice(0, 850) + ' Actualisez le suivi pour vérifier l’envoi.' })
+        .eq('id', row.id).eq('organization_id', ctx.organizationId).eq('status', 'sending').not('docusign_envelope_id', 'is', null)
+        .select('id').maybeSingle();
+      if (pending.data) return NextResponse.json({ error: `${messageText} Actualisez le suivi pour vérifier l’envoi.` }, { status: 502 });
+      await table.update(fail).eq('id', row.id).eq('organization_id', ctx.organizationId).eq('status', 'sending').is('docusign_envelope_id', null);
+    } else {
+      await table.update(fail).eq('id', row.id);
+    }
+    return NextResponse.json({ error: messageText }, { status: providerError ? 502 : 500 });
   }
 }

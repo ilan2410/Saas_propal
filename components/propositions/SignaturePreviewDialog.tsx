@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { SIGNATURE_PROVIDER_NAMES, type SignatureProvider } from '@/lib/signature-providers';
 
 export interface PreviewDocument {
   /** 'main' pour la proposition, sinon l'id de l'annexe. */
@@ -15,33 +16,33 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   propositionId: string;
+  provider: SignatureProvider;
   spVariantId?: string | null;
   documents: PreviewDocument[];
 }
 
 /**
- * Aperçu des fichiers Word exacts qui partiront en signature (même génération que
- * l'envoi). Le PDF est produit par DocuSeal, qui convertit le Word comme pour la
- * signature : l'aperçu reflète donc le document réellement signé.
+ * Aperçu PDF produit par le prestataire sélectionné, avec des repères lisibles
+ * à l'emplacement des champs de signature.
  */
-export function SignaturePreviewDialog({ open, onOpenChange, propositionId, spVariantId, documents }: Props) {
+export function SignaturePreviewDialog({ open, onOpenChange, propositionId, provider, spVariantId, documents }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>Aperçu avant envoi</DialogTitle>
           <DialogDescription>
-            Documents Word tels qu’ils partiront en signature. La zone de signature est indiquée par « [ Signature du client ] », les paraphes par « [ Paraphe ] ».
+            Aperçu généré par {SIGNATURE_PROVIDER_NAMES[provider]}. Les repères « [ Signature du client ] » et « [ Paraphe ] » indiquent où le client signe ou paraphe.
           </DialogDescription>
         </DialogHeader>
         {/* Recréé à chaque ouverture (et au changement de variante) : état et PDF repartent de zéro. */}
-        <PreviewBody key={spVariantId ?? 'none'} propositionId={propositionId} spVariantId={spVariantId} documents={documents} />
+        {open && <PreviewBody key={`${provider}:${spVariantId ?? ''}`} propositionId={propositionId} provider={provider} spVariantId={spVariantId} documents={documents} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function PreviewBody({ propositionId, spVariantId, documents }: Omit<Props, 'open' | 'onOpenChange'>) {
+function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<Props, 'open' | 'onOpenChange'>) {
   const [active, setActive] = useState('main');
   // Fait changer l'URL à chaque ouverture (pas de PDF périmé) mais pas pendant la
   // durée de la fenêtre : le navigateur réutilise le PDF déjà reçu au changement d'onglet.
@@ -52,12 +53,12 @@ function PreviewBody({ propositionId, spVariantId, documents }: Omit<Props, 'ope
 
   const base = `/api/propositions/${propositionId}/signature/preview`;
   const query = useMemo(
-    () => new URLSearchParams({ document: active, ...(spVariantId ? { variant: spVariantId } : {}), t: String(session) }),
-    [active, spVariantId, session],
+    () => new URLSearchParams({ provider, document: active, ...(spVariantId ? { variant: spVariantId } : {}), t: String(session) }),
+    [provider, active, spVariantId, session],
   );
   const pdfSrc = `${base}?${query}`;
 
-  // Indication « bloc ajouté automatiquement » : appel léger, sans DocuSeal.
+  // Indication « bloc ajouté automatiquement », sans appel au prestataire.
   useEffect(() => {
     if (requestedMeta.current.has(active)) return;
     requestedMeta.current.add(active);
@@ -116,7 +117,6 @@ function PreviewBody({ propositionId, spVariantId, documents }: Omit<Props, 'ope
           </div>
         )}
       </div>
-      <p className="shrink-0 text-xs text-slate-500">Aperçu généré par DocuSeal : c’est le rendu du document qui sera signé.</p>
     </>
   );
 }
