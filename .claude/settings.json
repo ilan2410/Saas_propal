@@ -85,7 +85,8 @@
       "Bash(docker system *)",
       "Bash(git push *)",
       "PowerShell(\\(Get-Content components/propositions/Step2UploadDocuments.tsx -Raw\\) -replace 'React\\\\.DragEvent<HTMLDivElement>', 'React.DragEvent<HTMLElement>' -replace '\\(?<!React\\\\.\\)DragEvent<HTMLDivElement>', 'DragEvent<HTMLElement>' | Set-Content components/propositions/Step2UploadDocuments.tsx -NoNewline; npx tsc --noEmit -p . 2>&1 | Select-String \"Step2UploadDocuments\")",
-      "Bash(wc -l components/propositions/sp-variants-ux/*)"
+      "Bash(wc -l components/propositions/sp-variants-ux/*)",
+      "PowerShell($ok=$false; for \\($i=0; $i -lt 40; $i++\\) { $v = docker info --format '{{.ServerVersion}}' 2>$null; if \\($LASTEXITCODE -eq 0 -and $v\\) { $ok=$true; \"ready $v\"; break }; Start-Sleep -Seconds 5 }; if \\(-not $ok\\) { \"timeout\" })"
     ],
     "additionalDirectories": [
       "\\tmp",
