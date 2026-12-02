@@ -69,7 +69,7 @@ describe('Synthèses mensuelles SP', () => {
     const sp = repairSpCompletesFromQuestionnaire(null, reponses, [], catalogue, {}, config, undefined, undefined, undefined, undefined, { cart });
     const data = buildSpWordData(sp, undefined, { cart, modeTotalMensuel: mode });
     const euro = (value: number) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(value);
-    const loyer = { designation: 'Loyer mensuel', prix_mensuel_ht: euro(10) };
+    const loyer = { designation: mode === 'separe' ? 'Loyer matériel' : 'Loyer mensuel', prix_mensuel_ht: euro(10) };
     expect(data.sp_total_mensuel_final).toBe(euro(mode === 'separe' ? 100 : 10));
     expect(data.sp_synthese_categories).toEqual(mode === 'separe' ? [
       { designation: 'Abonnements mobiles', prix_mensuel_ht: euro(80) },

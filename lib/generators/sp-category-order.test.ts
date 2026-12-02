@@ -76,4 +76,16 @@ describe('ordre des catégories SP', () => {
       { designation: 'Remises abonnements internet', prix_mensuel_ht: euro(-10) },
     ]);
   });
+
+  it('désignation du loyer : « Loyer matériel » en mode séparé, libellé personnalisé prioritaire', () => {
+    const avecLoyer = { ...sp, sp_loyer_mensuel: euro(30) } as SuggestionsSpCompletes;
+    const designations = (rows: Array<{ designation: string }>) => rows.map((row) => row.designation);
+    expect(designations(buildSpBudgetTables(avecLoyer, { modeTotalMensuel: 'separe' }).sp_synthese_categories))
+      .toContain('Loyer matériel');
+    expect(buildSpBudgetTables(avecLoyer, { modeTotalMensuel: 'tout_compris' }).sp_synthese_categories)
+      .toEqual([{ designation: 'Loyer mensuel', prix_mensuel_ht: euro(30) }]);
+    const perso = buildSpBudgetTables(avecLoyer, { modeTotalMensuel: 'separe' }, { loyerLabel: ' Location équipements ' });
+    expect(designations(perso.sp_synthese_categories)).toContain('Location équipements');
+    expect(designations(perso.sp_synthese_categories_avec_remises)).toContain('Location équipements');
+  });
 });

@@ -14,6 +14,8 @@ export interface SpWordDisplayOptions {
   remisesMode?: SpRemisesMode | null;
   /** Ordres produits par template : un tableau ainsi configuré garde l'ordre choisi produit par produit. */
   productOrders?: SpTableProductOrders | null;
+  /** Libellé personnalisé de la ligne loyer (file_config.sp_libelles.loyer_mensuel.label). */
+  loyerLabel?: string | null;
 }
 
 /** Tableaux SP qui mélangent plusieurs catégories (télécom, matériel, ligne de remise). */
