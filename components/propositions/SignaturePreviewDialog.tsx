@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FileText, Loader2, RotateCcw, Upload } from 'lucide-react';
+import { ChevronDown, Download, FileText, Loader2, RotateCcw, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -57,6 +57,7 @@ function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<P
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const base = `/api/propositions/${propositionId}/signature/preview`;
   const query = useMemo(
@@ -155,23 +156,45 @@ function PreviewBody({ propositionId, provider, spVariantId, documents }: Omit<P
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild type="button" variant="outline" size="sm">
-          <a href={`${wordBase}?${wordParams({ document: active })}`} download>
-            <Download className="h-4 w-4" /> Télécharger le Word
-          </a>
-        </Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Remplacer par ma version corrigée
-        </Button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          className="hidden"
-          onChange={(e) => { const file = e.target.files?.[0]; if (file) void upload(file); }}
-        />
-        <p className="text-xs text-gray-500">Corrigez la mise en page dans Word, gardez les repères {'{{Signature…}}'}, puis réimportez le fichier.</p>
+      <div>
+        <button
+          type="button"
+          onClick={() => setHelpOpen((v) => !v)}
+          aria-expanded={helpOpen}
+          className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
+        >
+          Une mise en page à corriger ? Cliquez ici.
+          <ChevronDown className={cn('h-4 w-4 transition-transform', helpOpen && 'rotate-180')} />
+        </button>
+        {helpOpen && (
+          <div className="mt-2 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+            <p className="text-xs text-gray-600">
+              Un tableau coupé entre deux pages ou un grand blanc ? Vous pouvez retoucher le document dans Word, puis le renvoyer ici : c’est cette version corrigée qui sera envoyée en signature.
+            </p>
+            <ol className="list-decimal space-y-1 pl-5 text-xs text-gray-700">
+              <li>Téléchargez le document Word.</li>
+              <li>Corrigez la mise en page dans Word, et laissez les repères {'{{Signature…}}'} à leur place.</li>
+              <li>Enregistrez, puis importez votre fichier corrigé : l’aperçu se met à jour.</li>
+            </ol>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild type="button" variant="outline" size="sm">
+                <a href={`${wordBase}?${wordParams({ document: active })}`} download>
+                  <Download className="h-4 w-4" /> Télécharger le Word
+                </a>
+              </Button>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Remplacer par ma version corrigée
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="hidden"
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) void upload(file); }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {corrected[active] && (
