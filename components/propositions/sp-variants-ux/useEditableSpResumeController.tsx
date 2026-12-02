@@ -51,6 +51,7 @@ import {
   calculerMontantFinance,
   DEFAULT_CONFIG_LOYER,
   LOYER_MANUEL_QUESTION_ID,
+  REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID,
 } from '@/lib/sp/calculLoyer';
 import { synchroniserMargeAuto } from '@/lib/sp/calculMargeAuto';
 import {
@@ -1074,6 +1075,15 @@ export function useEditableSpResumeController({
     }
   };
 
+  const handleUpdateRemiseMoisOfferts = (amount: number | null) => {
+    const next = reponses.filter((r) => r.question_id !== REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID);
+    if (amount != null) {
+      if (!Number.isFinite(amount) || amount < 0) return;
+      next.push({ question_id: REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID, valeur: amount.toFixed(2) });
+    }
+    applyReponsesUpdate(next);
+  };
+
   // Durée d'engagement : override explicite du panier (réponse réservée sp_duree_mois),
   // recalcule automatiquement loyer, mois offerts, remise et marge via calculateCartSummary.
   const handleUpdateDuree = (months: number | null) => {
@@ -1251,6 +1261,7 @@ export function useEditableSpResumeController({
         loyerMensuel,
         spConfigLoyer?.mode_total_mensuel,
         spLibelles,
+        { afficherRemiseMoisOffertsNulle: modeDirect },
       ),
     [
       abosTotal,
@@ -1274,6 +1285,7 @@ export function useEditableSpResumeController({
       montantAnneeLissee,
       montantFinance,
       spLibelles,
+      modeDirect,
     ],
   );
 
@@ -1642,6 +1654,7 @@ export function useEditableSpResumeController({
     loyerModifiable,
     handleUpdateMarge,
     handleUpdateLoyerManuel,
+    handleUpdateRemiseMoisOfferts,
     handleUpdateDuree,
     dureeOverrideActif,
     dureeOptions,
@@ -3007,6 +3020,7 @@ export function SpInteractiveCartAndChecklist({
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [addingInCart, setAddingInCart] = useState(false);
   const [cartSearch, setCartSearch] = useState('');
+  const [remiseMoisOffertsDraft, setRemiseMoisOffertsDraft] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loyerSectionRef = useRef<HTMLDivElement | null>(null);
   const loyerDetailsRef = useRef<HTMLDetailsElement | null>(null);
@@ -3060,6 +3074,8 @@ export function SpInteractiveCartAndChecklist({
     const isEditableLoyerRow = row.key === 'loyer_mensuel' && ctrl.loyerModifiable && ctrl.cart.loyer != null;
     const isEditableMargeRow = row.key === 'marge' && !ctrl.autoMargeMode;
     const isEditableIndemRow = row.key === 'indemnites' && ctrl.visible('indemnites');
+    const isEditableRemiseRow = row.key === 'remise_mois_offert' && ctrl.modeDirect;
+    const remiseCalculee = isEditableRemiseRow ? ctrl.cart.remiseMoisOffertCalculee : undefined;
     const loyerCalcule = ctrl.cart.loyer?.loyer_calcule;
     const isLoyerModified = isEditableLoyerRow && loyerCalcule != null;
     const rowClass = row.detail && !ctrl.modeDirect ? 'pl-2.5 text-[11px] text-slate-500' : 'py-1 text-xs';
@@ -3091,6 +3107,31 @@ export function SpInteractiveCartAndChecklist({
                 />
                 <span className="text-[11px] text-slate-500">€</span>
               </>
+            ) : isEditableRemiseRow && remiseMoisOffertsDraft != null ? (
+              <input
+                autoFocus
+                aria-label={row.label}
+                type="number"
+                min={0}
+                step={0.01}
+                value={remiseMoisOffertsDraft}
+                onChange={(e) => setRemiseMoisOffertsDraft(e.target.value)}
+                onBlur={(e) => {
+                  const montant = e.currentTarget.valueAsNumber;
+                  if (Number.isFinite(montant) && montant >= 0 && montant !== Number(row.value.toFixed(2))) {
+                    ctrl.handleUpdateRemiseMoisOfferts(montant);
+                  }
+                  setRemiseMoisOffertsDraft(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                  if (e.key === 'Escape') setRemiseMoisOffertsDraft(null);
+                }}
+                className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
+              />
             ) : isEditableLoyerRow && ctrl.editingLoyer ? (
               <input
                 autoFocus
@@ -3161,6 +3202,16 @@ export function SpInteractiveCartAndChecklist({
                 <Pencil className="w-3 h-3" />
               </button>
             )}
+            {isEditableRemiseRow && remiseMoisOffertsDraft == null && (
+              <button
+                type="button"
+                onClick={() => setRemiseMoisOffertsDraft(row.value.toFixed(2))}
+                title="Modifier la remise mois offerts"
+                className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+              >
+                <Pencil className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
           </span>
         </div>
         {isLoyerModified && loyerCalcule != null && (
@@ -3170,6 +3221,19 @@ export function SpInteractiveCartAndChecklist({
               type="button"
               onClick={() => ctrl.handleUpdateLoyerManuel(null)}
               className="underline hover:text-blue-800 font-medium"
+            >
+              Rétablir
+            </button>
+          </div>
+        )}
+        {remiseCalculee != null && remiseMoisOffertsDraft == null && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-blue-600 mt-0.5">
+            <span>Calcul automatique {formatEuroValue(remiseCalculee)}</span>
+            <button
+              type="button"
+              aria-label="Rétablir le calcul automatique de la remise mois offerts"
+              onClick={() => ctrl.handleUpdateRemiseMoisOfferts(null)}
+              className="cursor-pointer underline hover:text-blue-800 font-medium"
             >
               Rétablir
             </button>

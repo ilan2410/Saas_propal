@@ -9,7 +9,7 @@ import { buildSolutionProposeeLines } from './buildExportSaSpData';
 import { orderProductsByPreference } from './productTableOrder';
 import { repairSpCompletesFromQuestionnaire } from './repairSpCompletes';
 import { buildSpWordData } from '@/lib/generators/sp-word-data';
-import { calculerBaseLoyer, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_BAREME, DEFAULT_CONFIG_LOYER } from './calculLoyer';
+import { calculerBaseLoyer, calculerLoyer, formatEuro, resolveTotalMensuelFinal, DEFAULT_BAREME, DEFAULT_CONFIG_LOYER, REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID } from './calculLoyer';
 import { calculerPrixRemiseProduit, getEligibleDiscountProducts, resolveRemiseProduit } from './evaluateDiscountRules';
 
 function product(
@@ -430,6 +430,42 @@ describe('Durée d’engagement du panier SP', () => {
 });
 
 describe('calculateCartSummary — mois offerts', () => {
+  const catalogueDirect = [
+    product('mensuel', 'Abonnements', 'fixe', 'mensuel', 50),
+    product('ponctuel', 'Matériel', 'equipement', 'unique', 1000),
+  ];
+  const produitsDirect = catalogueDirect.map(({ id }) => ({ question_id: `manual_${id}`, valeur: id }));
+
+  it.each([
+    { saisie: '123,45', remise: 123.45, base: 1123.45, loyer: 24 },
+    { saisie: '0', remise: 0, base: 1000, loyer: 21 },
+  ])('reprend la remise enregistrée ($saisie €) dans le loyer et les données générées', ({ saisie, remise, base, loyer }) => {
+    const reponses = [...produitsDirect, { question_id: REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID, valeur: saisie }];
+    const cart = calculateCartSummary(reponses, [], catalogueDirect, {}, DEFAULT_CONFIG_LOYER, undefined, undefined, true);
+    expect(cart).toMatchObject({
+      remiseMoisOffert: remise, remiseMoisOffertCalculee: 900, baseLoyer: base,
+      loyer: { loyer_mensuel: loyer, mois_offerts: 18 },
+    });
+    const sp = repairSpCompletesFromQuestionnaire(null, reponses, [], catalogueDirect, {}, DEFAULT_CONFIG_LOYER,
+      undefined, undefined, undefined, undefined, { allowEmptyCart: true, modeDirect: true });
+    expect(sp?.sp_remise_mois_offert).toBe(formatEuro(remise));
+    expect(sp?.sp_loyer_mensuel).toBe(formatEuro(loyer));
+  });
+
+  it('revient au barème sans remise manuelle valide et respecte la désactivation du financement', () => {
+    const invalide = [...produitsDirect, { question_id: REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID, valeur: '-10' }];
+    const manuelle = [...produitsDirect, { question_id: REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID, valeur: '100' }];
+    for (const reponses of [produitsDirect, invalide]) {
+      const cart = calculateCartSummary(reponses, [], catalogueDirect, {}, DEFAULT_CONFIG_LOYER, undefined, undefined, true);
+      expect(cart).toMatchObject({ remiseMoisOffert: 900, baseLoyer: 1900 });
+      expect(cart.remiseMoisOffertCalculee).toBeUndefined();
+    }
+    const config = { ...DEFAULT_CONFIG_LOYER, mois_offerts_actifs: false };
+    const cart = calculateCartSummary(manuelle, [], catalogueDirect, {}, config, undefined, undefined, true);
+    expect(cart).toMatchObject({ remiseMoisOffert: 900, baseLoyer: 1000 });
+    expect(cart.remiseMoisOffertCalculee).toBeUndefined();
+  });
+
   it('multiplie le total des abonnements mensuels par le nombre de mois offerts', () => {
     const catalogue = [
       product('mensuel', 'Abonnements', 'fixe', 'mensuel', 162.4),

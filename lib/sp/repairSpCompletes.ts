@@ -559,7 +559,8 @@ export function repairSpCompletesFromQuestionnaire(
     sp_total_fas: cart.fas > 0 ? formatEuro(cart.fas) : undefined,
     sp_total_installation: cart.installations > 0 ? formatEuro(cart.installations) : baseSp.sp_total_installation,
     sp_total_indemnites: cart.indemnites > 0 ? formatEuro(cart.indemnites) : (allowEmptyCart ? undefined : baseSp.sp_total_indemnites),
-    sp_remise_mois_offert: cart.remiseMoisOffert > 0 ? formatEuro(cart.remiseMoisOffert) : (allowEmptyCart ? undefined : baseSp.sp_remise_mois_offert),
+    sp_remise_mois_offert: cart.remiseMoisOffert > 0 || cart.remiseMoisOffertCalculee != null
+      ? formatEuro(cart.remiseMoisOffert) : (allowEmptyCart ? undefined : baseSp.sp_remise_mois_offert),
     sp_total_remise: remiseBreakdown.total > 0.005 ? formatEuro(-remiseBreakdown.total) : (allowEmptyCart ? undefined : baseSp.sp_total_remise),
     sp_remise_fixe: remiseBreakdown.fixe > 0.005 ? formatEuro(-remiseBreakdown.fixe) : (allowEmptyCart ? undefined : baseSp.sp_remise_fixe),
     sp_remise_mobile: remiseBreakdown.mobile > 0.005 ? formatEuro(-remiseBreakdown.mobile) : (allowEmptyCart ? undefined : baseSp.sp_remise_mobile),

@@ -15,6 +15,7 @@ import {
   calculerLoyer,
   appliquerLoyerManuel,
   lireLoyerManuel,
+  lireRemiseMoisOffertsManuelle,
   resolveTotalMensuelFinal,
   DEFAULT_CONFIG_LOYER,
   type ResultatLoyer,
@@ -61,6 +62,8 @@ export interface SpCartSummary {
   autresPonctuels: number;
   totalPonctuel: number;
   remiseMoisOffert: number;
+  /** Montant issu du barème lorsque la remise en euros a été modifiée. */
+  remiseMoisOffertCalculee?: number;
   indemnites: number;
   marge: number;
   margeErreur?: string | null;
@@ -720,7 +723,9 @@ export function calculateCartSummary(
       : reponses,
     donneesExtraites, catalogue, { modeDirect, panier: lines },
   );
-  const remisePourCalculLoyer = abos.totalMensuel * moisOfferts;
+  const remiseMoisOffertCalculee = abos.totalMensuel * moisOfferts;
+  const remiseMoisOffertManuelle = lireRemiseMoisOffertsManuelle(reponses, config);
+  const remiseMoisOffert = remiseMoisOffertManuelle ?? remiseMoisOffertCalculee;
 
   const indemnites = resolveIndemnites(reponses, questions, donneesExtraites);
 
@@ -733,7 +738,7 @@ export function calculateCartSummary(
     installations,
     fas,
     autres_ponctuels: autresPonctuels,
-    mois_offerts: remisePourCalculLoyer,
+    mois_offerts: remiseMoisOffert,
     indemnites,
     marge,
     annee_lissee: calculerMontantAnneeLissee(abos.totalMensuel, config.multiplicateur_annee_lissee),
@@ -751,7 +756,7 @@ export function calculateCartSummary(
   if (config.widget_marge?.mode === 'automatique') {
     const resultat = calculerMargeAuto({
       totalPonctuel,
-      remiseMoisOffert: remisePourCalculLoyer,
+      remiseMoisOffert,
       indemnites,
       baseLoyer: baseCalculLoyer,
       loyer,
@@ -768,8 +773,6 @@ export function calculateCartSummary(
       }
     }
   }
-  // La remise "mois offerts" porte sur le total des abonnements mensuels, pas sur le loyer calculé.
-  const remiseMoisOffert = remisePourCalculLoyer;
   const baseLoyer = baseCalculLoyer;
   const totalMensuelFinal = resolveTotalMensuelFinal(
     abos.totalMensuel,
@@ -810,6 +813,7 @@ export function calculateCartSummary(
     autresPonctuels,
     totalPonctuel,
     remiseMoisOffert,
+    ...(remiseMoisOffertManuelle != null ? { remiseMoisOffertCalculee } : {}),
     indemnites,
     marge,
     margeErreur,

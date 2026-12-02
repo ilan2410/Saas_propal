@@ -92,4 +92,14 @@ describe('résumé SP de la fiche proposition', () => {
     expect(rows.find((row) => row.key === 'marge')?.value).toBe(0);
     expect(rows.find((row) => row.key === 'loyer_mensuel')?.value).toBe(0);
   });
+
+  it('affiche une remise nulle en mode direct si son libellé est visible', () => {
+    const amounts = { remise_mois_offert: 0 };
+    const options = { afficherRemiseMoisOffertsNulle: true };
+    expect(buildSpResumeBreakdown(amounts, null, 'separe')).toEqual([]);
+    expect(buildSpResumeBreakdown(amounts, null, 'separe', undefined, options)).toEqual([
+      { key: 'remise_mois_offert', label: 'Remise mois offert', value: 0, section: 'loyer' },
+    ]);
+    expect(buildSpResumeBreakdown(amounts, null, 'separe', { remise_mois_offert: { visible: false } }, options)).toEqual([]);
+  });
 });
