@@ -10,6 +10,7 @@ import type { OrgContext } from '@/lib/auth/org-context';
 import { preparePropositionGeneration } from '@/lib/generators/prepare-proposition';
 import { renderWordPropositionFromTemplate, wordPropositionFileName } from '@/lib/generators/word-proposition';
 import { applySignatureTags, type SignaturePlacement } from './signature-tags';
+import { normalizeDocxLayout } from './docx-layout';
 
 export type SignatureTemplate = GenerateOptions['template'] & { secteur?: 'telephonie' | 'bureautique'; nom?: string };
 
@@ -108,7 +109,7 @@ export async function renderSignatureDocuments(
     const rendered = await renderWordPropositionFromTemplate({ ...options, signatureMode: true });
     const tagged = applySignatureTags(rendered);
     placement = tagged.placement ?? 'placeholder';
-    documents.push({ key: 'main', name: wordPropositionFileName(options), buffer: tagged.buffer });
+    documents.push({ key: 'main', name: wordPropositionFileName(options), buffer: normalizeDocxLayout(tagged.buffer) });
   }
 
   for (const annex of annexes) {
@@ -128,7 +129,7 @@ export async function renderSignatureDocuments(
     // les variables ; jamais de bloc « Bon pour accord » automatique.
     const annexRendered = await renderWordPropositionFromTemplate({ ...annexOptions, signatureMode: true });
     const annexTagged = applySignatureTags(annexRendered, { autoBlock: false });
-    documents.push({ key: annex.id, name: wordPropositionFileName(annexOptions), buffer: annexTagged.buffer });
+    documents.push({ key: annex.id, name: wordPropositionFileName(annexOptions), buffer: normalizeDocxLayout(annexTagged.buffer) });
   }
 
   return { documents, placement };
