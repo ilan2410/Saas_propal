@@ -117,6 +117,16 @@ describe('sauts de page forcés', () => {
     expect(convertPageBreakParagraphs(sect + p('S'))).toBe(sect + p('S'));
   });
 
+  it('ne supprime pas le texte situé avant un saut dont le run porte un rPr', () => {
+    const styled = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Gras</w:t></w:r></w:p>';
+    const breakWithProps = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:br w:type="page"/></w:r></w:p>';
+    const out = convertPageBreakParagraphs(styled + p('Milieu') + breakWithProps + p('Suite'));
+    expect(out).toContain('Gras');
+    expect(out).toContain('Milieu');
+    expect(out).not.toContain('w:br');
+    expect(count(out, '<w:pageBreakBefore/>')).toBe(1);
+  });
+
   it('marque un paragraphe vide auto-fermé', () => {
     expect(convertPageBreakParagraphs(BREAK + '<w:p/>')).toBe('<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>');
   });

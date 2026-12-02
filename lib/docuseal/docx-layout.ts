@@ -104,7 +104,7 @@ function topLevelTables(xml: string): TableInfo[] {
 
 // ── Règle 3 : saut de page forcé → « nouvelle page avant » ─────────────────
 
-const PAGE_BREAK_RUN = '<w:r(?:\\s[^>]*)?>(?:<w:rPr>[\\s\\S]*?<\\/w:rPr>)?<w:br w:type="page"\\/><\\/w:r>';
+const PAGE_BREAK_RUN = '<w:r(?:\\s[^>]*)?>(?:<w:rPr>(?:(?!<\\/w:rPr>)[\\s\\S])*<\\/w:rPr>)?<w:br w:type="page"\\/><\\/w:r>';
 // Paragraphe dont l'unique contenu est un ou plusieurs sauts de page (et pas de saut de section).
 const BREAK_PARAGRAPH = `<w:p(?:\\s[^>]*)?>(?:<w:pPr>(?:(?!<\\/w:pPr>|<w:sectPr)[\\s\\S])*<\\/w:pPr>)?(?:${PAGE_BREAK_RUN})+<\\/w:p>`;
 const NEXT_BLOCK_RE = /^\s*(?:<w:p(?=[\s>/])|<w:tbl>)/;
