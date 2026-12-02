@@ -11,6 +11,7 @@ import {
   Circle,
   Gift,
   History,
+  Info,
   Loader2,
   MapPin,
   Pencil,
@@ -36,6 +37,7 @@ import {
   buildLoopLabelsByGroup,
   calculateCartSummary,
   DIRECT_REMISE_PRODUITS_QUESTION_ID,
+  DUREE_SP_QUESTION_ID,
   MANUAL_PRODUCT_PREFIX,
   type CartLine,
 } from '@/lib/sp/calculateCart';
@@ -47,6 +49,7 @@ import { buildSpResumeBreakdown } from '@/lib/sp/spResumeBreakdown';
 import {
   calculerMontantAnneeLissee,
   calculerMontantFinance,
+  DEFAULT_CONFIG_LOYER,
   LOYER_MANUEL_QUESTION_ID,
 } from '@/lib/sp/calculLoyer';
 import { synchroniserMargeAuto } from '@/lib/sp/calculMargeAuto';
@@ -54,6 +57,7 @@ import {
   calculerPrixRemiseProduit,
   getEligibleDiscountProducts,
 } from '@/lib/sp/evaluateDiscountRules';
+import { resolveBaremeFinancement } from '@/lib/sp/evaluateBareme';
 import { isLibelleVisible, resolveLibelle } from '@/lib/sp/libelles';
 import { repairSpCompletesFromQuestionnaire } from '@/lib/sp/repairSpCompletes';
 import { evaluateObjectifsForRender } from '@/lib/sp/evaluateObjectifs';
@@ -1070,6 +1074,41 @@ export function useEditableSpResumeController({
     }
   };
 
+  // Durée d'engagement : override explicite du panier (réponse réservée sp_duree_mois),
+  // recalcule automatiquement loyer, mois offerts, remise et marge via calculateCartSummary.
+  const handleUpdateDuree = (months: number | null) => {
+    const filtered = reponses.filter((r) => r.question_id !== DUREE_SP_QUESTION_ID);
+    if (months == null || !Number.isFinite(months) || months <= 0) {
+      applyReponsesUpdate(filtered);
+    } else {
+      applyReponsesUpdate([
+        ...filtered,
+        { question_id: DUREE_SP_QUESTION_ID, valeur: String(Math.round(months)) },
+      ]);
+    }
+  };
+
+  const dureeOverrideActif = reponses.some((r) => r.question_id === DUREE_SP_QUESTION_ID);
+
+  const baremeFinancement = useMemo(
+    () => resolveBaremeFinancement((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? []),
+    [spConfigLoyer],
+  );
+
+  // Durées proposées = durées du barème de financement (+ la durée courante si hors barème).
+  const dureeOptions = useMemo(() => {
+    const entries: Array<{ duree: number; moisOfferts?: number }> = (
+      baremeFinancement?.taux_durees ?? []
+    )
+      .filter((t) => Number.isFinite(t.duree_mois) && t.duree_mois > 0)
+      .map((t) => ({ duree: t.duree_mois, moisOfferts: t.mois_offerts }));
+    const current = cart.dureeMois;
+    if (current > 0 && !entries.some((e) => e.duree === current)) {
+      entries.push({ duree: current });
+    }
+    return entries.sort((a, b) => a.duree - b.duree);
+  }, [baremeFinancement, cart.dureeMois]);
+
   const handleClientFieldChange = (key: keyof ClientEdit, value: string) => {
     const nextClientEdit: ClientEdit = { ...clientEdit, [key]: value };
     setClientEdit(nextClientEdit);
@@ -1603,6 +1642,9 @@ export function useEditableSpResumeController({
     loyerModifiable,
     handleUpdateMarge,
     handleUpdateLoyerManuel,
+    handleUpdateDuree,
+    dureeOverrideActif,
+    dureeOptions,
     handleApplyManualDiscounts,
     handleRemoveDiscounts,
     handleClientFieldChange,
@@ -1646,6 +1688,38 @@ export type SpResumeController = ReturnType<typeof useEditableSpResumeController
 // ─────────────────────────────────────────────────────────────────────────────
 // Composants UI du Résumé SP
 // ─────────────────────────────────────────────────────────────────────────────
+
+export function CategoryStatusPill({ item }: { item?: SpChecklistItem }) {
+  if (!item) return null;
+  if (item.status === 'warning') {
+    return (
+      <span
+        title={item.hint}
+        className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+      >
+        <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+        Présent en SA → 0 en SP
+      </span>
+    );
+  }
+  if (item.status === 'zero') {
+    return (
+      <span
+        title={item.hint}
+        className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-medium text-blue-800"
+      >
+        <Info className="w-3 h-3 text-blue-600 shrink-0" />
+        À zéro (0)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+      Rempli
+    </span>
+  );
+}
 
 export function SaveStatusBadge({ saveStatus }: { saveStatus: SpResumeController['saveStatus'] }) {
   if (saveStatus === 'idle') return null;
@@ -1723,9 +1797,31 @@ export function CompactTopKpiBanner({
           )}
 
           {ctrl.cart.loyer && (
-            <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full font-medium">
+            <span
+              className={`relative inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 rounded-full font-medium ${
+                ctrl.dureeOptions.length > 1 ? 'pl-2.5 pr-6 py-1' : 'px-2.5 py-1'
+              }`}
+            >
               Engagement <strong>{ctrl.cart.loyer.duree_mois} mois</strong>
               {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+              {ctrl.dureeOptions.length > 1 && (
+                <>
+                  <ChevronDown className="absolute right-2 w-3 h-3 text-slate-500 pointer-events-none" />
+                  <select
+                    value={ctrl.cart.loyer.duree_mois}
+                    onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                    title="Durée d'engagement"
+                    aria-label="Durée d'engagement"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  >
+                    {ctrl.dureeOptions.map((o) => (
+                      <option key={o.duree} value={o.duree}>
+                        {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </span>
           )}
         </div>
@@ -2131,24 +2227,41 @@ export function CategoryProductAdder({
   );
 }
 
-export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController }) {
-  if (
-    !ctrl.visible('indemnites') &&
-    !ctrl.visible('remise_mois_offert') &&
-    !ctrl.visible('marge') &&
-    !(ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && ctrl.cart.loyer) &&
-    ctrl.eligibleDiscountProducts.length === 0
-  ) {
+export type IndemBlockSection = 'indemnites' | 'mois_offerts' | 'marge' | 'loyer' | 'remises_operateur';
+
+export function IndemnitesEtRemisesBlock({
+  ctrl,
+  sections,
+  title,
+  anchorId = 'sp-sec-indemnites',
+}: {
+  ctrl: SpResumeController;
+  /** Restreint le bloc à certaines sections (défaut : toutes). */
+  sections?: IndemBlockSection[];
+  title?: string;
+  anchorId?: string;
+}) {
+  const want = (s: IndemBlockSection) => !sections || sections.includes(s);
+  const loyer = ctrl.cart.loyer;
+  const showIndemnites = want('indemnites') && ctrl.visible('indemnites');
+  const showMoisOfferts = want('mois_offerts') && ctrl.visible('remise_mois_offert');
+  const showMarge = want('marge') && ctrl.visible('marge') && !ctrl.autoMargeMode;
+  const showLoyer =
+    want('loyer') && ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && loyer != null;
+  const showDuree = want('loyer') && ctrl.dureeOptions.length > 0;
+  const showRemises = want('remises_operateur') && ctrl.eligibleDiscountProducts.length > 0;
+
+  if (!showIndemnites && !showMoisOfferts && !showMarge && !showLoyer && !showDuree && !showRemises) {
     return null;
   }
 
   return (
-    <div id="sp-sec-indemnites" className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-24">
+    <div id={anchorId} className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-24">
       <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h3 className="font-semibold text-slate-900 text-sm">Indemnités, remises &amp; ajustements</h3>
+          <h3 className="font-semibold text-slate-900 text-sm">{title ?? 'Indemnités, remises & ajustements'}</h3>
           {ctrl.modeRemisesOperateur === 'manuel' &&
-            ctrl.eligibleDiscountProducts.length > 0 &&
+            showRemises &&
             !ctrl.hasAppliedDiscounts && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                 <AlertTriangle className="w-3 h-3" />
@@ -2156,7 +2269,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
               </span>
             )}
         </div>
-        {ctrl.modeDirect && ctrl.visible('indemnites') && (
+        {ctrl.modeDirect && showIndemnites && (
           <SpIndemniteWidget
             inline
             spLibelles={ctrl.spLibelles}
@@ -2173,7 +2286,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
       </div>
 
       <div className="divide-y divide-slate-100">
-        {ctrl.visible('indemnites') && (
+        {showIndemnites && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">{ctrl.lbl('indemnites')}</span>
             <div className="flex items-center gap-1.5">
@@ -2193,7 +2306,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('remise_mois_offert') && (
+        {showMoisOfferts && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">
               {ctrl.lbl('remise_mois_offert')}
@@ -2205,7 +2318,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('marge') && !ctrl.autoMargeMode && (
+        {showMarge && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">{ctrl.lbl('marge')}</span>
             <div className="flex items-center gap-1.5">
@@ -2224,13 +2337,48 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && ctrl.cart.loyer && (
+        {showDuree && (
+          <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+            <div className="min-w-0">
+              <span className="text-slate-600">Durée d&apos;engagement</span>
+              {loyer && (
+                <span className="ml-2 text-xs text-blue-600">
+                  ({loyer.trimestres} trim. · {loyer.mois_offerts} mois offerts)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={loyer?.duree_mois ?? ctrl.cart.dureeMois}
+                onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                {ctrl.dureeOptions.map((o) => (
+                  <option key={o.duree} value={o.duree}>
+                    {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                  </option>
+                ))}
+              </select>
+              {ctrl.dureeOverrideActif && (
+                <button
+                  type="button"
+                  onClick={() => ctrl.handleUpdateDuree(null)}
+                  className="text-xs text-blue-600 underline hover:text-blue-800"
+                >
+                  Rétablir
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showLoyer && loyer && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <div className="min-w-0">
               <span className="text-slate-600">{ctrl.lbl('loyer_mensuel')}</span>
-              {ctrl.cart.loyer.loyer_calcule != null && (
+              {loyer.loyer_calcule != null && (
                 <span className="ml-2 text-xs text-blue-600">
-                  (calculé : {formatEuroValue(ctrl.cart.loyer.loyer_calcule)})
+                  (calculé : {formatEuroValue(loyer.loyer_calcule)})
                 </span>
               )}
             </div>
@@ -2239,7 +2387,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
                 type="number"
                 min={0}
                 step={0.01}
-                value={Math.round(ctrl.cart.loyer.loyer_mensuel * 100) / 100}
+                value={Math.round(loyer.loyer_mensuel * 100) / 100}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
                   if (Number.isFinite(v) && v >= 0) ctrl.handleUpdateLoyerManuel(v);
@@ -2247,7 +2395,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
                 className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
               <span className="text-sm font-semibold text-slate-700">€/mois</span>
-              {ctrl.cart.loyer.loyer_calcule != null && (
+              {loyer.loyer_calcule != null && (
                 <button
                   type="button"
                   onClick={() => ctrl.handleUpdateLoyerManuel(null)}
@@ -2260,7 +2408,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.modeRemisesOperateur === 'manuel' && ctrl.eligibleDiscountProducts.length > 0 && (
+        {ctrl.modeRemisesOperateur === 'manuel' && showRemises && (
           <div className="p-4 space-y-3 bg-emerald-50/30">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -2391,7 +2539,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.modeRemisesOperateur === 'automatique' && ctrl.eligibleDiscountProducts.length > 0 && (
+        {ctrl.modeRemisesOperateur === 'automatique' && showRemises && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm bg-emerald-50/40">
             <span className="text-emerald-800 font-medium">
               Remises opérateur ({ctrl.eligibleDiscountProducts.length} produit
@@ -2871,9 +3019,31 @@ export function SpInteractiveCartAndChecklist({
               <span className="text-xs font-normal text-slate-300 ml-1">/mois</span>
             </p>
             {ctrl.cart.loyer && (
-              <p className="text-[11px] text-slate-300 mt-1">
+              <p
+                className={`relative inline-flex items-center text-[11px] text-slate-300 mt-1 ${
+                  ctrl.dureeOptions.length > 1 ? 'pr-3.5' : ''
+                }`}
+              >
                 Engagement {ctrl.cart.loyer.duree_mois} mois
                 {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+                {ctrl.dureeOptions.length > 1 && (
+                  <>
+                    <ChevronDown className="absolute right-0 w-3 h-3 pointer-events-none" />
+                    <select
+                      value={ctrl.cart.loyer.duree_mois}
+                      onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                      title="Durée d'engagement"
+                      aria-label="Durée d'engagement"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    >
+                      {ctrl.dureeOptions.map((o) => (
+                        <option key={o.duree} value={o.duree}>
+                          {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </p>
             )}
           </div>

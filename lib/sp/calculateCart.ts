@@ -205,6 +205,9 @@ export const MANUAL_PRODUCT_PREFIX = 'manual_';
 /** Question ID réservé pour les remises opérateur appliquées depuis le Résumé SP / Mode direct. */
 export const DIRECT_REMISE_PRODUITS_QUESTION_ID = 'prix_remise_panier_sp';
 
+/** Question ID réservé pour la durée d'engagement choisie depuis le panier SP / Résumé SP. */
+export const DUREE_SP_QUESTION_ID = 'sp_duree_mois';
+
 // ── Numéros de boucle (labels par itération) ─────────────────────────
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -700,6 +703,13 @@ export function calculateCartSummary(
       const v = match ? Number(match[0].replace(',', '.')) : NaN;
       if (Number.isFinite(v) && v > 0) dureeMois = v;
     }
+  }
+  // Override explicite saisi dans le panier SP / Résumé SP (prioritaire sur la
+  // question liée et la durée par défaut, même logique que sp_marge_calculee).
+  const dureeSpRep = reponses.find((r) => r.question_id === DUREE_SP_QUESTION_ID);
+  if (dureeSpRep) {
+    const v = Number(dureeSpRep.valeur);
+    if (Number.isFinite(v) && v > 0) dureeMois = v;
   }
   // 5. Composantes additionnelles : remise mois offert, indemnités, marge
   const questionMargeIds = questions.filter((q) => q.affichage === 'marge').map((q) => q.id);

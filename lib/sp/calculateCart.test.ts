@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogueCategorie, CatalogueProduit, SpConfigRemises, SpGroupeConditions, SpQuestion, SuggestionsSpCompletes } from '@/types';
-import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID } from './calculateCart';
+import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID, DUREE_SP_QUESTION_ID } from './calculateCart';
 import { evaluateGroupes } from './evaluateConditions';
 import { evaluateObjectifsForRender } from './evaluateObjectifs';
 import { renderClauses } from './renderClauses';
@@ -386,6 +386,46 @@ describe('calculateCartSummary — quantités des options', () => {
       { produitId: parent.id, quantite: 1 },
       { produitId: option.id, quantite: 1 },
     ]);
+  });
+});
+
+describe('Durée d’engagement du panier SP', () => {
+  const fibre = product('fibre', 'Fibre', 'internet', 'mensuel', 50);
+  const catalogue = [fibre];
+  const reponses = [{ question_id: 'manual_fibre', valeur: fibre.id }];
+
+  it('utilise la durée par défaut sans override', () => {
+    const cart = calculateCartSummary(reponses, [], catalogue, {}, DEFAULT_CONFIG_LOYER, undefined, undefined, true);
+    expect(cart.dureeMois).toBe(63);
+    expect(cart.loyer).toMatchObject({ duree_mois: 63, taux_utilise: 0.063, trimestres: 21, mois_offerts: 18 });
+  });
+
+  it('l’override sp_duree_mois pilote le loyer, les mois offerts et les trimestres', () => {
+    const cart = calculateCartSummary(
+      [...reponses, { question_id: DUREE_SP_QUESTION_ID, valeur: '48' }],
+      [], catalogue, {}, DEFAULT_CONFIG_LOYER, undefined, undefined, true,
+    );
+    expect(cart.dureeMois).toBe(48);
+    expect(cart.loyer).toMatchObject({ duree_mois: 48, taux_utilise: 0.081, trimestres: 16, mois_offerts: 18 });
+  });
+
+  it('l’override est prioritaire sur la question liée à la durée', () => {
+    const dureeQuestion = question('duree');
+    const config = {
+      ...DEFAULT_CONFIG_LOYER,
+      duree_depends_question: true,
+      duree_question_id: 'duree',
+    };
+    const cart = calculateCartSummary(
+      [
+        ...reponses,
+        { question_id: 'duree', valeur: '36' },
+        { question_id: DUREE_SP_QUESTION_ID, valeur: '48' },
+      ],
+      [dureeQuestion], catalogue, {}, config, undefined, undefined, true,
+    );
+    expect(cart.dureeMois).toBe(48);
+    expect(cart.loyer?.taux_utilise).toBe(0.081);
   });
 });
 
