@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import PizZip from 'pizzip';
 import { PDFParse } from 'pdf-parse';
-import { convertPageBreakParagraphs, keepSmallTablesTogether, makeRowsUnsplittable } from '../lib/docuseal/docx-layout.ts';
+import { convertPageBreakParagraphs, keepSmallTablesTogether, makeRowsUnsplittable } from '../lib/docuseal/docx-layout';
 
 const NEAR_EMPTY_CHARS = 80;
 const HOSTS = { eu: 'https://api.docuseal.eu', us: 'https://api.docuseal.com' } as const;
