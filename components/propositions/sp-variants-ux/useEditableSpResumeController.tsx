@@ -3070,6 +3070,13 @@ export function SpInteractiveCartAndChecklist({
     ctrl.setEditingMargeHero(false);
   };
 
+  const commitRemiseMoisOfferts = (montant: number, montantActuel: number) => {
+    if (Number.isFinite(montant) && montant >= 0 && montant.toFixed(2) !== montantActuel.toFixed(2)) {
+      ctrl.handleUpdateRemiseMoisOfferts(montant);
+    }
+    setRemiseMoisOffertsDraft(null);
+  };
+
   const renderBreakdownRow = (row: SpResumeBreakdownRow) => {
     const isEditableLoyerRow = row.key === 'loyer_mensuel' && ctrl.loyerModifiable && ctrl.cart.loyer != null;
     const isEditableMargeRow = row.key === 'marge' && !ctrl.autoMargeMode;
@@ -3116,17 +3123,11 @@ export function SpInteractiveCartAndChecklist({
                 step={0.01}
                 value={remiseMoisOffertsDraft}
                 onChange={(e) => setRemiseMoisOffertsDraft(e.target.value)}
-                onBlur={(e) => {
-                  const montant = e.currentTarget.valueAsNumber;
-                  if (Number.isFinite(montant) && montant >= 0 && montant !== Number(row.value.toFixed(2))) {
-                    ctrl.handleUpdateRemiseMoisOfferts(montant);
-                  }
-                  setRemiseMoisOffertsDraft(null);
-                }}
+                onBlur={(e) => commitRemiseMoisOfferts(e.currentTarget.valueAsNumber, row.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    e.currentTarget.blur();
+                    commitRemiseMoisOfferts(e.currentTarget.valueAsNumber, row.value);
                   }
                   if (e.key === 'Escape') setRemiseMoisOffertsDraft(null);
                 }}

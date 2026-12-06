@@ -594,7 +594,7 @@ export function SpGuidedWizard({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) handleClose();
       }}
@@ -603,7 +603,7 @@ export function SpGuidedWizard({
         role="dialog"
         aria-modal="true"
         aria-labelledby="guided-wizard-title"
-        className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl"
+        className="flex max-h-[97vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl"
       >
         {/* En-tête : titre + progression */}
         <div className="border-b border-slate-200 bg-white px-5 pt-4 pb-3 shrink-0">
@@ -622,14 +622,17 @@ export function SpGuidedWizard({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              aria-label="Fermer le mode guidé"
-              onClick={handleClose}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <SaveStatusBadge saveStatus={ctrl.saveStatus} />
+              <button
+                type="button"
+                aria-label="Fermer le mode guidé"
+                onClick={handleClose}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
           {/* Pastilles d'étapes (cliquables pour revenir en arrière / naviguer) */}
@@ -671,6 +674,55 @@ export function SpGuidedWizard({
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
           <div ref={contentRef} className="min-h-0 overflow-y-auto p-5 lg:col-span-8">
             {stepContent()}
+
+            {/* Navigation de l'étape : sous la carte, épinglée en bas quand le contenu déborde */}
+            <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+              <div>
+                {currentIdx > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => goTo(currentIdx - 1)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    Étape {currentIdx} : {steps[currentIdx - 1].label}
+                  </button>
+                ) : (
+                  <span />
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {!isRecap && (
+                  <button
+                    type="button"
+                    onClick={() => goTo(currentIdx + 1)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                  >
+                    Passer cette étape
+                  </button>
+                )}
+                {isLast ? (
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Terminer
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => goTo(currentIdx + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors"
+                  >
+                    {currentIdx === steps.length - 2 ? 'Voir le récapitulatif' : 'Suivant'}
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
           <div className="min-h-0 overflow-y-auto border-t border-slate-200 bg-slate-100/60 p-4 lg:col-span-4 lg:border-t-0 lg:border-l">
             <SpInteractiveCartAndChecklist
@@ -678,66 +730,6 @@ export function SpGuidedWizard({
               onSelectChecklistItem={handleChecklistSelect}
               saHighlightCategories={step.saCats}
             />
-          </div>
-        </div>
-
-        {/* Pied : navigation + total temps réel */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3 shrink-0">
-          <div>
-            {currentIdx > 0 ? (
-              <button
-                type="button"
-                onClick={() => goTo(currentIdx - 1)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                Étape {currentIdx} : {steps[currentIdx - 1].label}
-              </button>
-            ) : (
-              <span />
-            )}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <SaveStatusBadge saveStatus={ctrl.saveStatus} />
-            <span className="hidden sm:inline text-xs text-slate-500">
-              Total SP :{' '}
-              <strong className="text-slate-900 tabular-nums">
-                {formatEuroValue(ctrl.totalMensuelFinal)}
-              </strong>
-              /mois
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {!isRecap && (
-              <button
-                type="button"
-                onClick={() => goTo(currentIdx + 1)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-              >
-                Passer cette étape
-              </button>
-            )}
-            {isLast ? (
-              <button
-                type="button"
-                onClick={handleClose}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Terminer
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => goTo(currentIdx + 1)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors"
-              >
-                {currentIdx === steps.length - 2 ? 'Voir le récapitulatif' : 'Suivant'}
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            )}
           </div>
         </div>
       </div>
