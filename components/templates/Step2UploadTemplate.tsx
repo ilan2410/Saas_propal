@@ -365,6 +365,11 @@ const VARIABLE_HELP: Record<string, { label: string; description: string; exampl
     description: 'Numéro SIRET de l’entreprise cliente.',
     example: '12345678900012',
   },
+  'client.siren': {
+    label: 'SIREN',
+    description: 'Numéro SIREN de l’entreprise cliente (9 premiers chiffres du SIRET).',
+    example: '123456789',
+  },
   'client.ape': {
     label: 'Code APE',
     description: 'Code d’activité principale de l’entreprise.',
@@ -546,7 +551,7 @@ export function Step2UploadTemplate({
   ];
 
   const excelMapperFields = Array.from(
-    new Set([...((templateData.champs_actifs ?? []) as string[]), 'sa_operateur_telephonique', ...spSimpleFieldKeys, ...ENTREPRISE_VARS.map(v => v.key)])
+    new Set([...((templateData.champs_actifs ?? []) as string[]), 'sa_operateur_telephonique', 'client.siren', ...spSimpleFieldKeys, ...ENTREPRISE_VARS.map(v => v.key)])
   );
   const excelMapperArrayFields: ArrayFieldDefinition[] = [...arrayFields, ...spArrayDefs].map(withTableTotalField);
 
@@ -2123,7 +2128,7 @@ export function Step2UploadTemplate({
 
             {/* Liste des champs */}
             <div id="btn-copy-variable" className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {Array.from(new Set([...champsSimples, 'sa_operateur_telephonique'])).map((field) => {
+              {Array.from(new Set([...champsSimples, 'sa_operateur_telephonique', 'client.siren'])).map((field) => {
                 const token = `{{${field}}}`;
                 const copied = copiedKeys[token] !== undefined;
                 const help = getVariableHelp(field);

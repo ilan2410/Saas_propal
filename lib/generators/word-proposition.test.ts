@@ -48,7 +48,7 @@ describe('generatePropositionFile Word', () => {
       } as SuggestionsSpCompletes,
     });
     const xml = new PizZip(Buffer.from(upload.mock.calls[0][1])).file('word/document.xml')!.asText();
-    expect(xml).toMatch(/Abonnements mobiles 100,00.*Loyer mensuel 30,00.*Remises -20,00.*110,00/);
+    expect(xml).toMatch(/Abonnements mobiles 100,00.*Loyer matériel 30,00.*Remises -20,00.*110,00/);
   });
 
   it.each([false, true])('rend le tableau Word SA et son total existant (remises séparées : %s)', async (avecRemises) => {

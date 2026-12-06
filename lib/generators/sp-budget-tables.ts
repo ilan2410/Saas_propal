@@ -14,6 +14,8 @@ export interface SpBudgetDisplay {
   order?: SpOrderItem[] | null;
   /** `categorie` : une ligne de remise juste après chaque catégorie ; `separees` : une ligne « Remises ». */
   remisesMode?: SpRemisesMode | null;
+  /** Libellé personnalisé de la ligne loyer (file_config.sp_libelles.loyer_mensuel.label). */
+  loyerLabel?: string | null;
 }
 
 function cents(value: unknown): number | undefined {
@@ -57,6 +59,9 @@ export function buildSpBudgetTables(
   const loyer = cart ? cents(cart.loyer?.loyer_mensuel) : cents(sp.sp_loyer_mensuel);
   const totalEnregistre = cents(sp.sp_total_mensuel_final);
   const modeSepare = modeTotalMensuel === 'separe';
+  // Même logique que le récapitulatif éditable : libellé personnalisé > « Loyer matériel »
+  // en mode séparé > « Loyer mensuel ».
+  const designations = { ...categories, loyer: display.loyerLabel?.trim() || (modeSepare ? 'Loyer matériel' : categories.loyer) };
   const inclureAbonnements = loyer === undefined || (
     !cart && totalEnregistre !== undefined
       ? totalEnregistre !== loyer || (modeSepare && cents(sp.sp_total_recurrent) === 0)
@@ -115,15 +120,15 @@ export function buildSpBudgetTables(
   const format = (rows: { designation: string; montant: number }[]) => rows
     .filter(({ montant }) => montant !== 0)
     .map(({ designation, montant }) => ({ designation, prix_mensuel_ht: formatEuro(montant / 100) }));
-  const avantRemise = (category: Category) => ({ designation: categories[category], montant: rows[category].net + rows[category].remise });
+  const avantRemise = (category: Category) => ({ designation: designations[category], montant: rows[category].net + rows[category].remise });
   return {
     totalMensuel: total === undefined ? '' : formatEuro(total / 100),
-    sp_synthese_categories: format(categoryItems.map((category) => ({ designation: categories[category], montant: rows[category].net }))),
+    sp_synthese_categories: format(categoryItems.map((category) => ({ designation: designations[category], montant: rows[category].net }))),
     sp_synthese_categories_avec_remises: format(display.remisesMode === 'categorie'
       ? categoryItems.flatMap((category) => [
           avantRemise(category),
           {
-            designation: `Remises ${categories[category].charAt(0).toLowerCase()}${categories[category].slice(1)}`,
+            designation: `Remises ${designations[category].charAt(0).toLowerCase()}${designations[category].slice(1)}`,
             montant: -rows[category].remise,
           },
         ])

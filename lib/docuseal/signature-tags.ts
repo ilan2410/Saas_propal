@@ -133,3 +133,17 @@ export function previewSignatureLabels(docx: Uint8Array): Uint8Array {
   }
   return zip.generate({ type: 'uint8array', compression: 'DEFLATE' });
 }
+
+/**
+ * Indique si le document contient déjà une zone de signature DocuSeal (cas d'un Word
+ * téléchargé puis corrigé par le client). Le texte est relu hors balises XML : Word
+ * coupe parfois une balise {{…}} en plusieurs morceaux de texte.
+ */
+export function hasSignatureTag(docx: Uint8Array): boolean {
+  const zip = new PizZip(docx);
+  return Object.keys(zip.files).some((name) => {
+    if (!PART_PATTERN.test(name)) return false;
+    const text = (zip.file(name)?.asText() ?? '').replace(/<[^>]+>/g, '');
+    return text.includes('{{Signature;');
+  });
+}

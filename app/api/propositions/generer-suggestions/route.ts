@@ -5,7 +5,7 @@ import type { SuggestionsSpCompletes, SpLigneMobile, SpLigneFixe, SpInternet, Sp
 import { orderProductBuckets } from '@/lib/sp/categoryOrder';
 import { getTableProductOrder, orderProductsByPreference } from '@/lib/sp/productTableOrder';
 import { formatBdcOperatorNameWithNumber } from '@/lib/sp/bdcOperator';
-import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, DEFAULT_CONFIG_LOYER, lireLoyerManuel, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
+import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, DEFAULT_CONFIG_LOYER, lireLoyerManuel, lireRemiseMoisOffertsManuelle, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
 import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
 import { collectQuestionVariableValues } from '@/lib/sp/questionVariables';
 import { estimateResiliationFromSA } from '@/lib/sp/resiliation';
@@ -666,7 +666,8 @@ function buildSpCompletes(
   );
   const margeRep = reponses.find((r) => r.question_id === 'sp_marge_calculee');
   let marge = margeRep ? (Number(margeRep.valeur) || 0) : 0;
-  const remisePourCalculLoyer = totalRecurrent * moisOfferts;
+  const remiseMoisOffertManuelle = lireRemiseMoisOffertsManuelle(reponses, spConfigLoyer);
+  const remiseMoisOffert = remiseMoisOffertManuelle ?? totalRecurrent * moisOfferts;
   // Indemnités : prioriser réponse SP, sinon raw.sp_total_indemnites
   let indemnitesNum = 0;
   const indemRep = reponses.find((r) => r.question_id === 'sp_total_indemnites');
@@ -685,7 +686,7 @@ function buildSpCompletes(
     installations: totalInstallationsPonctuel,
     fas: fasTotal,
     autres_ponctuels: totalAutresPonctuel,
-    mois_offerts: remisePourCalculLoyer,
+    mois_offerts: remiseMoisOffert,
     indemnites: indemnitesNum,
     marge,
     annee_lissee: calculerMontantAnneeLissee(totalRecurrent, spConfigLoyer?.multiplicateur_annee_lissee),
@@ -700,7 +701,7 @@ function buildSpCompletes(
   if (spConfigLoyer?.widget_marge?.mode === 'automatique') {
     const auto = calculerMargeAuto({
       totalPonctuel,
-      remiseMoisOffert: remisePourCalculLoyer,
+      remiseMoisOffert,
       indemnites: indemnitesNum,
       baseLoyer: baseCalculLoyer,
       loyer,
@@ -715,9 +716,6 @@ function buildSpCompletes(
         : null;
     }
   }
-  // La remise "mois offerts" porte sur le total des abonnements mensuels, pas sur le loyer calculé.
-  const remiseMoisOffert = remisePourCalculLoyer;
-
   // Montant SP mensuel effectif : loyer et/ou abonnements selon `mode_total_mensuel`.
   const totalProposeEffectif = resolveTotalMensuelFinal(totalPropose, loyer?.loyer_mensuel, spConfigLoyer?.mode_total_mensuel);
   const economieTotaleEffectif = totalActuel > 0 ? economieTotale : totalActuelEffectif - totalProposeEffectif;
@@ -752,7 +750,7 @@ function buildSpCompletes(
     // Récurrent / Ponctuel
     sp_total_recurrent: formatEuro(totalRecurrent),
     sp_total_ponctuel: formatEuro(totalPonctuel),
-    sp_remise_mois_offert: remiseMoisOffert > 0 ? formatEuro(remiseMoisOffert) : undefined,
+    sp_remise_mois_offert: remiseMoisOffert > 0 || remiseMoisOffertManuelle != null ? formatEuro(remiseMoisOffert) : undefined,
     // Remises produits par catégorie (issues des tarifs remisés du catalogue)
     sp_total_remise: remiseBreakdown.total > 0.005 ? formatEuro(-remiseBreakdown.total) : undefined,
     sp_remise_fixe: remiseBreakdown.fixe > 0.005 ? formatEuro(-remiseBreakdown.fixe) : undefined,

@@ -1,7 +1,7 @@
 'use client';
 
 import { scheduleSpSave, flushSpSaves, hasPendingSpSave } from '@/lib/propositions/sp-save-queue';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -11,6 +11,7 @@ import {
   Circle,
   Gift,
   History,
+  Info,
   Loader2,
   MapPin,
   Pencil,
@@ -36,6 +37,7 @@ import {
   buildLoopLabelsByGroup,
   calculateCartSummary,
   DIRECT_REMISE_PRODUITS_QUESTION_ID,
+  DUREE_SP_QUESTION_ID,
   MANUAL_PRODUCT_PREFIX,
   type CartLine,
 } from '@/lib/sp/calculateCart';
@@ -43,17 +45,20 @@ import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
 import type { SaLineCategorie } from '@/lib/sp/saReference';
 import { SaReferencePanel } from '@/components/propositions/sp-variants-ux/SaReference';
 import { setCartReponseMapValue, updateCartLinePriceOrQuantity } from '@/lib/sp/cartLineEdits';
-import { buildSpResumeBreakdown } from '@/lib/sp/spResumeBreakdown';
+import { buildSpResumeBreakdown, type SpResumeBreakdownRow } from '@/lib/sp/spResumeBreakdown';
 import {
   calculerMontantAnneeLissee,
   calculerMontantFinance,
+  DEFAULT_CONFIG_LOYER,
   LOYER_MANUEL_QUESTION_ID,
+  REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID,
 } from '@/lib/sp/calculLoyer';
 import { synchroniserMargeAuto } from '@/lib/sp/calculMargeAuto';
 import {
   calculerPrixRemiseProduit,
   getEligibleDiscountProducts,
 } from '@/lib/sp/evaluateDiscountRules';
+import { resolveBaremeFinancement } from '@/lib/sp/evaluateBareme';
 import { isLibelleVisible, resolveLibelle } from '@/lib/sp/libelles';
 import { repairSpCompletesFromQuestionnaire } from '@/lib/sp/repairSpCompletes';
 import { evaluateObjectifsForRender } from '@/lib/sp/evaluateObjectifs';
@@ -1070,6 +1075,50 @@ export function useEditableSpResumeController({
     }
   };
 
+  const handleUpdateRemiseMoisOfferts = (amount: number | null) => {
+    const next = reponses.filter((r) => r.question_id !== REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID);
+    if (amount != null) {
+      if (!Number.isFinite(amount) || amount < 0) return;
+      next.push({ question_id: REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID, valeur: amount.toFixed(2) });
+    }
+    applyReponsesUpdate(next);
+  };
+
+  // Durée d'engagement : override explicite du panier (réponse réservée sp_duree_mois),
+  // recalcule automatiquement loyer, mois offerts, remise et marge via calculateCartSummary.
+  const handleUpdateDuree = (months: number | null) => {
+    const filtered = reponses.filter((r) => r.question_id !== DUREE_SP_QUESTION_ID);
+    if (months == null || !Number.isFinite(months) || months <= 0) {
+      applyReponsesUpdate(filtered);
+    } else {
+      applyReponsesUpdate([
+        ...filtered,
+        { question_id: DUREE_SP_QUESTION_ID, valeur: String(Math.round(months)) },
+      ]);
+    }
+  };
+
+  const dureeOverrideActif = reponses.some((r) => r.question_id === DUREE_SP_QUESTION_ID);
+
+  const baremeFinancement = useMemo(
+    () => resolveBaremeFinancement((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? []),
+    [spConfigLoyer],
+  );
+
+  // Durées proposées = durées du barème de financement (+ la durée courante si hors barème).
+  const dureeOptions = useMemo(() => {
+    const entries: Array<{ duree: number; moisOfferts?: number }> = (
+      baremeFinancement?.taux_durees ?? []
+    )
+      .filter((t) => Number.isFinite(t.duree_mois) && t.duree_mois > 0)
+      .map((t) => ({ duree: t.duree_mois, moisOfferts: t.mois_offerts }));
+    const current = cart.dureeMois;
+    if (current > 0 && !entries.some((e) => e.duree === current)) {
+      entries.push({ duree: current });
+    }
+    return entries.sort((a, b) => a.duree - b.duree);
+  }, [baremeFinancement, cart.dureeMois]);
+
   const handleClientFieldChange = (key: keyof ClientEdit, value: string) => {
     const nextClientEdit: ClientEdit = { ...clientEdit, [key]: value };
     setClientEdit(nextClientEdit);
@@ -1212,6 +1261,7 @@ export function useEditableSpResumeController({
         loyerMensuel,
         spConfigLoyer?.mode_total_mensuel,
         spLibelles,
+        { afficherRemiseMoisOffertsNulle: modeDirect },
       ),
     [
       abosTotal,
@@ -1235,6 +1285,7 @@ export function useEditableSpResumeController({
       montantAnneeLissee,
       montantFinance,
       spLibelles,
+      modeDirect,
     ],
   );
 
@@ -1603,6 +1654,10 @@ export function useEditableSpResumeController({
     loyerModifiable,
     handleUpdateMarge,
     handleUpdateLoyerManuel,
+    handleUpdateRemiseMoisOfferts,
+    handleUpdateDuree,
+    dureeOverrideActif,
+    dureeOptions,
     handleApplyManualDiscounts,
     handleRemoveDiscounts,
     handleClientFieldChange,
@@ -1646,6 +1701,38 @@ export type SpResumeController = ReturnType<typeof useEditableSpResumeController
 // ─────────────────────────────────────────────────────────────────────────────
 // Composants UI du Résumé SP
 // ─────────────────────────────────────────────────────────────────────────────
+
+export function CategoryStatusPill({ item }: { item?: SpChecklistItem }) {
+  if (!item) return null;
+  if (item.status === 'warning') {
+    return (
+      <span
+        title={item.hint}
+        className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+      >
+        <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+        Présent en SA → 0 en SP
+      </span>
+    );
+  }
+  if (item.status === 'zero') {
+    return (
+      <span
+        title={item.hint}
+        className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-medium text-blue-800"
+      >
+        <Info className="w-3 h-3 text-blue-600 shrink-0" />
+        À zéro (0)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+      Rempli
+    </span>
+  );
+}
 
 export function SaveStatusBadge({ saveStatus }: { saveStatus: SpResumeController['saveStatus'] }) {
   if (saveStatus === 'idle') return null;
@@ -1723,9 +1810,31 @@ export function CompactTopKpiBanner({
           )}
 
           {ctrl.cart.loyer && (
-            <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full font-medium">
+            <span
+              className={`relative inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 rounded-full font-medium ${
+                ctrl.dureeOptions.length > 1 ? 'pl-2.5 pr-6 py-1' : 'px-2.5 py-1'
+              }`}
+            >
               Engagement <strong>{ctrl.cart.loyer.duree_mois} mois</strong>
               {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+              {ctrl.dureeOptions.length > 1 && (
+                <>
+                  <ChevronDown className="absolute right-2 w-3 h-3 text-slate-500 pointer-events-none" />
+                  <select
+                    value={ctrl.cart.loyer.duree_mois}
+                    onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                    title="Durée d'engagement"
+                    aria-label="Durée d'engagement"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  >
+                    {ctrl.dureeOptions.map((o) => (
+                      <option key={o.duree} value={o.duree}>
+                        {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </span>
           )}
         </div>
@@ -2131,24 +2240,41 @@ export function CategoryProductAdder({
   );
 }
 
-export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController }) {
-  if (
-    !ctrl.visible('indemnites') &&
-    !ctrl.visible('remise_mois_offert') &&
-    !ctrl.visible('marge') &&
-    !(ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && ctrl.cart.loyer) &&
-    ctrl.eligibleDiscountProducts.length === 0
-  ) {
+export type IndemBlockSection = 'indemnites' | 'mois_offerts' | 'marge' | 'loyer' | 'remises_operateur';
+
+export function IndemnitesEtRemisesBlock({
+  ctrl,
+  sections,
+  title,
+  anchorId = 'sp-sec-indemnites',
+}: {
+  ctrl: SpResumeController;
+  /** Restreint le bloc à certaines sections (défaut : toutes). */
+  sections?: IndemBlockSection[];
+  title?: string;
+  anchorId?: string;
+}) {
+  const want = (s: IndemBlockSection) => !sections || sections.includes(s);
+  const loyer = ctrl.cart.loyer;
+  const showIndemnites = want('indemnites') && ctrl.visible('indemnites');
+  const showMoisOfferts = want('mois_offerts') && ctrl.visible('remise_mois_offert');
+  const showMarge = want('marge') && ctrl.visible('marge') && !ctrl.autoMargeMode;
+  const showLoyer =
+    want('loyer') && ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && loyer != null;
+  const showDuree = want('loyer') && ctrl.dureeOptions.length > 0;
+  const showRemises = want('remises_operateur') && ctrl.eligibleDiscountProducts.length > 0;
+
+  if (!showIndemnites && !showMoisOfferts && !showMarge && !showLoyer && !showDuree && !showRemises) {
     return null;
   }
 
   return (
-    <div id="sp-sec-indemnites" className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-24">
+    <div id={anchorId} className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-24">
       <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h3 className="font-semibold text-slate-900 text-sm">Indemnités, remises &amp; ajustements</h3>
+          <h3 className="font-semibold text-slate-900 text-sm">{title ?? 'Indemnités, remises & ajustements'}</h3>
           {ctrl.modeRemisesOperateur === 'manuel' &&
-            ctrl.eligibleDiscountProducts.length > 0 &&
+            showRemises &&
             !ctrl.hasAppliedDiscounts && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                 <AlertTriangle className="w-3 h-3" />
@@ -2156,7 +2282,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
               </span>
             )}
         </div>
-        {ctrl.modeDirect && ctrl.visible('indemnites') && (
+        {ctrl.modeDirect && showIndemnites && (
           <SpIndemniteWidget
             inline
             spLibelles={ctrl.spLibelles}
@@ -2173,7 +2299,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
       </div>
 
       <div className="divide-y divide-slate-100">
-        {ctrl.visible('indemnites') && (
+        {showIndemnites && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">{ctrl.lbl('indemnites')}</span>
             <div className="flex items-center gap-1.5">
@@ -2193,7 +2319,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('remise_mois_offert') && (
+        {showMoisOfferts && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">
               {ctrl.lbl('remise_mois_offert')}
@@ -2205,7 +2331,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('marge') && !ctrl.autoMargeMode && (
+        {showMarge && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-slate-600">{ctrl.lbl('marge')}</span>
             <div className="flex items-center gap-1.5">
@@ -2224,13 +2350,48 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && ctrl.cart.loyer && (
+        {showDuree && (
+          <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+            <div className="min-w-0">
+              <span className="text-slate-600">Durée d&apos;engagement</span>
+              {loyer && (
+                <span className="ml-2 text-xs text-blue-600">
+                  ({loyer.trimestres} trim. · {loyer.mois_offerts} mois offerts)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={loyer?.duree_mois ?? ctrl.cart.dureeMois}
+                onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                {ctrl.dureeOptions.map((o) => (
+                  <option key={o.duree} value={o.duree}>
+                    {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                  </option>
+                ))}
+              </select>
+              {ctrl.dureeOverrideActif && (
+                <button
+                  type="button"
+                  onClick={() => ctrl.handleUpdateDuree(null)}
+                  className="text-xs text-blue-600 underline hover:text-blue-800"
+                >
+                  Rétablir
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showLoyer && loyer && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
             <div className="min-w-0">
               <span className="text-slate-600">{ctrl.lbl('loyer_mensuel')}</span>
-              {ctrl.cart.loyer.loyer_calcule != null && (
+              {loyer.loyer_calcule != null && (
                 <span className="ml-2 text-xs text-blue-600">
-                  (calculé : {formatEuroValue(ctrl.cart.loyer.loyer_calcule)})
+                  (calculé : {formatEuroValue(loyer.loyer_calcule)})
                 </span>
               )}
             </div>
@@ -2239,7 +2400,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
                 type="number"
                 min={0}
                 step={0.01}
-                value={Math.round(ctrl.cart.loyer.loyer_mensuel * 100) / 100}
+                value={Math.round(loyer.loyer_mensuel * 100) / 100}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
                   if (Number.isFinite(v) && v >= 0) ctrl.handleUpdateLoyerManuel(v);
@@ -2247,7 +2408,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
                 className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
               <span className="text-sm font-semibold text-slate-700">€/mois</span>
-              {ctrl.cart.loyer.loyer_calcule != null && (
+              {loyer.loyer_calcule != null && (
                 <button
                   type="button"
                   onClick={() => ctrl.handleUpdateLoyerManuel(null)}
@@ -2260,7 +2421,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.modeRemisesOperateur === 'manuel' && ctrl.eligibleDiscountProducts.length > 0 && (
+        {ctrl.modeRemisesOperateur === 'manuel' && showRemises && (
           <div className="p-4 space-y-3 bg-emerald-50/30">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -2391,7 +2552,7 @@ export function IndemnitesEtRemisesBlock({ ctrl }: { ctrl: SpResumeController })
           </div>
         )}
 
-        {ctrl.modeRemisesOperateur === 'automatique' && ctrl.eligibleDiscountProducts.length > 0 && (
+        {ctrl.modeRemisesOperateur === 'automatique' && showRemises && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm bg-emerald-50/40">
             <span className="text-emerald-800 font-medium">
               Remises opérateur ({ctrl.eligibleDiscountProducts.length} produit
@@ -2791,6 +2952,54 @@ function CartEditableLineRow({
   );
 }
 
+function CartBreakdownGroup({
+  title,
+  amount,
+  unit,
+  subtitle,
+  detailsRef,
+  children,
+}: {
+  title: string;
+  amount?: number;
+  unit?: string;
+  subtitle?: string;
+  detailsRef?: Ref<HTMLDetailsElement>;
+  children?: ReactNode;
+}) {
+  const headingClass = `flex min-h-11 items-center gap-2 rounded-lg px-2.5 py-2 text-xs ${
+    subtitle ? 'bg-indigo-50 text-indigo-900' : 'bg-slate-50 text-slate-900'
+  }`;
+  const heading = (
+    <>
+      <span className="min-w-0 flex-1 break-words font-semibold">
+        {title}
+        {subtitle && <span className="block text-[11px] font-normal text-indigo-700">{subtitle}</span>}
+      </span>
+      {amount != null && (
+        <span className="shrink-0 whitespace-nowrap text-sm font-bold tabular-nums">
+          {formatEuroValue(amount)}
+          {unit && <span className="text-[11px] font-normal text-slate-600"> {unit}</span>}
+        </span>
+      )}
+    </>
+  );
+
+  if (!children) {
+    return <div className={`border border-slate-200 ${headingClass}`}>{heading}</div>;
+  }
+
+  return (
+    <details ref={detailsRef} className="group rounded-lg border border-slate-200">
+      <summary className={`${headingClass} cursor-pointer list-none hover:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600 group-open:rounded-b-none [&::-webkit-details-marker]:hidden`}>
+        {heading}
+        <ChevronDown className="size-3.5 shrink-0 text-slate-500 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="space-y-1 border-t border-slate-200 py-1.5 pl-3 pr-8">{children}</div>
+    </details>
+  );
+}
+
 /**
  * Panier SP & Checklist interactif (utilisé en colonne sticky dans les Solutions 1 et 2,
  * et dans la fenêtre flottante déplaçable de la Solution 3).
@@ -2811,8 +3020,25 @@ export function SpInteractiveCartAndChecklist({
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [addingInCart, setAddingInCart] = useState(false);
   const [cartSearch, setCartSearch] = useState('');
+  const [remiseMoisOffertsDraft, setRemiseMoisOffertsDraft] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loyerSectionRef = useRef<HTMLDivElement | null>(null);
+  const loyerDetailsRef = useRef<HTMLDetailsElement | null>(null);
+
+  const abonnementTotal = ctrl.breakdown.find((row) => row.key === 'total_mensuel');
+  const abonnementRows = ctrl.breakdown.filter((row) => row.detail);
+  const ponctuelTotal = ctrl.breakdown.find((row) => row.key === 'total_ponctuel');
+  const ponctuelRows = ctrl.breakdown.filter(
+    (row) => !row.detail && !row.section && row.key !== 'total_mensuel' && row.key !== 'total_ponctuel',
+  );
+  const baseLoyer = ctrl.breakdown.find((row) => row.key === 'base_loyer');
+  const loyerRows = ctrl.breakdown.filter(
+    (row) =>
+      row.section === 'loyer' &&
+      row.key !== 'base_loyer' &&
+      !(row.key === 'loyer_total_ponctuel' && ponctuelTotal?.value === row.value),
+  );
+  const hasLoyerSummary = baseLoyer != null || loyerRows.length > 0;
 
   const cartSearchResults = useMemo(() => {
     const q = cartSearch.trim().toLowerCase();
@@ -2844,6 +3070,180 @@ export function SpInteractiveCartAndChecklist({
     ctrl.setEditingMargeHero(false);
   };
 
+  const commitRemiseMoisOfferts = (montant: number, montantActuel: number) => {
+    if (Number.isFinite(montant) && montant >= 0 && montant.toFixed(2) !== montantActuel.toFixed(2)) {
+      ctrl.handleUpdateRemiseMoisOfferts(montant);
+    }
+    setRemiseMoisOffertsDraft(null);
+  };
+
+  const renderBreakdownRow = (row: SpResumeBreakdownRow) => {
+    const isEditableLoyerRow = row.key === 'loyer_mensuel' && ctrl.loyerModifiable && ctrl.cart.loyer != null;
+    const isEditableMargeRow = row.key === 'marge' && !ctrl.autoMargeMode;
+    const isEditableIndemRow = row.key === 'indemnites' && ctrl.visible('indemnites');
+    const isEditableRemiseRow = row.key === 'remise_mois_offert' && ctrl.modeDirect;
+    const remiseCalculee = isEditableRemiseRow ? ctrl.cart.remiseMoisOffertCalculee : undefined;
+    const loyerCalcule = ctrl.cart.loyer?.loyer_calcule;
+    const isLoyerModified = isEditableLoyerRow && loyerCalcule != null;
+    const rowClass = row.detail && !ctrl.modeDirect ? 'pl-2.5 text-[11px] text-slate-500' : 'py-1 text-xs';
+
+    return (
+      <div key={row.key} className={`flex flex-col ${rowClass}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1">
+            {(row.key === 'fas' || row.key === 'installations') && (
+              <Wrench className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />
+            )}
+            {row.key === 'cadeaux' && <Gift className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />}
+            <span className="min-w-0 break-words">{row.label}</span>
+          </span>
+          <span className="shrink-0 flex items-center gap-1 tabular-nums">
+            {isEditableIndemRow ? (
+              <>
+                <input
+                  aria-label={row.label}
+                  type="number"
+                  min={0}
+                  step={10}
+                  value={Math.round(ctrl.indemnitesTotalFinal * 100) / 100}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    ctrl.handleUpdateIndemnites(Number.isFinite(v) ? v : 0);
+                  }}
+                  className="w-20 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <span className="text-[11px] text-slate-500">€</span>
+              </>
+            ) : isEditableRemiseRow && remiseMoisOffertsDraft != null ? (
+              <input
+                autoFocus
+                aria-label={row.label}
+                type="number"
+                min={0}
+                step={0.01}
+                value={remiseMoisOffertsDraft}
+                onChange={(e) => setRemiseMoisOffertsDraft(e.target.value)}
+                onBlur={(e) => commitRemiseMoisOfferts(e.currentTarget.valueAsNumber, row.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitRemiseMoisOfferts(e.currentTarget.valueAsNumber, row.value);
+                  }
+                  if (e.key === 'Escape') setRemiseMoisOffertsDraft(null);
+                }}
+                className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
+              />
+            ) : isEditableLoyerRow && ctrl.editingLoyer ? (
+              <input
+                autoFocus
+                aria-label={row.label}
+                type="number"
+                min={0}
+                step={0.01}
+                value={ctrl.loyerDraft}
+                onChange={(e) => ctrl.setLoyerDraft(e.target.value)}
+                onBlur={() => commitLoyerDraft(row.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitLoyerDraft(row.value);
+                  if (e.key === 'Escape') ctrl.setEditingLoyer(false);
+                }}
+                className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
+              />
+            ) : isEditableMargeRow && ctrl.editingMargeHero ? (
+              <input
+                autoFocus
+                aria-label={row.label}
+                type="number"
+                step={1}
+                value={ctrl.margeDraft}
+                onChange={(e) => ctrl.setMargeDraft(e.target.value)}
+                onBlur={() => commitMargeDraft(row.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitMargeDraft(row.value);
+                  if (e.key === 'Escape') ctrl.setEditingMargeHero(false);
+                }}
+                className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
+              />
+            ) : (
+              <span
+                className={`${
+                  row.key === 'marge' && row.value > 0
+                    ? 'text-emerald-700'
+                    : row.key === 'marge' && row.value < 0
+                      ? 'text-red-600'
+                      : 'text-slate-900'
+                } ${row.detail ? '' : 'font-semibold'}`}
+              >
+                {formatEuroValue(row.value)}
+              </span>
+            )}
+            {isEditableLoyerRow && !ctrl.editingLoyer && (
+              <button
+                type="button"
+                onClick={() => {
+                  ctrl.setLoyerDraft(String(Math.round(row.value * 100) / 100));
+                  ctrl.setEditingLoyer(true);
+                }}
+                title="Modifier le loyer mensuel"
+                className="rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
+            {isEditableMargeRow && !ctrl.editingMargeHero && (
+              <button
+                type="button"
+                onClick={() => {
+                  ctrl.setMargeDraft(String(Math.round(row.value * 100) / 100));
+                  ctrl.setEditingMargeHero(true);
+                }}
+                title="Modifier la marge"
+                className="rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
+            {isEditableRemiseRow && remiseMoisOffertsDraft == null && (
+              <button
+                type="button"
+                onClick={() => setRemiseMoisOffertsDraft(row.value.toFixed(2))}
+                title="Modifier la remise mois offerts"
+                className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+              >
+                <Pencil className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </span>
+        </div>
+        {isLoyerModified && loyerCalcule != null && (
+          <div className="flex items-center justify-between text-[11px] text-blue-600 mt-0.5">
+            <span>Calculé : {formatEuroValue(loyerCalcule)}</span>
+            <button
+              type="button"
+              onClick={() => ctrl.handleUpdateLoyerManuel(null)}
+              className="underline hover:text-blue-800 font-medium"
+            >
+              Rétablir
+            </button>
+          </div>
+        )}
+        {remiseCalculee != null && remiseMoisOffertsDraft == null && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-blue-600 mt-0.5">
+            <span>Calcul automatique {formatEuroValue(remiseCalculee)}</span>
+            <button
+              type="button"
+              aria-label="Rétablir le calcul automatique de la remise mois offerts"
+              onClick={() => ctrl.handleUpdateRemiseMoisOfferts(null)}
+              className="cursor-pointer underline hover:text-blue-800 font-medium"
+            >
+              Rétablir
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const scrollHeightClass = compact
     ? 'max-h-[360px] overflow-y-scroll pr-1'
     : 'max-h-[360px] overflow-y-scroll pr-1';
@@ -2871,9 +3271,31 @@ export function SpInteractiveCartAndChecklist({
               <span className="text-xs font-normal text-slate-300 ml-1">/mois</span>
             </p>
             {ctrl.cart.loyer && (
-              <p className="text-[11px] text-slate-300 mt-1">
+              <p
+                className={`relative inline-flex items-center text-[11px] text-slate-300 mt-1 ${
+                  ctrl.dureeOptions.length > 1 ? 'pr-3.5' : ''
+                }`}
+              >
                 Engagement {ctrl.cart.loyer.duree_mois} mois
                 {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+                {ctrl.dureeOptions.length > 1 && (
+                  <>
+                    <ChevronDown className="absolute right-0 w-3 h-3 pointer-events-none" />
+                    <select
+                      value={ctrl.cart.loyer.duree_mois}
+                      onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                      title="Durée d'engagement"
+                      aria-label="Durée d'engagement"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    >
+                      {ctrl.dureeOptions.map((o) => (
+                        <option key={o.duree} value={o.duree}>
+                          {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -2963,15 +3385,22 @@ export function SpInteractiveCartAndChecklist({
               >
                 ↑ Produits
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  loyerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-                className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium"
-              >
-                ↓ Loyer &amp; Marge
-              </button>
+              {(!ctrl.modeDirect || hasLoyerSummary) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const details = loyerDetailsRef.current;
+                    if (details) {
+                      details.open = true;
+                      details.querySelector('summary')?.focus({ preventScroll: true });
+                    }
+                    loyerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium"
+                >
+                  ↓ Loyer &amp; Marge
+                </button>
+              )}
             </div>
           </div>
 
@@ -3170,141 +3599,46 @@ export function SpInteractiveCartAndChecklist({
               </div>
             </div>
 
-            {/* Synthèse financière complète + édition inline directe (Rachat, Marge, Loyer) */}
-            <div ref={loyerSectionRef} className="pt-2 border-t border-slate-200 space-y-1.5">
-              {ctrl.breakdown.map((row) => {
-                const isEditableLoyerRow = row.key === 'loyer_mensuel' && ctrl.loyerModifiable && ctrl.cart.loyer != null;
-                const isEditableMargeRow = row.key === 'marge' && !ctrl.autoMargeMode;
-                const isEditableIndemRow = row.key === 'indemnites' && ctrl.visible('indemnites');
-                const loyerCalcule = ctrl.cart.loyer?.loyer_calcule;
-                const isLoyerModified = isEditableLoyerRow && loyerCalcule != null;
-
-                return (
+            {ctrl.modeDirect ? ctrl.breakdown.length > 0 && (
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <h3 className="text-xs font-semibold text-slate-900">Récapitulatif du panier SP</h3>
+                {(abonnementTotal || abonnementRows.length > 0) && (
+                  <CartBreakdownGroup title={abonnementTotal?.label ?? 'Abonnements'} amount={abonnementTotal?.value} unit="/ mois">
+                    {abonnementRows.length > 0 ? abonnementRows.map(renderBreakdownRow) : null}
+                  </CartBreakdownGroup>
+                )}
+                {(ponctuelTotal || ponctuelRows.length > 0) && (
+                  <CartBreakdownGroup title={ponctuelTotal?.label ?? 'Frais ponctuels'} amount={ponctuelTotal?.value}>
+                    {ponctuelRows.length > 0 ? ponctuelRows.map(renderBreakdownRow) : null}
+                  </CartBreakdownGroup>
+                )}
+                {hasLoyerSummary && (
+                  <div ref={loyerSectionRef}>
+                    <CartBreakdownGroup
+                      title={baseLoyer ? ctrl.spLibelles?.base_loyer?.label?.trim() || 'Base du loyer' : 'Loyer et ajustements'}
+                      amount={baseLoyer?.value}
+                      subtitle={baseLoyer ? 'Loyer et ajustements' : undefined}
+                      detailsRef={loyerDetailsRef}
+                    >
+                      {loyerRows.length > 0 ? loyerRows.map(renderBreakdownRow) : null}
+                    </CartBreakdownGroup>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div ref={loyerSectionRef} className="space-y-1.5 border-t border-slate-200 pt-2">
+                {ctrl.breakdown.map((row) => (
                   <Fragment key={row.key}>
                     {row.key === ctrl.firstLoyerRow && (
                       <p className="pt-2 border-t border-slate-200 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                         Loyer et ajustements
                       </p>
                     )}
-                    <div
-                      className={`flex flex-col ${
-                        row.detail ? 'text-[11px] pl-2.5 text-slate-500' : 'text-xs py-1'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate flex items-center gap-1">
-                          {(row.key === 'fas' || row.key === 'installations') && (
-                            <Wrench className="w-3 h-3 shrink-0 text-slate-400" />
-                          )}
-                          {row.key === 'cadeaux' && <Gift className="w-3 h-3 shrink-0 text-slate-400" />}
-                          {row.label}
-                        </span>
-
-                        <span className="shrink-0 flex items-center gap-1 tabular-nums">
-                          {isEditableIndemRow ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                min={0}
-                                step={10}
-                                value={Math.round(ctrl.indemnitesTotalFinal * 100) / 100}
-                                onChange={(e) => {
-                                  const v = parseFloat(e.target.value);
-                                  ctrl.handleUpdateIndemnites(Number.isFinite(v) ? v : 0);
-                                }}
-                                className="w-20 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              />
-                              <span className="text-[11px] text-slate-500">€</span>
-                            </div>
-                          ) : isEditableLoyerRow && ctrl.editingLoyer ? (
-                            <input
-                              autoFocus
-                              type="number"
-                              min={0}
-                              step={0.01}
-                              value={ctrl.loyerDraft}
-                              onChange={(e) => ctrl.setLoyerDraft(e.target.value)}
-                              onBlur={() => commitLoyerDraft(row.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitLoyerDraft(row.value);
-                                if (e.key === 'Escape') ctrl.setEditingLoyer(false);
-                              }}
-                              className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
-                            />
-                          ) : isEditableMargeRow && ctrl.editingMargeHero ? (
-                            <input
-                              autoFocus
-                              type="number"
-                              step={1}
-                              value={ctrl.margeDraft}
-                              onChange={(e) => ctrl.setMargeDraft(e.target.value)}
-                              onBlur={() => commitMargeDraft(row.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitMargeDraft(row.value);
-                                if (e.key === 'Escape') ctrl.setEditingMargeHero(false);
-                              }}
-                              className="w-20 rounded border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-900 tabular-nums text-right"
-                            />
-                          ) : (
-                            <span
-                              className={`${
-                                row.key === 'marge' && row.value > 0
-                                  ? 'text-emerald-700'
-                                  : row.key === 'marge' && row.value < 0
-                                    ? 'text-red-600'
-                                    : 'text-slate-900'
-                              } ${row.detail ? '' : 'font-semibold'}`}
-                            >
-                              {formatEuroValue(row.value)}
-                            </span>
-                          )}
-
-                          {isEditableLoyerRow && !ctrl.editingLoyer && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                ctrl.setLoyerDraft(String(Math.round(row.value * 100) / 100));
-                                ctrl.setEditingLoyer(true);
-                              }}
-                              title="Modifier le loyer mensuel"
-                              className="rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                          )}
-                          {isEditableMargeRow && !ctrl.editingMargeHero && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                ctrl.setMargeDraft(String(Math.round(row.value * 100) / 100));
-                                ctrl.setEditingMargeHero(true);
-                              }}
-                              title="Modifier la marge"
-                              className="rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                          )}
-                        </span>
-                      </div>
-
-                      {isLoyerModified && loyerCalcule != null && (
-                        <div className="flex items-center justify-between text-[11px] text-blue-600 mt-0.5">
-                          <span>Calculé : {formatEuroValue(loyerCalcule)}</span>
-                          <button
-                            type="button"
-                            onClick={() => ctrl.handleUpdateLoyerManuel(null)}
-                            className="underline hover:text-blue-800 font-medium"
-                          >
-                            Rétablir
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    {renderBreakdownRow(row)}
                   </Fragment>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </>
       ) : activeSubTab === 'sa' ? (

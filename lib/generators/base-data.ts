@@ -91,6 +91,7 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
     order: options.sp_categories_order,
     remisesMode: options.sp_remises_mode,
     productOrders: wordCfg.sp_table_product_orders,
+    loyerLabel: wordCfg.sp_libelles?.loyer_mensuel?.label,
   });
   // Clauses conditionnelles rendues : { sp_clause_<cle>: "texte" }.
   const clausesData = options.sp_clauses_rendered ?? {};
@@ -117,6 +118,15 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
   }
   if (typeof flatData['client.fixe'] === 'string') {
     flatData['client.fixe'] = normalizePhoneNumber(flatData['client.fixe']);
+  }
+
+  // Variable simple {{client.siren}} : dérivée du SIRET (9 premiers chiffres) car
+  // l'extraction range SIREN et SIRET dans client.siret. Fallback sur l'adresse
+  // de facturation SP quand la SA n'a rien fourni.
+  if (!flatData['client.siren']) {
+    const siretSource = flatData['client.siret'] ?? spData['Adresse_facturation_SP_siret'];
+    const digits = typeof siretSource === 'string' ? siretSource.replace(/\D/g, '') : '';
+    if (digits.length >= 9) flatData['client.siren'] = digits.slice(0, 9);
   }
 
   return withTableTotals({ ...flatData, ...saData, ...spData, ...entrepriseData, ...clausesData, ...referenceData });

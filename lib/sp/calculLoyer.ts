@@ -4,6 +4,7 @@ import type {
   SpConfigLoyer,
   SpFormuleLoyer,
   SpModeTotalMensuel,
+  SpQuestionReponse,
   SpTauxDuree,
 } from '@/types';
 
@@ -90,12 +91,21 @@ export interface ResultatLoyer {
 
 /** Réponse portant le loyer mensuel saisi à la main (marge automatique uniquement). */
 export const LOYER_MANUEL_QUESTION_ID = 'sp_loyer_manuel';
+export const REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID = '__sp_remise_mois_offert_manuelle';
 
 export function lireLoyerManuel(reponses: Array<{ question_id: string; valeur: unknown }>): number | null {
   const rep = reponses.find((r) => r.question_id === LOYER_MANUEL_QUESTION_ID);
   if (!rep || rep.valeur === '' || rep.valeur == null) return null;
   const valeur = Number(rep.valeur);
   return Number.isFinite(valeur) && valeur >= 0 ? Math.round(valeur * 100) / 100 : null;
+}
+
+export function lireRemiseMoisOffertsManuelle(reponses: SpQuestionReponse[], config?: SpConfigLoyer): number | null {
+  if (config?.mois_offerts_actifs === false || config?.composantes_base?.mois_offerts === false) return null;
+  const montant = reponses.find((r) => r.question_id === REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID)?.valeur;
+  if (typeof montant !== 'string' || !montant.trim()) return null;
+  const valeur = Number(montant.replace(',', '.'));
+  return Number.isFinite(valeur) && valeur >= 0 ? Number(valeur.toFixed(2)) : null;
 }
 
 /** Remplace le loyer mensuel calculé par le montant saisi ; le reste du résultat est dérivé de ce montant. */

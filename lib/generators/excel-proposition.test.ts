@@ -95,6 +95,36 @@ describe('synchronisation des coordonnées SP', () => {
   });
 });
 
+describe('variable simple client.siren', () => {
+  const template = { id: 'excel', file_type: 'excel' as const, file_url: '', champs_actifs: [], file_config: {} };
+  const options = { template, organization_id: 'org', proposition_id: 'prop' };
+
+  it('dérive le SIREN des 9 premiers chiffres du SIRET', () => {
+    const base = buildPropositionBaseData({
+      ...options,
+      donnees: { client: { raison_sociale: 'Acme', siret: '123 456 789 00012' } },
+    });
+    expect(base['client.siren']).toBe('123456789');
+  });
+
+  it('respecte un client.siren déjà extrait et retombe sur la facturation SP', () => {
+    const explicit = buildPropositionBaseData({
+      ...options,
+      donnees: { client: { siren: '987654321', siret: '12345678900012' } },
+    });
+    expect(explicit['client.siren']).toBe('987654321');
+
+    const fromSp = buildPropositionBaseData({
+      ...options,
+      donnees: { client: { raison_sociale: 'Acme' } },
+      suggestions_sp_completes: {
+        sp_adresse_facturation: { societe: 'Acme', adresse: '', code_postal: '', ville: '', siret: '55544433300011' },
+      } as never,
+    });
+    expect(fromSp['client.siren']).toBe('555444333');
+  });
+});
+
 describe('generatePropositionFile Excel', () => {
   it('propose et remplit la colonne opérateur du tableau fusionné SA', async () => {
     const merged = getArrayFieldsForSecteur('telephonie', ['lignes_mobiles', 'lignes_fixes', 'lignes_internet'])

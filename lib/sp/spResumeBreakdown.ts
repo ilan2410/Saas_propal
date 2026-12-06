@@ -22,6 +22,7 @@ export function buildSpResumeBreakdown(
   loyerMensuel: number | null,
   modeTotalMensuel: SpModeTotalMensuel | undefined,
   libelles?: SpLibellesConfig,
+  options?: { afficherRemiseMoisOffertsNulle?: boolean },
 ): SpResumeBreakdownRow[] {
   const rows: SpResumeBreakdownRow[] = [];
   const add = (
@@ -53,7 +54,7 @@ export function buildSpResumeBreakdown(
 
   const loyerSection = { section: 'loyer' as const };
   add('loyer_total_ponctuel', values.loyer_total_ponctuel, { ...loyerSection, allowZero: true });
-  add('remise_mois_offert', values.remise_mois_offert, loyerSection);
+  add('remise_mois_offert', values.remise_mois_offert, { ...loyerSection, allowZero: options?.afficherRemiseMoisOffertsNulle });
   add('indemnites', values.indemnites, loyerSection);
   add('marge', values.marge, { ...loyerSection, allowZero: true });
   add('montant_annee_lissee', values.montant_annee_lissee, { ...loyerSection, allowZero: true });

@@ -5,6 +5,8 @@ import { DocusealError, renderDocxPreviewPdf } from '@/lib/docuseal/client';
 import { resolveSignatureAccess } from '@/lib/docuseal/proposition-access';
 import { loadSignatureDocumentContext, renderSignatureDocuments } from '@/lib/docuseal/proposition-documents';
 import { previewSignatureLabels } from '@/lib/docuseal/signature-tags';
+import { DocusignError, renderDocusignPreview } from '@/lib/docusign/client';
+import { docusignCredentials, loadDocusignSettings } from '@/lib/docusign/settings';
 
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
@@ -27,7 +29,7 @@ function fail(message: string, status: number, asHtml: boolean, headers?: Header
 
 // GET ?variant=<id>&document=main|<annexId>
 //   (défaut)  PDF du fichier Word exact qui partira en signature (variante appliquée,
-//             zone de signature rendue lisible), converti par DocuSeal : même rendu
+//             zone de signature rendue lisible), converti par le prestataire : même rendu
 //             que le document signé. Servi depuis notre domaine pour l'iframe.
 //   &meta=1   JSON { placement } : indique si un bloc « Bon pour accord » a été ajouté.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -40,15 +42,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { ctx, proposition: parent, canSend, supabase, userId } = access;
   if (!canSend) return fail("Vous n'avez pas la permission d'envoyer en signature.", 403, html);
 
-  const settings = await loadDocusealSettings(ctx.organizationId).catch(() => null);
-  if (!isSignatureAvailable(settings)) return fail('La signature électronique n’est pas activée pour votre compte.', 403, html);
+  const provider = request.nextUrl.searchParams.get('provider') ?? 'docuseal';
+  if (provider !== 'docuseal' && provider !== 'docusign') return fail('Prestataire de signature invalide.', 400, html);
+  const settings = provider === 'docuseal' ? await loadDocusealSettings(ctx.organizationId).catch(() => null) : null;
+  const docusign = provider === 'docusign' ? await loadDocusignSettings(ctx.organizationId).catch(() => null) : null;
+  if (!isSignatureAvailable(settings) && !docusign?.enabled) return fail('La signature électronique n’est pas activée pour votre compte.', 403, html);
 
   const document = request.nextUrl.searchParams.get('document') ?? 'main';
   if (document !== 'main' && !UUID_RE.test(document)) return fail('Document invalide', 400, html);
 
-  // Seule la génération du PDF appelle DocuSeal : c'est elle qu'on limite.
+  // Seule la génération du PDF appelle le prestataire.
   if (!meta) {
-    const limit = rateLimit(`docuseal-preview:${ctx.organizationId}`, 60, 10 * 60_000);
+    const limit = rateLimit(`signature-preview:${ctx.organizationId}`, 60, 10 * 60_000);
     if (!limit.allowed) return fail('Trop d’aperçus, réessayez plus tard.', 429, html, { 'Retry-After': String(limit.retryAfter) });
   }
 
@@ -70,22 +75,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const body = previewSignatureLabels(doc.buffer);
-    const pdf = await renderDocxPreviewPdf(credentialsFromSettings(settings), {
-      name: doc.name.replace(/[^\w. -]+/g, '_').slice(0, 120) || 'document.docx',
-      docxBase64: Buffer.from(body).toString('base64'),
-    });
+    const name = doc.name.replace(/[^\w. -]+/g, '_').slice(0, 120) || 'document.docx';
+    const pdf = docusign
+      ? await renderDocusignPreview(docusignCredentials(docusign), { name, buffer: body })
+      : await renderDocxPreviewPdf(credentialsFromSettings(settings!), { name, docxBase64: Buffer.from(body).toString('base64') });
 
     return new NextResponse(Buffer.from(pdf), {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': 'inline; filename="apercu.pdf"',
         // L'URL porte un identifiant d'ouverture : le navigateur réutilise le PDF
-        // pendant la durée de la fenêtre (changement d'onglet) sans rappeler DocuSeal.
+        // pendant la durée de la fenêtre (changement d'onglet).
         'Cache-Control': 'private, max-age=600',
       },
     });
   } catch (error) {
     console.error('Aperçu signature', error);
+    if (error instanceof DocusignError) return fail(error.message, 502, html);
     if (error instanceof DocusealError) {
       const message = error.code === 'unauthorized'
         ? 'Clé API DocuSeal refusée : vérifiez la configuration de la signature.'

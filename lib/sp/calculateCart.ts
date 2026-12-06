@@ -15,6 +15,7 @@ import {
   calculerLoyer,
   appliquerLoyerManuel,
   lireLoyerManuel,
+  lireRemiseMoisOffertsManuelle,
   resolveTotalMensuelFinal,
   DEFAULT_CONFIG_LOYER,
   type ResultatLoyer,
@@ -61,6 +62,8 @@ export interface SpCartSummary {
   autresPonctuels: number;
   totalPonctuel: number;
   remiseMoisOffert: number;
+  /** Montant issu du barème lorsque la remise en euros a été modifiée. */
+  remiseMoisOffertCalculee?: number;
   indemnites: number;
   marge: number;
   margeErreur?: string | null;
@@ -204,6 +207,9 @@ export const MANUAL_PRODUCT_PREFIX = 'manual_';
 
 /** Question ID réservé pour les remises opérateur appliquées depuis le Résumé SP / Mode direct. */
 export const DIRECT_REMISE_PRODUITS_QUESTION_ID = 'prix_remise_panier_sp';
+
+/** Question ID réservé pour la durée d'engagement choisie depuis le panier SP / Résumé SP. */
+export const DUREE_SP_QUESTION_ID = 'sp_duree_mois';
 
 // ── Numéros de boucle (labels par itération) ─────────────────────────
 
@@ -701,6 +707,13 @@ export function calculateCartSummary(
       if (Number.isFinite(v) && v > 0) dureeMois = v;
     }
   }
+  // Override explicite saisi dans le panier SP / Résumé SP (prioritaire sur la
+  // question liée et la durée par défaut, même logique que sp_marge_calculee).
+  const dureeSpRep = reponses.find((r) => r.question_id === DUREE_SP_QUESTION_ID);
+  if (dureeSpRep) {
+    const v = Number(dureeSpRep.valeur);
+    if (Number.isFinite(v) && v > 0) dureeMois = v;
+  }
   // 5. Composantes additionnelles : remise mois offert, indemnités, marge
   const questionMargeIds = questions.filter((q) => q.affichage === 'marge').map((q) => q.id);
   const moisOfferts = resolveMoisOfferts(baremes, dureeMois,
@@ -710,7 +723,9 @@ export function calculateCartSummary(
       : reponses,
     donneesExtraites, catalogue, { modeDirect, panier: lines },
   );
-  const remisePourCalculLoyer = abos.totalMensuel * moisOfferts;
+  const remiseMoisOffertCalculee = abos.totalMensuel * moisOfferts;
+  const remiseMoisOffertManuelle = lireRemiseMoisOffertsManuelle(reponses, config);
+  const remiseMoisOffert = remiseMoisOffertManuelle ?? remiseMoisOffertCalculee;
 
   const indemnites = resolveIndemnites(reponses, questions, donneesExtraites);
 
@@ -723,7 +738,7 @@ export function calculateCartSummary(
     installations,
     fas,
     autres_ponctuels: autresPonctuels,
-    mois_offerts: remisePourCalculLoyer,
+    mois_offerts: remiseMoisOffert,
     indemnites,
     marge,
     annee_lissee: calculerMontantAnneeLissee(abos.totalMensuel, config.multiplicateur_annee_lissee),
@@ -741,7 +756,7 @@ export function calculateCartSummary(
   if (config.widget_marge?.mode === 'automatique') {
     const resultat = calculerMargeAuto({
       totalPonctuel,
-      remiseMoisOffert: remisePourCalculLoyer,
+      remiseMoisOffert,
       indemnites,
       baseLoyer: baseCalculLoyer,
       loyer,
@@ -758,8 +773,6 @@ export function calculateCartSummary(
       }
     }
   }
-  // La remise "mois offerts" porte sur le total des abonnements mensuels, pas sur le loyer calculé.
-  const remiseMoisOffert = remisePourCalculLoyer;
   const baseLoyer = baseCalculLoyer;
   const totalMensuelFinal = resolveTotalMensuelFinal(
     abos.totalMensuel,
@@ -800,6 +813,7 @@ export function calculateCartSummary(
     autresPonctuels,
     totalPonctuel,
     remiseMoisOffert,
+    ...(remiseMoisOffertManuelle != null ? { remiseMoisOffertCalculee } : {}),
     indemnites,
     marge,
     margeErreur,

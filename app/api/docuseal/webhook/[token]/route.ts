@@ -71,7 +71,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (!submissionId && !externalId) return NextResponse.json({ received: true });
 
   const service = createServiceClient();
-  let query = service.from('proposition_signatures').select(SIGNATURE_COLUMNS).eq('organization_id', settings.organization_id);
+  let query = service.from('proposition_signatures').select(SIGNATURE_COLUMNS).eq('organization_id', settings.organization_id).eq('provider', 'docuseal');
   query = submissionId ? query.eq('submission_id', submissionId) : query.eq('id', externalId!);
   const { data: row, error } = await query.maybeSingle();
   if (error) {

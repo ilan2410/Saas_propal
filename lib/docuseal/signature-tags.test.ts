@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PizZip from 'pizzip';
-import { applySignatureTags, PARAPHE_PLACEHOLDER, PARAPHE_TAG, previewSignatureLabels, SIGNATURE_PLACEHOLDER, SIGNATURE_TAG } from './signature-tags';
+import { applySignatureTags, hasSignatureTag, PARAPHE_PLACEHOLDER, PARAPHE_TAG, previewSignatureLabels, SIGNATURE_PLACEHOLDER, SIGNATURE_TAG } from './signature-tags';
 import { renderWordPropositionFromTemplate } from '@/lib/generators/word-proposition';
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -137,5 +137,16 @@ describe('paraphes', () => {
     const { buffer } = applySignatureTags(withFooter(`<w:p><w:r><w:t>${SIGNATURE_PLACEHOLDER}</w:t></w:r></w:p>`, PARAPHE_PLACEHOLDER));
     const footer = new PizZip(Buffer.from(previewSignatureLabels(buffer))).file('word/footer1.xml')!.asText();
     expect(footer).toContain('[ Paraphe ]');
+  });
+});
+
+describe('hasSignatureTag', () => {
+  it('détecte une balise de signature, même coupée en plusieurs morceaux de texte', () => {
+    expect(hasSignatureTag(makeDocx(`<w:p><w:r><w:t>${SIGNATURE_TAG}</w:t></w:r></w:p>${SECT_PR}`))).toBe(true);
+    expect(hasSignatureTag(makeDocx(`<w:p><w:r><w:t>{{Signa</w:t></w:r><w:r><w:t>ture;role=Client;type=signature}}</w:t></w:r></w:p>${SECT_PR}`))).toBe(true);
+  });
+  it('renvoie false sans balise (y compris avec le marqueur non remplacé)', () => {
+    expect(hasSignatureTag(makeDocx(`<w:p><w:r><w:t>Texte</w:t></w:r></w:p>${SECT_PR}`))).toBe(false);
+    expect(hasSignatureTag(makeDocx(`<w:p><w:r><w:t>${SIGNATURE_PLACEHOLDER}</w:t></w:r></w:p>${SECT_PR}`))).toBe(false);
   });
 });

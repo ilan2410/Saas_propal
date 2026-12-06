@@ -117,7 +117,7 @@ export function PropositionWizard({
     }
   };
 
-  const handleComplete = (overridePropositionId?: string) => {
+  const handleComplete = (overridePropositionId?: string, querySuffix = '') => {
     try {
       sessionStorage.removeItem('propal:proposition-wizard:draftId');
       sessionStorage.removeItem('propal:proposition-wizard:createdAt');
@@ -125,7 +125,7 @@ export function PropositionWizard({
 
     const targetId = overridePropositionId || propositionData.proposition_id;
     if (targetId) {
-      router.push(`/propositions/${targetId}`);
+      router.push(`/propositions/${targetId}${querySuffix}`);
     } else {
       router.push('/propositions');
     }
@@ -149,7 +149,8 @@ export function PropositionWizard({
 
   const handleAfterExtraction = () => {
     if (isSelectedTemplateModeDirect()) {
-      handleComplete();
+      // En mode direct, la SP se monte sur la fiche : ouvrir le mode guidé.
+      handleComplete(undefined, '?guided=1');
     } else {
       nextStep();
     }
@@ -162,7 +163,7 @@ export function PropositionWizard({
       ...(propositionId ? { proposition_id: propositionId } : {}),
     });
     if (isSelectedTemplateModeDirect()) {
-      handleComplete(propositionId);
+      handleComplete(propositionId, '?guided=1');
     } else {
       setCurrentStep(4);
     }

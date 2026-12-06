@@ -11,6 +11,7 @@ interface SignedFilesRef {
   organization_id: string;
   proposition_id: string;
   submission_id: number | null;
+  docusign_envelope_id: string | null;
   document_name: string;
   variant_name: string | null;
   sent_by: string | null;
@@ -22,7 +23,8 @@ const ARCHIVE_BUCKET = 'propositions';
 
 /** Préfixe propre à la signature et au type de fichier (idempotence). */
 function attachmentPrefix(ref: SignedFilesRef, kind: 'document' | 'audit'): string {
-  return `${ref.organization_id}/${ref.proposition_id}/signature-${ref.submission_id}/${kind === 'audit' ? 'journal-audit' : 'document-signe'}-`;
+  const signature = ref.docusign_envelope_id ? `docusign-${ref.id}` : ref.submission_id;
+  return `${ref.organization_id}/${ref.proposition_id}/signature-${signature}/${kind === 'audit' ? 'journal-audit' : 'document-signe'}-`;
 }
 
 async function attachmentExists(ref: SignedFilesRef, kind: 'document' | 'audit'): Promise<boolean> {
@@ -43,7 +45,7 @@ function displayName(ref: SignedFilesRef, kind: 'document' | 'audit'): string {
 
 /** Ajoute (une seule fois) le PDF signé et le journal d'audit aux pièces jointes. Idempotent. */
 export async function attachSignedFiles(ref: SignedFilesRef): Promise<void> {
-  if (!ref.submission_id) return;
+  if (!ref.submission_id && !ref.docusign_envelope_id) return;
   const service = createServiceClient();
   const items = [
     { kind: 'document' as const, path: ref.signed_document_path },
@@ -52,14 +54,14 @@ export async function attachSignedFiles(ref: SignedFilesRef): Promise<void> {
 
   for (const { kind, path } of items) {
     if (!path || (await attachmentExists(ref, kind))) continue;
-    const key = `${attachmentPrefix(ref, kind)}${crypto.randomUUID()}.pdf`;
+    const key = `${attachmentPrefix(ref, kind)}${ref.docusign_envelope_id ? ref.id : crypto.randomUUID()}.pdf`;
 
     const { data: file, error: downloadError } = await service.storage.from(ARCHIVE_BUCKET).download(path);
     if (downloadError || !file) throw new Error(`Lecture du document signé impossible : ${downloadError?.message ?? 'introuvable'}`);
     const body = Buffer.from(await file.arrayBuffer());
 
-    const stored = await uploadAttachmentObject({ key, organizationId: ref.organization_id, body, contentType: 'application/pdf' });
-    const { error: insertError } = await service.from('proposition_attachments').insert({
+    const stored = await uploadAttachmentObject({ key, organizationId: ref.organization_id, body, contentType: 'application/pdf', upsert: !!ref.docusign_envelope_id });
+    const values = {
       organization_id: ref.organization_id,
       proposition_id: ref.proposition_id,
       uploaded_by: ref.sent_by,
@@ -69,10 +71,14 @@ export async function attachSignedFiles(ref: SignedFilesRef): Promise<void> {
       storage_provider: stored.storage_provider,
       storage_bucket: stored.storage_bucket,
       storage_key: stored.storage_key,
-    });
+    };
+    const table = service.from('proposition_attachments');
+    const { error: insertError } = ref.docusign_envelope_id
+      ? await table.upsert(values, { onConflict: 'storage_provider,storage_bucket,storage_key', ignoreDuplicates: true })
+      : await table.insert(values);
     if (insertError) {
       // Pas de fichier orphelin si l'enregistrement échoue.
-      await deleteAttachmentObject(stored).catch(() => undefined);
+      if (!ref.docusign_envelope_id) await deleteAttachmentObject(stored).catch(() => undefined);
       throw insertError;
     }
   }

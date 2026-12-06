@@ -111,6 +111,24 @@ describe('proposal annex generation', () => {
   expect(response.status).toBe(200); expect(result.sub_templates.map((r: any) => r.status)).toEqual(['error','success']); expect(state.tables.propositions[0].statut).toBe('exported');
   expect(state.tables.proposition_sub_template_results.find(r => r.sub_template_id === 'a')?.error).toBe('Mapping invalide');
  });
+ it('retries a failed main document with the updated template', async () => {
+  const proposition = state.tables.propositions[0];
+  state.fail = 'parent';
+  expect((await POST(request(), params)).status).toBe(500);
+  expect(proposition.statut).toBe('error');
+
+  const updatedTemplateUrl = 'https://storage.test/org-a/updated-template.docx';
+  state.tables.proposition_templates[0].file_url = updatedTemplateUrl;
+  state.fail = '';
+  state.generate.mockClear();
+
+  expect((await POST(request(), params)).status).toBe(200);
+  expect(state.generate.mock.calls[0][0].template.file_url).toBe(updatedTemplateUrl);
+  expect(proposition).toMatchObject({
+   statut: 'exported',
+   duplicated_template_url: 'https://storage.test/org-a/parent',
+  });
+ });
  it('retries only the requested annex and preserves the main proposal', async () => {
   state.tables.propositions[0].duplicated_template_url = 'https://storage.test/org-a/existing';
   await POST(request('POST', { target_sub_template_id: 'b' }), params);
