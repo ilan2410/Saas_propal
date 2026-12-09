@@ -10,7 +10,6 @@ import {
   Sparkles, 
   Brain,
   FileText,
-  FileSearch,
   Zap,
   AlertTriangle,
   ListChecks,
@@ -20,6 +19,7 @@ import { PropositionData } from './PropositionWizard';
 import { SaResumeRenderer } from '@/components/propositions/SaResumeRenderer';
 import { SaExtractionReview } from '@/components/propositions/SaExtractionReview';
 import type { InvoiceAnalysisReport } from '@/lib/sa/invoice-analysis';
+import { ExtractionScanner } from './ExtractionScanner';
 import { DirectSaEditor } from './DirectSaEditor';
 import { isSaConfirmed } from '@/lib/sa/direct-confirmation';
 
@@ -327,60 +327,9 @@ export function Step3ExtractData({
         {/* État Extracting */}
         {extractionStatus === 'extracting' && (
           <div className="p-12">
-            <div className="max-w-2xl mx-auto">
-              {/* Animation */}
-              <div className="relative mb-8">
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="w-32 h-32 bg-gradient-to-br from-indigo-100 to-indigo-200 rounded-full animate-pulse"></div>
-                </div>
-                <div className="relative flex items-center justify-center">
-                  <Loader2 className="w-20 h-20 text-indigo-600 animate-spin" />
-                </div>
-              </div>
-
-              {/* Texte */}
-              <div className="text-center mb-8">
-                <h3 className="text-2xl font-bold text-gray-900 mb-3">
-                  Extraction en cours...
-                </h3>
-                <p className="text-gray-600 text-lg">
-                 Analyse vos documents en cours...
-                </p>
-              </div>
-
-              {/* Étapes de progression */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-4 p-4 bg-indigo-50 rounded-xl border border-indigo-200">
-                  <div className="w-10 h-10 bg-gradient-to-br from-indigo-500 to-indigo-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <CheckCircle2 className="w-5 h-5 text-white" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-semibold text-indigo-900">Lecture des documents</p>
-                    <p className="text-sm text-indigo-700">Analyse du contenu...</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 p-4 bg-blue-50 rounded-xl border border-blue-200 animate-pulse">
-                  <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <Loader2 className="w-5 h-5 text-white animate-spin" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-semibold text-blue-900">Extraction des données</p>
-                    <p className="text-sm text-blue-700">Identification des informations...</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl border border-gray-200 opacity-50">
-                  <div className="w-10 h-10 bg-gray-300 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <FileSearch className="w-5 h-5 text-gray-500" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-semibold text-gray-700">Structuration</p>
-                    <p className="text-sm text-gray-500">En attente...</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ExtractionScanner
+              documentCount={Array.isArray(propositionData.documents_urls) ? propositionData.documents_urls.length : 1}
+            />
           </div>
         )}
 
