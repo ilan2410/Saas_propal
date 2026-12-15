@@ -21,7 +21,7 @@ import {
   type ResultatLoyer,
 } from './calculLoyer';
 import { resolvePrixPourQuantite } from '@/lib/catalogue/resolvePrix';
-import { resolveBaremeFinancement, resolveMoisOfferts } from './evaluateBareme';
+import { MOIS_OFFERTS_SP_QUESTION_ID, resolveBaremeFinancement, resolveMoisOfferts } from './evaluateBareme';
 import { calculerMargeAuto } from './calculMargeAuto';
 import { collectQuestionVariableValues } from './questionVariables';
 import { evaluateGroupes } from './evaluateConditions';
@@ -210,6 +210,7 @@ export const DIRECT_REMISE_PRODUITS_QUESTION_ID = 'prix_remise_panier_sp';
 
 /** Question ID réservé pour la durée d'engagement choisie depuis le panier SP / Résumé SP. */
 export const DUREE_SP_QUESTION_ID = 'sp_duree_mois';
+export { MOIS_OFFERTS_SP_QUESTION_ID };
 
 // ── Numéros de boucle (labels par itération) ─────────────────────────
 

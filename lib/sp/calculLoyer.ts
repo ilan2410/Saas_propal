@@ -137,7 +137,9 @@ export function calculerLoyer(
   moisOfferts?: number,
 ): ResultatLoyer | null {
   const taux_durees = bareme?.taux_durees ?? DEFAULT_BAREME.taux_durees;
-  const entry = taux_durees.find((t) => t.duree_mois === dureeMois);
+  const entry = (moisOfferts != null
+    ? taux_durees.find((t) => t.duree_mois === dureeMois && t.mois_offerts === moisOfferts)
+    : undefined) ?? taux_durees.find((t) => t.duree_mois === dureeMois);
   if (!entry) return null;
 
   const margeEffective = marge ?? 0;

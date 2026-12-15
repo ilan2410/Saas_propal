@@ -11,7 +11,7 @@ import type {
   SpPreferencesProduits,
   SpLibellesConfig,
 } from '@/types';
-import { calculateCartSummary } from '@/lib/sp/calculateCart';
+import { calculateCartSummary, DUREE_SP_QUESTION_ID } from '@/lib/sp/calculateCart';
 import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
 import { calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, resolveTotalMensuelFinal, DEFAULT_CONFIG_LOYER } from '@/lib/sp/calculLoyer';
 import { resolveWidgetLibelle } from '@/lib/sp/libelles';
@@ -77,6 +77,11 @@ export function SpMargeWidget({
         const v = match ? Number(match[0].replace(',', '.')) : NaN;
         if (Number.isFinite(v) && v > 0) dureeMois = v;
       }
+    }
+    const dureeSpRep = reponses.find((r) => r.question_id === DUREE_SP_QUESTION_ID);
+    if (dureeSpRep) {
+      const v = Number(dureeSpRep.valeur);
+      if (Number.isFinite(v) && v > 0) dureeMois = v;
     }
     return dureeMois;
   }, [spConfigLoyer, reponses]);

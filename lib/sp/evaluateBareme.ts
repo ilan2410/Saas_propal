@@ -5,6 +5,8 @@ function hasConditions(bareme: SpBareme): boolean {
   return bareme.groupes_conditions?.some((group) => group.conditions?.length > 0) ?? false;
 }
 
+export const MOIS_OFFERTS_SP_QUESTION_ID = 'sp_mois_offerts';
+
 // Le financement suit le premier barème par ordre, quel que soit le panier.
 export function resolveBaremeFinancement(baremes: SpBareme[]): SpBareme | undefined {
   return [...baremes].sort((a, b) => a.ordre - b.ordre)[0];
@@ -19,6 +21,14 @@ export function resolveMoisOfferts(
   catalogue?: CatalogueProduit[],
   context?: SpConditionContext,
 ): number {
+  const overrideRep = reponses.find((r) => r.question_id === MOIS_OFFERTS_SP_QUESTION_ID);
+  if (overrideRep && overrideRep.valeur !== '' && overrideRep.valeur != null) {
+    const overrideVal = Number(overrideRep.valeur);
+    if (Number.isFinite(overrideVal) && overrideVal >= 0) {
+      return Math.round(overrideVal);
+    }
+  }
+
   const sorted = [...baremes].sort((a, b) => a.ordre - b.ordre);
   let fallback: number | undefined;
   for (const bareme of sorted) {

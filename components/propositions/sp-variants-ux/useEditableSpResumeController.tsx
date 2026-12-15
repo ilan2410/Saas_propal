@@ -40,6 +40,7 @@ import {
   DIRECT_REMISE_PRODUITS_QUESTION_ID,
   DUREE_SP_QUESTION_ID,
   MANUAL_PRODUCT_PREFIX,
+  MOIS_OFFERTS_SP_QUESTION_ID,
   type CartLine,
 } from '@/lib/sp/calculateCart';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
@@ -1155,40 +1156,82 @@ export function useEditableSpResumeController({
     applyReponsesUpdate(next);
   };
 
-  // Durée d'engagement : override explicite du panier (réponse réservée sp_duree_mois),
+  // Durée d'engagement : override explicite du panier (réponses réservées sp_duree_mois / sp_mois_offerts),
   // recalcule automatiquement loyer, mois offerts, remise et marge via calculateCartSummary.
-  const handleUpdateDuree = (months: number | null) => {
-    const filtered = reponses.filter((r) => r.question_id !== DUREE_SP_QUESTION_ID);
+  const handleUpdateDuree = (months: number | null, moisOfferts?: number | null) => {
+    const filtered = reponses.filter(
+      (r) => r.question_id !== DUREE_SP_QUESTION_ID && r.question_id !== MOIS_OFFERTS_SP_QUESTION_ID,
+    );
     if (months == null || !Number.isFinite(months) || months <= 0) {
       applyReponsesUpdate(filtered);
     } else {
-      applyReponsesUpdate([
+      const next = [
         ...filtered,
         { question_id: DUREE_SP_QUESTION_ID, valeur: String(Math.round(months)) },
-      ]);
+      ];
+      if (moisOfferts != null && Number.isFinite(moisOfferts) && moisOfferts >= 0) {
+        next.push({ question_id: MOIS_OFFERTS_SP_QUESTION_ID, valeur: String(Math.round(moisOfferts)) });
+      }
+      applyReponsesUpdate(next);
     }
   };
 
-  const dureeOverrideActif = reponses.some((r) => r.question_id === DUREE_SP_QUESTION_ID);
+  const handleSelectDureeOption = (optionValue: string) => {
+    const [dureeStr, moisOffertsStr] = optionValue.split(':');
+    const duree = Number(dureeStr);
+    const moisOfferts = moisOffertsStr !== undefined ? Number(moisOffertsStr) : undefined;
+    handleUpdateDuree(duree, moisOfferts);
+  };
+
+  const dureeOverrideActif = reponses.some(
+    (r) => r.question_id === DUREE_SP_QUESTION_ID || r.question_id === MOIS_OFFERTS_SP_QUESTION_ID,
+  );
 
   const baremeFinancement = useMemo(
     () => resolveBaremeFinancement((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? []),
     [spConfigLoyer],
   );
 
-  // Durées proposées = durées du barème de financement (+ la durée courante si hors barème).
+  // Durées proposées = combinaisons (durée, mois offerts) des barèmes (+ la combinaison courante si hors barème).
   const dureeOptions = useMemo(() => {
-    const entries: Array<{ duree: number; moisOfferts?: number }> = (
-      baremeFinancement?.taux_durees ?? []
-    )
-      .filter((t) => Number.isFinite(t.duree_mois) && t.duree_mois > 0)
-      .map((t) => ({ duree: t.duree_mois, moisOfferts: t.mois_offerts }));
-    const current = cart.dureeMois;
-    if (current > 0 && !entries.some((e) => e.duree === current)) {
-      entries.push({ duree: current });
+    const seen = new Set<string>();
+    const entries: Array<{ value: string; duree: number; moisOfferts: number }> = [];
+    const addEntry = (duree: number, moisOfferts = 0) => {
+      if (!Number.isFinite(duree) || duree <= 0) return;
+      const d = Math.round(duree);
+      const mo = Number.isFinite(moisOfferts) && moisOfferts >= 0 ? Math.round(moisOfferts) : 0;
+      const key = `${d}:${mo}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      entries.push({ value: key, duree: d, moisOfferts: mo });
+    };
+
+    const baremes = [...((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? [])].sort(
+      (a, b) => a.ordre - b.ordre,
+    );
+    const dureesFinancement = new Set(
+      (baremeFinancement?.taux_durees ?? [])
+        .filter((t) => Number.isFinite(t.duree_mois) && t.duree_mois > 0)
+        .map((t) => Math.round(t.duree_mois)),
+    );
+
+    for (const bareme of baremes) {
+      for (const t of bareme.taux_durees ?? []) {
+        if (dureesFinancement.size > 0 && !dureesFinancement.has(Math.round(t.duree_mois))) continue;
+        addEntry(t.duree_mois, t.mois_offerts);
+      }
     }
-    return entries.sort((a, b) => a.duree - b.duree);
-  }, [baremeFinancement, cart.dureeMois]);
+
+    const currentDuree = cart.loyer?.duree_mois ?? cart.dureeMois;
+    const currentMoisOfferts = cart.loyer?.mois_offerts ?? 0;
+    if (currentDuree > 0) {
+      addEntry(currentDuree, currentMoisOfferts);
+    }
+
+    return entries.sort((a, b) => a.duree - b.duree || a.moisOfferts - b.moisOfferts);
+  }, [spConfigLoyer, baremeFinancement, cart.dureeMois, cart.loyer?.duree_mois, cart.loyer?.mois_offerts]);
+
+  const currentDureeOptionValue = `${cart.loyer?.duree_mois ?? cart.dureeMois}:${cart.loyer?.mois_offerts ?? 0}`;
 
   const handleClientFieldChange = (key: keyof ClientEdit, value: string) => {
     const nextClientEdit: ClientEdit = { ...clientEdit, [key]: value };
@@ -1794,6 +1837,8 @@ export function useEditableSpResumeController({
     handleUpdateLoyerManuel,
     handleUpdateRemiseMoisOfferts,
     handleUpdateDuree,
+    handleSelectDureeOption,
+    currentDureeOptionValue,
     dureeOverrideActif,
     dureeOptions,
     handleApplyManualDiscounts,
@@ -1961,14 +2006,14 @@ export function CompactTopKpiBanner({
                 <>
                   <ChevronDown className="absolute right-2 w-3 h-3 text-slate-500 pointer-events-none" />
                   <select
-                    value={ctrl.cart.loyer.duree_mois}
-                    onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                    value={ctrl.currentDureeOptionValue}
+                    onChange={(e) => ctrl.handleSelectDureeOption(e.target.value)}
                     title="Durée d'engagement"
                     aria-label="Durée d'engagement"
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   >
                     {ctrl.dureeOptions.map((o) => (
-                      <option key={o.duree} value={o.duree}>
+                      <option key={o.value} value={o.value}>
                         {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                       </option>
                     ))}
@@ -2502,12 +2547,12 @@ export function IndemnitesEtRemisesBlock({
             </div>
             <div className="flex items-center gap-2">
               <select
-                value={loyer?.duree_mois ?? ctrl.cart.dureeMois}
-                onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                value={ctrl.currentDureeOptionValue}
+                onChange={(e) => ctrl.handleSelectDureeOption(e.target.value)}
                 className="rounded border border-slate-300 bg-white px-2 py-1 text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 {ctrl.dureeOptions.map((o) => (
-                  <option key={o.duree} value={o.duree}>
+                  <option key={o.value} value={o.value}>
                     {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                   </option>
                 ))}
@@ -3519,14 +3564,14 @@ export function SpInteractiveCartAndChecklist({
                   <>
                     <ChevronDown className="absolute right-0 w-3 h-3 pointer-events-none" />
                     <select
-                      value={ctrl.cart.loyer.duree_mois}
-                      onChange={(e) => ctrl.handleUpdateDuree(Number(e.target.value))}
+                      value={ctrl.currentDureeOptionValue}
+                      onChange={(e) => ctrl.handleSelectDureeOption(e.target.value)}
                       title="Durée d'engagement"
                       aria-label="Durée d'engagement"
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     >
                       {ctrl.dureeOptions.map((o) => (
-                        <option key={o.duree} value={o.duree}>
+                        <option key={o.value} value={o.value}>
                           {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                         </option>
                       ))}

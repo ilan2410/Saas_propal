@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogueCategorie, CatalogueProduit, SpConfigRemises, SpGroupeConditions, SpQuestion, SuggestionsSpCompletes } from '@/types';
-import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID, DUREE_SP_QUESTION_ID } from './calculateCart';
+import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID, DUREE_SP_QUESTION_ID, MOIS_OFFERTS_SP_QUESTION_ID } from './calculateCart';
 import { evaluateGroupes } from './evaluateConditions';
 import { evaluateObjectifsForRender } from './evaluateObjectifs';
 import { renderClauses } from './renderClauses';
@@ -426,6 +426,35 @@ describe('Durée d’engagement du panier SP', () => {
     );
     expect(cart.dureeMois).toBe(48);
     expect(cart.loyer?.taux_utilise).toBe(0.081);
+  });
+
+  it('permet de distinguer deux lignes de même durée avec et sans mois offerts', () => {
+    const config = {
+      ...DEFAULT_CONFIG_LOYER,
+      baremes: [{
+        ...DEFAULT_BAREME,
+        taux_durees: [
+          { duree_mois: 36, taux_loyer: 0.106, mois_offerts: 0, trimestres: 12 },
+          { duree_mois: 36, taux_loyer: 0.106, mois_offerts: 12, trimestres: 12 },
+          { duree_mois: 63, taux_loyer: 0.063, mois_offerts: 0, trimestres: 21 },
+          { duree_mois: 63, taux_loyer: 0.065, mois_offerts: 12, trimestres: 21 },
+          { duree_mois: 63, taux_loyer: 0.068, mois_offerts: 24, trimestres: 21 },
+        ],
+      }],
+    };
+    const sansOfferts = calculateCartSummary(
+      [...reponses, { question_id: DUREE_SP_QUESTION_ID, valeur: '63' }, { question_id: MOIS_OFFERTS_SP_QUESTION_ID, valeur: '0' }],
+      [], catalogue, {}, config, undefined, undefined, true,
+    );
+    expect(sansOfferts.remiseMoisOffert).toBe(0);
+    expect(sansOfferts.loyer).toMatchObject({ duree_mois: 63, mois_offerts: 0, taux_utilise: 0.063 });
+
+    const avec24Offerts = calculateCartSummary(
+      [...reponses, { question_id: DUREE_SP_QUESTION_ID, valeur: '63' }, { question_id: MOIS_OFFERTS_SP_QUESTION_ID, valeur: '24' }],
+      [], catalogue, {}, config, undefined, undefined, true,
+    );
+    expect(avec24Offerts.remiseMoisOffert).toBe(1200);
+    expect(avec24Offerts.loyer).toMatchObject({ duree_mois: 63, mois_offerts: 24, taux_utilise: 0.068 });
   });
 });
 

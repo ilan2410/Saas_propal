@@ -9,7 +9,7 @@ import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, ca
 import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
 import { collectQuestionVariableValues } from '@/lib/sp/questionVariables';
 import { estimateResiliationFromSA } from '@/lib/sp/resiliation';
-import { calculateCartSummary, MANUAL_PRODUCT_PREFIX, type CartLine } from '@/lib/sp/calculateCart';
+import { calculateCartSummary, DUREE_SP_QUESTION_ID, MANUAL_PRODUCT_PREFIX, type CartLine } from '@/lib/sp/calculateCart';
 import { calculerMargeAuto } from '@/lib/sp/calculMargeAuto';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
 import { resolveOrgContext, SECTEUR_FORBIDDEN_MESSAGE } from '@/lib/auth/org-context';
@@ -650,6 +650,11 @@ function buildSpCompletes(
   }
   // Même durée de secours que le panier affiché dans le questionnaire.
   if (!dureeMois) dureeMois = 63;
+  const dureeSpRep = reponses.find((r) => r.question_id === DUREE_SP_QUESTION_ID);
+  if (dureeSpRep) {
+    const v = Number(dureeSpRep.valeur);
+    if (Number.isFinite(v) && v > 0) dureeMois = v;
+  }
   const baremes = spConfigLoyer?.baremes ?? DEFAULT_CONFIG_LOYER.baremes;
   const baremeFinancement = resolveBaremeFinancement(baremes);
   const moisOfferts = resolveMoisOfferts(
