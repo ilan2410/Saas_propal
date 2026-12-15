@@ -709,7 +709,9 @@ export interface SpQuestionBoucle {
 
 export interface SpConfigResumeRef {
   partie_fixe: string;
-  partie_variable?: 'loyer_sans_marge' | 'loyer_avec_marge' | null;
+  partie_variable?: 'loyer_sans_marge' | 'loyer_avec_marge' | 'aleatoire' | 'compteur' | 'date' | null;
+  /** Prochain numéro du compteur (partie_variable = 'compteur'), incrémenté à chaque document généré. */
+  prochain_numero?: number;
   /**
    * Moment où la partie variable de {{sp_reference}} est évaluée :
    * - `etat_final` (défaut, absent) : recalculée à la génération sur l'état
@@ -837,6 +839,18 @@ export interface SpAdresse {
   pays?: string;
 }
 
+export interface SpMandatSepa {
+  siren?: string;
+  /** Raison sociale ou nom du titulaire du compte. */
+  titulaire?: string;
+  adresse?: string;
+  code_postal?: string;
+  ville?: string;
+  pays?: string;
+  iban?: string;
+  bic?: string;
+}
+
 // ── Données SP structurées ────────────────────────────────────────
 
 export interface SpLigneMobile {
@@ -917,6 +931,7 @@ export interface SpMaterielDetail {
 export interface SpBdcOperateurLigne {
   sp_bdc_op_type: string;
   sp_bdc_op_nom: string;
+  sp_bdc_op_numero?: string;
   sp_bdc_op_produit?: string;
   sp_bdc_op_fournisseur?: string;
   sp_bdc_op_quantite: string;
@@ -1021,6 +1036,8 @@ export interface SuggestionsSpCompletes extends SuggestionsGenerees {
   sp_adresse_facturation?: SpAdresse;
   sp_adresse_livraison?: SpAdresse | null;
   sp_livraison_identique?: boolean;
+  /** Coordonnées du mandat de prélèvement SEPA (titulaire, adresse, IBAN/BIC). */
+  sp_mandat_sepa?: SpMandatSepa;
 
   sp_lignes_mobiles: SpLigneMobile[];
   sp_lignes_fixes: SpLigneFixe[];

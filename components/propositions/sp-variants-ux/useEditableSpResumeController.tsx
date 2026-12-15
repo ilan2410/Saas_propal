@@ -28,6 +28,7 @@ import type {
   CatalogueProduit,
   SpAdresse,
   SpLibelleKey,
+  SpMandatSepa,
   SpQuestion,
   SpQuestionReponse,
   SuggestionsSpCompletes,
@@ -257,6 +258,64 @@ function spAddressToClientEdit(address?: SpAdresse | null): ClientEdit {
   };
 }
 
+/** Formulaire plat du mandat de prélèvement SEPA (tous champs saisissables). */
+export interface SepaMandatEdit {
+  siren: string;
+  titulaire: string;
+  adresse: string;
+  code_postal: string;
+  ville: string;
+  pays: string;
+  iban: string;
+  bic: string;
+}
+
+function deriveSirenFromSiret(siret: string): string {
+  const digits = siret.replace(/\D/g, '');
+  return digits.length >= 9 ? digits.slice(0, 9) : '';
+}
+
+function initMandatEdit(
+  donneesExtraites: Record<string, unknown>,
+  mandat?: SpMandatSepa | null,
+  adresseFactu?: SpAdresse,
+): SepaMandatEdit {
+  const client = isRecord(donneesExtraites.client) ? donneesExtraites.client : {};
+  return {
+    siren:
+      mandat?.siren ||
+      deriveSirenFromSiret(getStr(client, 'siret') || getStr(client, 'siren') || adresseFactu?.siret || ''),
+    titulaire:
+      mandat?.titulaire ||
+      getStr(client, 'raison_sociale') ||
+      [getStr(client, 'prenom'), getStr(client, 'nom')].filter(Boolean).join(' ') ||
+      adresseFactu?.societe ||
+      '',
+    adresse: mandat?.adresse || getStr(client, 'adresse') || adresseFactu?.adresse || '',
+    code_postal:
+      mandat?.code_postal || getStr(client, 'code_postal') || adresseFactu?.code_postal || '',
+    ville: mandat?.ville || getStr(client, 'ville') || adresseFactu?.ville || '',
+    pays: mandat?.pays || getStr(client, 'pays') || adresseFactu?.pays || 'France',
+    // L'IBAN trouvé dans les documents SA (`facturation.iban`) peut être celui du
+    // fournisseur actuel : on ne le pré-remplit pas, le commercial le saisit.
+    iban: mandat?.iban || '',
+    bic: mandat?.bic || '',
+  };
+}
+
+function mandatEditToSp(edit: SepaMandatEdit): SpMandatSepa {
+  return {
+    siren: edit.siren,
+    titulaire: edit.titulaire,
+    adresse: edit.adresse,
+    code_postal: edit.code_postal,
+    ville: edit.ville,
+    pays: edit.pays,
+    iban: edit.iban,
+    bic: edit.bic,
+  };
+}
+
 function buildFallbackReponsesFromSp(
   sp: SuggestionsSpCompletes | null,
   catalogue: CatalogueProduit[],
@@ -399,6 +458,7 @@ export function useEditableSpResumeController({
   spTableProductOrders,
   spObjectifsConfig = [],
   templateId = '',
+  sepaMandatActif = false,
 }: EditableSpResumePanelProps) {
   const [reponses, setReponses] = useState<SpQuestionReponse[]>(() =>
     initialReponses.length > 0 ? initialReponses : buildFallbackReponsesFromSp(initialSp, catalogue),
@@ -415,6 +475,9 @@ export function useEditableSpResumeController({
   );
   const [adresseLivraisonEdit, setAdresseLivraisonEdit] = useState<ClientEdit>(() =>
     spAddressToClientEdit(initialSp?.sp_adresse_livraison),
+  );
+  const [mandatEdit, setMandatEdit] = useState<SepaMandatEdit>(() =>
+    initMandatEdit(initialDonneesExtraites, initialSp?.sp_mandat_sepa, initialSp?.sp_adresse_facturation),
   );
   const [editingClientSection, setEditingClientSection] = useState(false);
   const [editingLoyer, setEditingLoyer] = useState(false);
@@ -550,6 +613,7 @@ export function useEditableSpResumeController({
           sp_adresse_facturation: adresseFacturation,
           sp_adresse_livraison: adresseLivraison,
           sp_livraison_identique: livraisonIdentique,
+          ...(sepaMandatActif ? { sp_mandat_sepa: mandatEditToSp(mandatEdit) } : {}),
         },
       },
     );
@@ -568,6 +632,8 @@ export function useEditableSpResumeController({
     livraisonIdentique,
     adresseLivraisonEdit,
     fournisseurPropose,
+    mandatEdit,
+    sepaMandatActif,
     modeDirect,
     cart,
   ]);
@@ -582,6 +648,7 @@ export function useEditableSpResumeController({
       nextFournisseur: string,
       nextLivraisonIdentique: boolean,
       nextLivraisonEdit: ClientEdit,
+      nextMandatEdit: SepaMandatEdit,
     ) => {
       if (savedResetTimerRef.current) clearTimeout(savedResetTimerRef.current);
       setSaveStatus('saving');
@@ -612,6 +679,7 @@ export function useEditableSpResumeController({
                 sp_adresse_facturation: adresseFacturation,
                 sp_adresse_livraison: adresseLivraison,
                 sp_livraison_identique: nextLivraisonIdentique,
+                ...(sepaMandatActif ? { sp_mandat_sepa: mandatEditToSp(nextMandatEdit) } : {}),
               },
             },
           );
@@ -655,6 +723,7 @@ export function useEditableSpResumeController({
       spPreferencesProduits,
       spCategoriesOrder,
       spTableProductOrders,
+      sepaMandatActif,
     ],
   );
 
@@ -734,6 +803,7 @@ export function useEditableSpResumeController({
         fournisseurPropose,
         livraisonIdentique,
         adresseLivraisonEdit,
+        mandatEdit,
       );
     },
     [
@@ -743,6 +813,7 @@ export function useEditableSpResumeController({
       fournisseurPropose,
       livraisonIdentique,
       adresseLivraisonEdit,
+      mandatEdit,
       spConfigLoyer,
       questions,
       catalogue,
@@ -1135,6 +1206,17 @@ export function useEditableSpResumeController({
     }
     setReponses(nextReponses);
 
+    // SIREN du mandat : suit le SIRET tant qu'il n'a pas été modifié à la main.
+    let nextMandatEdit = mandatEdit;
+    if (key === 'siret') {
+      const prevDerived = deriveSirenFromSiret(clientEdit.siret);
+      const nextDerived = deriveSirenFromSiret(value);
+      if (!mandatEdit.siren.trim() || mandatEdit.siren === prevDerived) {
+        nextMandatEdit = { ...mandatEdit, siren: nextDerived };
+        setMandatEdit(nextMandatEdit);
+      }
+    }
+
     scheduleAutoSave(
       nextReponses,
       nextDonnees,
@@ -1142,6 +1224,7 @@ export function useEditableSpResumeController({
       fournisseurPropose,
       livraisonIdentique,
       adresseLivraisonEdit,
+      nextMandatEdit,
     );
   };
 
@@ -1154,6 +1237,7 @@ export function useEditableSpResumeController({
       value,
       livraisonIdentique,
       adresseLivraisonEdit,
+      mandatEdit,
     );
   };
 
@@ -1180,6 +1264,7 @@ export function useEditableSpResumeController({
       fournisseurPropose,
       checked,
       nextLivraison,
+      mandatEdit,
     );
   };
 
@@ -1205,6 +1290,44 @@ export function useEditableSpResumeController({
       fournisseurPropose,
       livraisonIdentique,
       nextLivraison,
+      mandatEdit,
+    );
+  };
+
+  const handleMandatFieldChange = (key: keyof SepaMandatEdit, value: string) => {
+    const nextMandatEdit: SepaMandatEdit = { ...mandatEdit, [key]: value };
+    setMandatEdit(nextMandatEdit);
+    scheduleAutoSave(
+      reponses,
+      donneesExtraites,
+      clientEdit,
+      fournisseurPropose,
+      livraisonIdentique,
+      adresseLivraisonEdit,
+      nextMandatEdit,
+    );
+  };
+
+  const handleMandatReprendreClient = () => {
+    const nextMandatEdit: SepaMandatEdit = {
+      ...mandatEdit,
+      siren: deriveSirenFromSiret(clientEdit.siret) || mandatEdit.siren,
+      titulaire:
+        clientEdit.raison_sociale ||
+        [clientEdit.prenom, clientEdit.nom].filter(Boolean).join(' '),
+      adresse: clientEdit.adresse,
+      code_postal: clientEdit.code_postal,
+      ville: clientEdit.ville,
+    };
+    setMandatEdit(nextMandatEdit);
+    scheduleAutoSave(
+      reponses,
+      donneesExtraites,
+      clientEdit,
+      fournisseurPropose,
+      livraisonIdentique,
+      adresseLivraisonEdit,
+      nextMandatEdit,
     );
   };
 
@@ -1332,6 +1455,19 @@ export function useEditableSpResumeController({
       );
     }
 
+    if (sepaMandatActif) {
+      allChecks.push(
+        { label: 'Titulaire (mandat SEPA)', filled: Boolean(mandatEdit.titulaire.trim()), essential: true },
+        { label: 'Adresse (mandat SEPA)', filled: Boolean(mandatEdit.adresse.trim()), essential: true },
+        { label: 'CP (mandat SEPA)', filled: Boolean(mandatEdit.code_postal.trim()), essential: true },
+        { label: 'Ville (mandat SEPA)', filled: Boolean(mandatEdit.ville.trim()), essential: true },
+        { label: 'Pays (mandat SEPA)', filled: Boolean(mandatEdit.pays.trim()) },
+        { label: 'SIREN (mandat SEPA)', filled: Boolean(mandatEdit.siren.trim()) },
+        { label: 'IBAN', filled: Boolean(mandatEdit.iban.trim()), essential: true },
+        { label: 'BIC', filled: Boolean(mandatEdit.bic.trim()) },
+      );
+    }
+
     const emptyLabels = allChecks.filter((c) => !c.filled).map((c) => c.label);
     const essentialMissing = allChecks.filter((c) => c.essential && !c.filled).map((c) => c.label);
     if (!clientEdit.email.trim() && !clientEdit.mobile.trim() && !clientEdit.fixe.trim()) {
@@ -1344,7 +1480,7 @@ export function useEditableSpResumeController({
       emptyLabels,
       essentialMissing,
     };
-  }, [clientEdit, livraisonIdentique, adresseLivraisonEdit]);
+  }, [clientEdit, livraisonIdentique, adresseLivraisonEdit, sepaMandatActif, mandatEdit]);
 
   // ── Checklist & Alertes Anti-oubli ──
   // Distingue explicitement :
@@ -1615,6 +1751,8 @@ export function useEditableSpResumeController({
     clientEdit,
     livraisonIdentique,
     adresseLivraisonEdit,
+    sepaMandatActif,
+    mandatEdit,
     editingClientSection,
     setEditingClientSection,
     editingLoyer,
@@ -1664,6 +1802,8 @@ export function useEditableSpResumeController({
     handleFournisseurChange,
     handleLivraisonIdentiqueChange,
     handleLivraisonFieldChange,
+    handleMandatFieldChange,
+    handleMandatReprendreClient,
     abosFixe,
     abosMobile,
     abosInternet,
@@ -2724,6 +2864,39 @@ export function ClientEtAdressesBlock({
               )}
             </div>
           </div>
+
+          {ctrl.sepaMandatActif && (
+            <div className="pt-3 border-t border-slate-100">
+              <p className="text-xs text-slate-500 font-medium uppercase tracking-wide mb-1">
+                Mandat de prélèvement SEPA
+              </p>
+              <div className="text-sm text-slate-800 space-y-0.5">
+                {ctrl.mandatEdit.titulaire ? (
+                  <p className="font-semibold text-slate-900">{ctrl.mandatEdit.titulaire}</p>
+                ) : (
+                  <p className="text-xs text-amber-700 italic">Titulaire non renseigné</p>
+                )}
+                <p>
+                  {[
+                    ctrl.mandatEdit.adresse,
+                    [ctrl.mandatEdit.code_postal, ctrl.mandatEdit.ville].filter(Boolean).join(' '),
+                    ctrl.mandatEdit.pays,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || 'Adresse non renseignée'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {[
+                    ctrl.mandatEdit.siren ? `SIREN : ${ctrl.mandatEdit.siren}` : '',
+                    ctrl.mandatEdit.iban ? `IBAN : ${ctrl.mandatEdit.iban}` : 'IBAN non renseigné',
+                    ctrl.mandatEdit.bic ? `BIC : ${ctrl.mandatEdit.bic}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="p-4 space-y-5">
@@ -2762,8 +2935,72 @@ export function ClientEtAdressesBlock({
               </div>
             )}
           </div>
+
+          {ctrl.sepaMandatActif && (
+            <div className="pt-2 border-t border-slate-100 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700 uppercase tracking-wide">
+                  Mandat de prélèvement SEPA
+                </p>
+                <button
+                  type="button"
+                  onClick={ctrl.handleMandatReprendreClient}
+                  className="text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline shrink-0"
+                  title="Reprendre le titulaire et l'adresse depuis les coordonnées client"
+                >
+                  Reprendre les infos client
+                </button>
+              </div>
+              <SepaMandatFields
+                idPrefix="resume-mandat-sepa"
+                value={ctrl.mandatEdit}
+                onChange={ctrl.handleMandatFieldChange}
+              />
+            </div>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+function SepaMandatFields({ value, onChange, idPrefix }: {
+  value: SepaMandatEdit;
+  onChange: (key: keyof SepaMandatEdit, value: string) => void;
+  idPrefix: string;
+}) {
+  const inputClass = 'h-8 text-sm border border-gray-300 rounded px-2 w-full';
+  const labelClass = 'text-[11px] font-medium text-gray-500 mb-0.5 block';
+  const field = (key: keyof SepaMandatEdit, label: string, placeholder: string) => (
+    <div className="min-w-0 flex-1">
+      <label className={labelClass} htmlFor={`${idPrefix}-${key}`}>{label}</label>
+      <input
+        id={`${idPrefix}-${key}`}
+        type="text"
+        value={value[key]}
+        onChange={(e) => onChange(key, e.target.value)}
+        className={inputClass}
+        placeholder={placeholder}
+      />
+    </div>
+  );
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex gap-2">
+        {field('titulaire', 'Raison sociale ou nom du titulaire', 'Titulaire du compte')}
+        <div className="w-40 shrink-0">{field('siren', 'SIREN', '9 chiffres')}</div>
+      </div>
+      {field('adresse', 'Adresse', 'Adresse (rue, numéro)')}
+      <div className="flex gap-2">
+        <div className="w-28 shrink-0">{field('code_postal', 'Code postal', 'C.P.')}</div>
+        {field('ville', 'Ville', 'Ville')}
+        <div className="w-32 shrink-0">{field('pays', 'Pays', 'France')}</div>
+      </div>
+      <div className="flex gap-2">
+        {field('iban', 'IBAN', 'FR76 …')}
+        <div className="w-40 shrink-0">{field('bic', 'BIC', 'AGRIFRPP…')}</div>
+      </div>
     </div>
   );
 }

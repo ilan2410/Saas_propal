@@ -10,10 +10,13 @@ const SP_STANDARD_VARIABLES = [
   // Économies & totaux principaux
   'sp_economie_mensuelle', 'sp_economie_annuelle', 'sp_total_actuel', 'sp_total_propose',
   'sp_ameliorations', 'sp_fournisseur_propose', 'sp_nb_lignes', 'sp_est_economie',
-  // Référence proposition (partie fixe + loyer final, cf. config Référence du template)
+  // Référence proposition (partie fixe + partie variable, cf. config Référence du template)
   'sp_reference',
   // Référence Unique de Mandat SEPA (RUM)
   'sepa_rum',
+  // Coordonnées du mandat de prélèvement SEPA
+  'sepa_titulaire', 'sepa_adresse', 'sepa_cp', 'sepa_ville', 'sepa_pays',
+  'sepa_adresse_complete', 'sepa_siren', 'sepa_iban', 'sepa_bic',
   // Adresses
   'sp_adresse_facturation', 'sp_adresse_livraison', 'sp_livraison_identique',
   'Adresse_facturation_SP_societe', 'Adresse_facturation_SP_nom', 'Adresse_facturation_SP_prenom',

@@ -16,6 +16,7 @@ import type {
   SpInternet,
   SpLigneFixe,
   SpLigneMobile,
+  SpMandatSepa,
   SpMateriel,
   SpMaterielDetail,
   SpPreferencesProduits,
@@ -39,6 +40,7 @@ export interface RepairSpCompletesOptions {
     sp_adresse_facturation?: SpAdresse;
     sp_adresse_livraison?: SpAdresse | null;
     sp_livraison_identique?: boolean;
+    sp_mandat_sepa?: SpMandatSepa;
   };
 }
 
@@ -385,6 +387,7 @@ export function repairSpCompletesFromQuestionnaire(
     sp_bdc_op_nom: includeNumber
       ? formatBdcOperatorNameWithNumber(l.sp_nom_ligne, l.sp_numero)
       : l.sp_nom_ligne,
+    sp_bdc_op_numero: l.sp_numero ?? '',
     sp_bdc_op_produit: l.sp_produit,
     sp_bdc_op_fournisseur: l.sp_produit_fournisseur,
     sp_bdc_op_quantite: l.sp_quantite?.trim() || '1',
@@ -504,10 +507,14 @@ export function repairSpCompletesFromQuestionnaire(
   const resolvedFournisseur = overrides?.sp_fournisseur_propose !== undefined
     ? overrides.sp_fournisseur_propose
     : baseSp.sp_fournisseur_propose;
+  const resolvedMandatSepa = overrides?.sp_mandat_sepa !== undefined
+    ? overrides.sp_mandat_sepa
+    : baseSp.sp_mandat_sepa;
 
   const repaired: SuggestionsSpCompletes = {
     ...baseSp,
     ...(resolvedFournisseur !== undefined ? { sp_fournisseur_propose: resolvedFournisseur } : {}),
+    ...(resolvedMandatSepa !== undefined ? { sp_mandat_sepa: resolvedMandatSepa } : {}),
     ...(resolvedAdresseFacturation !== undefined ? { sp_adresse_facturation: resolvedAdresseFacturation } : {}),
     sp_adresse_livraison: resolvedAdresseLivraison,
     sp_livraison_identique: resolvedLivraisonIdentique,

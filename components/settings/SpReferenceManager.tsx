@@ -26,6 +26,9 @@ const PARTIE_VARIABLE_OPTIONS: { value: SpConfigResumeRef['partie_variable']; la
   { value: null, label: 'Aucune' },
   { value: 'loyer_sans_marge', label: 'Loyer mensuel sans marge' },
   { value: 'loyer_avec_marge', label: 'Loyer mensuel avec marge' },
+  { value: 'compteur', label: 'Compteur séquentiel' },
+  { value: 'aleatoire', label: 'Numéro aléatoire (4 chiffres)' },
+  { value: 'date', label: 'Date du jour (AAAAMMJJ)' },
 ];
 
 const MOMENT_CALCUL_OPTIONS: { value: NonNullable<SpConfigResumeRef['moment_calcul']>; label: string }[] = [
@@ -80,12 +83,22 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
   }
 
   const hasFixe = config.partie_fixe.trim().length > 0;
-  const exempleRef =
-    hasFixe
-      ? config.partie_variable
-        ? `${config.partie_fixe}1235`
-        : config.partie_fixe
-      : null;
+  const now = new Date();
+  const exempleVariable =
+    config.partie_variable === 'compteur'
+      ? String(Math.max(1, Math.trunc(config.prochain_numero ?? 1))).padStart(4, '0')
+      : config.partie_variable === 'aleatoire'
+        ? '4829'
+        : config.partie_variable === 'date'
+          ? `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+          : config.partie_variable
+            ? '1235'
+            : null;
+  const exempleRef = hasFixe
+    ? exempleVariable
+      ? `${config.partie_fixe}${exempleVariable}`
+      : config.partie_fixe
+    : null;
 
   return (
     <div className="space-y-6">
@@ -133,7 +146,7 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
         <div className="space-y-1.5">
           <label className="text-sm font-medium text-gray-700">Partie variable</label>
           <p className="text-xs text-gray-400">
-            Valeur calculée dynamiquement au moment où le popup s&apos;affiche (montant du panier SP).
+            Valeur calculée dynamiquement : montant du panier SP, compteur, numéro aléatoire ou date.
           </p>
           <select
             value={config.partie_variable ?? ''}
@@ -148,6 +161,26 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
             ))}
           </select>
         </div>
+
+        {/* Prochain numéro (compteur) */}
+        {config.partie_variable === 'compteur' && (
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-gray-700">Prochain numéro du compteur</label>
+            <p className="text-xs text-gray-400">
+              Incrémenté automatiquement de +1 à chaque proposition générée (formaté sur 4 chiffres, ex : 0001).
+            </p>
+            <input
+              type="number"
+              min={1}
+              value={config.prochain_numero ?? 1}
+              onChange={(e) => setConfig({
+                ...config,
+                prochain_numero: Math.max(1, parseInt(e.target.value || '1', 10) || 1),
+              })}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        )}
 
         {/* Moment du calcul de la partie variable */}
         {config.partie_variable && (
@@ -179,7 +212,7 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
             <p className="text-sm text-blue-900 font-semibold">{exempleRef}</p>
             {config.partie_variable && (
               <p className="text-xs text-blue-500 mt-0.5">
-                Le montant sera remplacé par la valeur réelle au moment de l&apos;affichage.
+                La valeur réelle sera calculée au moment de l&apos;affichage.
               </p>
             )}
           </div>

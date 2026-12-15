@@ -91,6 +91,7 @@ describe('repairSpCompletesFromQuestionnaire — édition directe et mode sans q
       _prix_propose_raw: 28,
     });
     expect(repaired?.sp_bdc_operateur_numeros_table?.[0].sp_bdc_op_nom).toContain('06 12 34 56 78');
+    expect(repaired?.sp_bdc_operateur_table?.[0].sp_bdc_op_numero).toBe('06 12 34 56 78');
     expect(repaired?.sp_materiel).toHaveLength(1);
     expect(repaired?.sp_fas_total).toBeDefined();
     expect(repaired?.sp_total_indemnites).toBeDefined();

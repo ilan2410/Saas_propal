@@ -2,7 +2,7 @@ import type { SuggestionsSpCompletes, SpAdresse, SpOrderItem, SpRemisesMode, SpT
 import { resolveSpOrder, sortBySpOrder, spRowCategory } from '@/lib/sp/categoryOrder';
 import { formatEuro } from '@/lib/sp/calculLoyer';
 import { parseExcelNumber } from './excel-values';
-import { deepApplyTitleCase } from '@/lib/generators/word-data-utils';
+import { deepApplyTitleCase, toTitleCase } from '@/lib/generators/word-data-utils';
 import { normalizePhoneNumber } from '@/lib/utils/formatting';
 import { withTableTotals } from './table-row-total';
 import { buildSpBudgetTables, type SpBudgetSource } from './sp-budget-tables';
@@ -110,6 +110,7 @@ function normalizeSpArrayRows(rows: unknown[]): unknown[] {
     const out = { ...item };
     if ('sp_numero' in out) out.sp_numero = sanitizeLineNumber(out.sp_numero);
     if ('sp_sp_numero' in out) out.sp_sp_numero = sanitizeLineNumber(out.sp_sp_numero);
+    if ('sp_bdc_op_numero' in out) out.sp_bdc_op_numero = sanitizeLineNumber(out.sp_bdc_op_numero);
     return out;
   });
 }
@@ -185,8 +186,8 @@ export function buildSpWordData(
     sp_situation_proposee_forfaits: normalizeSpArrayRows(sp.sp_situation_proposee_forfaits ?? []),
     sp_situation_proposee_forfaits_sans_remise: normalizeSpArrayRows(sp.sp_situation_proposee_forfaits_sans_remise ?? []),
     sp_materiel_detail: sp.sp_materiel_detail ?? [],
-    sp_bdc_operateur_table: sp.sp_bdc_operateur_table ?? [],
-    sp_bdc_operateur_numeros_table: sp.sp_bdc_operateur_numeros_table ?? [],
+    sp_bdc_operateur_table: normalizeSpArrayRows(sp.sp_bdc_operateur_table ?? []),
+    sp_bdc_operateur_numeros_table: normalizeSpArrayRows(sp.sp_bdc_operateur_numeros_table ?? []),
     sp_bdc_internet_table: sp.sp_bdc_internet_table ?? [],
     sp_bdc_materiel_table: sp.sp_bdc_materiel_table ?? [],
     sp_cadeaux_table: sp.sp_cadeaux_table ?? [],
@@ -256,7 +257,37 @@ export function buildSpWordData(
     }
   }
 
-  return withTableTotals({ ...(deepApplyTitleCase(data) as Record<string, unknown>), ...budgetTables });
+  // Mandat SEPA : les valeurs par défaut reprennent le client (adresse de
+  // facturation + SIRET). Injectées après `deepApplyTitleCase` pour ne pas
+  // altérer la casse de l'IBAN/BIC (« FR76… » ne doit pas devenir « Fr76… »).
+  const mandat = sp.sp_mandat_sepa;
+  const siretDigits = (adresseFact?.siret ?? '').replace(/\D/g, '');
+  const mandatLigneAdresse = mandat
+    ? [mandat.adresse, [mandat.code_postal, mandat.ville].filter(Boolean).join(' '), mandat.pays]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  const sepaData: Record<string, unknown> = {
+    sepa_titulaire: toTitleCase(
+      mandat?.titulaire ??
+        (adresseFact?.societe ||
+          [adresseFact?.nom, adresseFact?.prenom].filter(Boolean).join(' ')),
+    ),
+    sepa_adresse: toTitleCase(mandat?.adresse ?? adresseFact?.adresse ?? ''),
+    sepa_cp: mandat?.code_postal ?? adresseFact?.code_postal ?? '',
+    sepa_ville: toTitleCase(mandat?.ville ?? adresseFact?.ville ?? ''),
+    sepa_pays: toTitleCase(mandat?.pays ?? adresseFact?.pays ?? ''),
+    sepa_adresse_complete: toTitleCase(mandatLigneAdresse || (adresseFact ? formatAdresse(adresseFact) : '')),
+    sepa_siren: mandat?.siren ?? (siretDigits.length >= 9 ? siretDigits.slice(0, 9) : ''),
+    sepa_iban: mandat?.iban ?? '',
+    sepa_bic: mandat?.bic ?? '',
+  };
+
+  return withTableTotals({
+    ...(deepApplyTitleCase(data) as Record<string, unknown>),
+    ...budgetTables,
+    ...sepaData,
+  });
 }
 
 function formatAdresse(a: SpAdresse): string {

@@ -4,7 +4,7 @@ import { buildPropositionAuthorProfile, type OrgContext } from '@/lib/auth/org-c
 import type { GenerateOptions } from './base-data';
 import { renderClauses } from '@/lib/sp/renderClauses';
 import { calculateCartSummary } from '@/lib/sp/calculateCart';
-import { buildSpReference } from '@/lib/sp/buildReference';
+import { allocateSpReferenceSeq, buildSpReference } from '@/lib/sp/buildReference';
 import { resolveOrGeneratePropositionSepaRum } from '@/lib/sp/sepaRum';
 import { repairSpCompletesFromQuestionnaire } from '@/lib/sp/repairSpCompletes';
 import type { CatalogueProduit, SpClauseConditionnelle, SpQuestion, SpQuestionReponse, SuggestionsSpCompletes, SpPreferencesProduits, SpConfigLoyer, SpConfigResumeRef, OrganizationPreferences, SpTableProductOrders } from '@/types';
@@ -97,8 +97,21 @@ export async function preparePropositionGeneration(
     // Référence proposition → variable Word {{sp_reference}}
     // Loyer évalué sur l'état FINAL des réponses (cf. config résumé/réf du template).
     const spConfigResumeRef = templateFileCfg.sp_config_resume_ref as SpConfigResumeRef | undefined;
+
+    // Compteur : un numéro est consommé à chaque génération réelle (même si la
+    // valeur figée du popup est conservée, le compteur doit avancer).
+    let effectiveResumeRef = spConfigResumeRef;
+    if (
+      spConfigResumeRef?.partie_variable === 'compteur' &&
+      !prepareOptions?.previewOnly &&
+      proposition.id
+    ) {
+      const numero = await allocateSpReferenceSeq(createServiceClient(), template.id);
+      effectiveResumeRef = { ...spConfigResumeRef, prochain_numero: numero };
+    }
+
     const sp_reference = buildSpReference(
-      spConfigResumeRef,
+      effectiveResumeRef,
       spReponses,
       templateQuestions,
       catalogue,

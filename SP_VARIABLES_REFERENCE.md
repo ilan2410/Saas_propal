@@ -357,7 +357,7 @@ Ces tableaux agrègent automatiquement plusieurs catégories.
 **Syntaxe boucle :**
 ```
 {{#sp_bdc_operateur_table}}
-{{sp_bdc_op_type}}  {{sp_bdc_op_nom}}  {{sp_bdc_op_produit}}  {{sp_bdc_op_fournisseur}}  {{sp_bdc_op_quantite}}  {{sp_bdc_op_prix_mensuel_ht}}  {{sp_bdc_op_prix_mensuel_ht_sans_remise}}  {{sp_bdc_op_prix_actuel}}  {{sp_bdc_op_economie}}
+{{sp_bdc_op_type}}  {{sp_bdc_op_nom}}  {{sp_bdc_op_numero}}  {{sp_bdc_op_produit}}  {{sp_bdc_op_fournisseur}}  {{sp_bdc_op_quantite}}  {{sp_bdc_op_prix_mensuel_ht}}  {{sp_bdc_op_prix_mensuel_ht_sans_remise}}  {{sp_bdc_op_prix_actuel}}  {{sp_bdc_op_economie}}
 {{/sp_bdc_operateur_table}}
 ```
 > **Explication** : Tableau BDC (Bon De Commande) opérateur : liste les lignes mobiles et fixes pour le bon de commande avec type, nom, produit, fournisseur, prix mensuel HT, prix actuel et économie.
@@ -368,6 +368,7 @@ Ces tableaux agrègent automatiquement plusieurs catégories.
 |---------------|-------------|---------|
 | `sp_bdc_op_type` | Type de ligne (Mobile/Fixe) | `{{sp_bdc_op_type}}` |
 | `sp_bdc_op_nom` | Nom de la ligne / offre | `{{sp_bdc_op_nom}}` |
+| `sp_bdc_op_numero` | Numéro de téléphone saisi dans le panier SP (optionnel, nettoyé quand détectable) | `{{sp_bdc_op_numero}}` |
 | `sp_bdc_op_produit` | Nom du produit | `{{sp_bdc_op_produit}}` |
 | `sp_bdc_op_fournisseur` | Fournisseur | `{{sp_bdc_op_fournisseur}}` |
 | `sp_bdc_op_quantite` | Quantité | `{{sp_bdc_op_quantite}}` |

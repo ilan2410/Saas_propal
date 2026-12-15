@@ -300,6 +300,7 @@ export default async function PropositionDetailPage({
       : undefined;
   const isModeDirect = spConfigModeDirect?.actif === true;
   const isComparatifSaSpActif = templateFileCfg.comparatif_sa_sp_actif === true;
+  const sepaMandatActif = prefs.sepa_rum_config?.actif === true;
   if (requiresSaConfirmation(donneesExtraitesForCalc)) redirect(`/propositions/${id}/resume`);
   const hasGeneratedFile = Boolean(spProposition.duplicated_template_url || spProposition.fichier_genere_url);
   const showSpResumeSection = Boolean(suggestionsSpCompletes || spReponses.length > 0 || isModeDirect || extractedDataRecord._sans_sa === true);
@@ -552,6 +553,7 @@ export default async function PropositionDetailPage({
                 spTableProductOrders={spTableProductOrders}
                 spObjectifsConfig={spObjectifsConfig}
                 templateId={templateId ?? ''}
+                sepaMandatActif={sepaMandatActif}
               />
             </div>
           </details>

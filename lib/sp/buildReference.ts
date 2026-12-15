@@ -1,4 +1,5 @@
 import { calculateCartSummary } from '@/lib/sp/calculateCart';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   SpConfigResumeRef,
   SpConfigLoyer,
@@ -12,8 +13,8 @@ import type {
 /**
  * Construit la valeur de la variable Word {{sp_reference}} à partir des réponses
  * du questionnaire. Reproduit la logique du popup `resume_ref`
- * (cf. SpQuestionnaireUI) : partie fixe + total mensuel final (abonnements et/ou
- * loyer selon `SpConfigLoyer.mode_total_mensuel`) arrondi au plafond.
+ * (cf. SpQuestionnaireUI) : partie fixe + partie variable (total mensuel final
+ * arrondi au plafond, numéro aléatoire, compteur séquentiel ou date AAAAMMJJ).
  *
  * Selon `config.moment_calcul` :
  * - `etat_final` (défaut) : le loyer reflète l'état FINAL du panier (toutes les
@@ -45,6 +46,19 @@ export function buildSpReference(
   }
 
   const partieVariable = config.partie_variable;
+  if (partieVariable === 'aleatoire') {
+    return `${fixe}${Math.floor(1000 + Math.random() * 9000)}`;
+  }
+  if (partieVariable === 'date') {
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    return `${fixe}${ymd}`;
+  }
+  if (partieVariable === 'compteur') {
+    const numero = Math.max(1, Math.trunc(config.prochain_numero ?? 1));
+    return `${fixe}${String(numero).padStart(4, '0')}`;
+  }
+
   let montant: number | null | undefined = undefined;
   if (partieVariable === 'loyer_avec_marge') {
     const cart = calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect);
@@ -58,4 +72,50 @@ export function buildSpReference(
   }
 
   return montant != null ? `${fixe}${Math.ceil(montant)}` : fixe;
+}
+
+/**
+ * Alloue (et consomme) le prochain numéro du compteur de référence d'un
+ * template, de façon atomique via la fonction SQL
+ * `next_template_sp_reference_seq` (cf. migration 2026-12-15). Fallback non
+ * atomique sur une mise à jour directe de `file_config` si la fonction n'existe
+ * pas encore. Renvoie le numéro attribué.
+ */
+export async function allocateSpReferenceSeq(
+  serviceClient: SupabaseClient,
+  templateId: string,
+): Promise<number> {
+  const rpcResult = await serviceClient.rpc('next_template_sp_reference_seq', {
+    p_template_id: templateId,
+  });
+
+  if (!rpcResult.error && typeof rpcResult.data === 'number' && Number.isFinite(rpcResult.data)) {
+    return Math.max(1, Math.trunc(rpcResult.data));
+  }
+
+  const { data: tpl } = await serviceClient
+    .from('proposition_templates')
+    .select('file_config')
+    .eq('id', templateId)
+    .maybeSingle();
+
+  const fileConfig = (tpl?.file_config && typeof tpl.file_config === 'object'
+    ? tpl.file_config
+    : {}) as Record<string, unknown>;
+  const resumeRef = (fileConfig.sp_config_resume_ref && typeof fileConfig.sp_config_resume_ref === 'object'
+    ? fileConfig.sp_config_resume_ref
+    : {}) as SpConfigResumeRef;
+  const current = Math.max(1, Math.trunc(resumeRef.prochain_numero ?? 1));
+
+  await serviceClient
+    .from('proposition_templates')
+    .update({
+      file_config: {
+        ...fileConfig,
+        sp_config_resume_ref: { ...resumeRef, prochain_numero: current + 1 },
+      },
+    })
+    .eq('id', templateId);
+
+  return current;
 }

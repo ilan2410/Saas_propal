@@ -912,6 +912,7 @@ function buildSpCompletes(
     sp_bdc_op_nom: includeNumber
       ? formatBdcOperatorNameWithNumber(l.sp_nom_ligne, l.sp_numero)
       : l.sp_nom_ligne,
+    sp_bdc_op_numero: l.sp_numero ?? '',
     sp_bdc_op_produit: l.sp_produit,
     sp_bdc_op_fournisseur: l.sp_produit_fournisseur,
     sp_bdc_op_quantite: l.sp_quantite?.trim() || '1',

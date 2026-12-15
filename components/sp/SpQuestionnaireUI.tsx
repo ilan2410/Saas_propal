@@ -1959,18 +1959,22 @@ export function SpQuestionnaireUI({
   // valeur live (même en mode « figé » et même en repassant le popup) ; la
   // valeur vue est ensuite enregistrée telle quelle à la validation du popup
   // (réponse `sp_reference_figee`) et consommée par buildSpReference à la génération.
-  const resumeRefText = showResumeRefPopup
-    ? buildSpReference(
-        spConfigResumeRef ? { ...spConfigResumeRef, moment_calcul: 'etat_final' } : undefined,
-        reponses,
-        questions,
-        catalogue,
-        donneesExtraites,
-        spConfigLoyer,
-        spConfigMoisOfferts,
-        spPreferencesProduits,
-      )
-    : null;
+  // Mémoisé pour qu'une partie variable aléatoire ne change pas entre deux renders.
+  const resumeRefText = useMemo(
+    () => showResumeRefPopup
+      ? buildSpReference(
+          spConfigResumeRef ? { ...spConfigResumeRef, moment_calcul: 'etat_final' } : undefined,
+          reponses,
+          questions,
+          catalogue,
+          donneesExtraites,
+          spConfigLoyer,
+          spConfigMoisOfferts,
+          spPreferencesProduits,
+        )
+      : null,
+    [showResumeRefPopup, spConfigResumeRef, reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits],
+  );
 
   return (
     <div className="space-y-4">

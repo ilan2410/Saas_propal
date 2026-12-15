@@ -78,6 +78,8 @@ export interface EditableSpResumePanelProps {
   spTableProductOrders?: SpTableProductOrders;
   spObjectifsConfig?: SpObjectifConfig[];
   templateId?: string;
+  /** Affiche le bloc « Mandat de prélèvement SEPA » (option RUM SEPA de l'organisation). */
+  sepaMandatActif?: boolean;
 }
 
 type StepTabId = 'telecom' | 'materiel' | 'remises' | 'financement' | 'client';
