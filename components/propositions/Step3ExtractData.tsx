@@ -399,6 +399,7 @@ export function Step3ExtractData({
             {showDirectEditor && propositionData.proposition_id && <DirectSaEditor
               propositionId={propositionData.proposition_id}
               data={extractedData}
+              secteur={secteur}
               onConfirmed={next => {
                 setExtractedData(next);
                 updatePropositionData({ donnees_extraites: next });

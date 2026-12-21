@@ -5,7 +5,7 @@ export type FileType = 'excel' | 'word' | 'pdf';
 export type TemplateStatus = 'brouillon' | 'teste' | 'actif';
 export type PropositionStatus = 'draft' | 'processing' | 'ready' | 'extracted' | 'exported' | 'error';
 export type TransactionStatus = 'pending' | 'succeeded' | 'failed' | 'refunded';
-export type CatalogueCategorie = 'mobile' | 'internet' | 'fixe' | 'cloud' | 'equipement' | 'autre' | 'cadeau' | 'installation';
+export type CatalogueCategorie = 'mobile' | 'internet' | 'fixe' | 'cloud' | 'equipement' | 'autre' | 'cadeau' | 'installation' | 'copieur' | 'maintenance' | 'logiciel';
 export type CatalogueSecteur = 'telephonie' | 'bureautique';
 export type UpdateMode = 'skip' | 'upsert';
 
@@ -132,10 +132,18 @@ export interface OrganizationPreferences {
   sp_categories_order?: SpOrderItem[];
   /** Remises SP : regroupées dans un bloc positionnable, ou rangées avec leur catégorie. */
   sp_remises_mode?: SpRemisesMode;
+  /** Ordre des catégories SP pour le secteur bureautique. */
+  sp_categories_order_bureautique?: SpOrderItem[];
+  /** Mode d'affichage des remises SP pour le secteur bureautique. */
+  sp_remises_mode_bureautique?: SpRemisesMode;
   /** Ordre des catégories dans les tableaux SA multi-catégories (Word et Excel). */
   sa_categories_order?: SaOrderItem[];
   /** Remises SA : regroupées dans un bloc « Remises » positionnable, ou rangées avec leur catégorie. */
   sa_remises_mode?: SaRemisesMode;
+  /** Ordre des catégories SA pour le secteur bureautique. */
+  sa_categories_order_bureautique?: SaOrderItem[];
+  /** Mode d'affichage des remises SA pour le secteur bureautique. */
+  sa_remises_mode_bureautique?: SaRemisesMode;
   sepa_rum_config?: SepaRumConfig;
 }
 
@@ -277,6 +285,9 @@ export type SpSortableTableId =
   | 'sp_situation_proposee_complet'
   | 'sp_situation_proposee_forfaits'
   | 'sp_materiel_detail'
+  | 'sp_materiels_bureautique'
+  | 'sp_maintenance_clics'
+  | 'sp_options_bureautique'
   | 'sp_bdc_operateur_table'
   | 'sp_bdc_operateur_numeros_table'
   | 'sp_bdc_internet_table'
@@ -1043,6 +1054,11 @@ export interface SuggestionsSpCompletes extends SuggestionsGenerees {
   sp_lignes_fixes: SpLigneFixe[];
   sp_internet: SpInternet[];
   sp_materiel: SpMateriel[];
+
+  // ── Tableaux SP dédiés Bureautique ──────────────────────────────
+  sp_materiels_bureautique?: SpMateriel[];
+  sp_maintenance_clics?: SpSituationProposeeLigne[];
+  sp_options_bureautique?: SpSituationProposeeLigne[];
 
   sp_fixes_mobiles?: (SpLigneMobile | SpLigneFixe)[];
   sp_fixes_mobiles_internet?: (SpLigneMobile | SpLigneFixe | SpInternet)[];

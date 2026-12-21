@@ -16,7 +16,7 @@ export function isDeepSeekSaModel(model: string): boolean {
 
 export function isSaExtractionEligible(secteur: string, fields: string[]): boolean {
   const hasSa = fields.some((field) => field === 'situation_actuelle' || field.startsWith('situation_actuelle.'));
-  return hasSa && (secteur === 'telephonie' || (secteur === 'mixte' && fields.every((field) =>
+  return hasSa && (secteur === 'telephonie' || secteur === 'bureautique' || (secteur === 'mixte' && fields.every((field) =>
     field === 'fournisseur' || field.startsWith('fournisseur.') ||
     field === 'client' || field.startsWith('client.') ||
     field === 'situation_actuelle' || field.startsWith('situation_actuelle.'))));

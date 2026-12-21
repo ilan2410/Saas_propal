@@ -54,8 +54,12 @@ export async function PATCH(request: Request) {
       'sp_objectifs_config',
       'sp_categories_order',
       'sp_remises_mode',
+      'sp_categories_order_bureautique',
+      'sp_remises_mode_bureautique',
       'sa_categories_order',
       'sa_remises_mode',
+      'sa_categories_order_bureautique',
+      'sa_remises_mode_bureautique',
       'sepa_rum_config',
     ];
     const bodyKeys = Object.keys(newPreferences) as (keyof OrganizationPreferences)[];
@@ -74,11 +78,23 @@ export async function PATCH(request: Request) {
     if (newPreferences.sa_remises_mode !== undefined && !isSaRemisesMode(newPreferences.sa_remises_mode)) {
       return NextResponse.json({ error: 'Affichage des remises SA invalide' }, { status: 400 });
     }
+    if (newPreferences.sa_categories_order_bureautique !== undefined && !isSaCategorieOrder(newPreferences.sa_categories_order_bureautique)) {
+      return NextResponse.json({ error: 'Ordre des catégories SA bureautique invalide' }, { status: 400 });
+    }
+    if (newPreferences.sa_remises_mode_bureautique !== undefined && !isSaRemisesMode(newPreferences.sa_remises_mode_bureautique)) {
+      return NextResponse.json({ error: 'Affichage des remises SA bureautique invalide' }, { status: 400 });
+    }
     if (newPreferences.sp_categories_order !== undefined && !isSpOrder(newPreferences.sp_categories_order)) {
       return NextResponse.json({ error: 'Ordre des catégories SP invalide' }, { status: 400 });
     }
     if (newPreferences.sp_remises_mode !== undefined && !isSaRemisesMode(newPreferences.sp_remises_mode)) {
       return NextResponse.json({ error: 'Affichage des remises SP invalide' }, { status: 400 });
+    }
+    if (newPreferences.sp_categories_order_bureautique !== undefined && !isSpOrder(newPreferences.sp_categories_order_bureautique)) {
+      return NextResponse.json({ error: 'Ordre des catégories SP bureautique invalide' }, { status: 400 });
+    }
+    if (newPreferences.sp_remises_mode_bureautique !== undefined && !isSaRemisesMode(newPreferences.sp_remises_mode_bureautique)) {
+      return NextResponse.json({ error: 'Affichage des remises SP bureautique invalide' }, { status: 400 });
     }
 
     // Récupérer les préférences actuelles

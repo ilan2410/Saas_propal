@@ -87,8 +87,10 @@ export function AdminTemplateForm({
   const [showUpload, setShowUpload] = useState(false);
   const [isFileLoading, setIsFileLoading] = useState(false);
   
+  const isSaRequiredForSecteur = (sec?: unknown) => sec === 'telephonie' || sec === 'bureautique';
+
   const [selectedQuestions, setSelectedQuestions] = useState<string[]>(
-    (template?.secteur ?? secteur) === 'telephonie' ? ['situation_actuelle'] : [],
+    isSaRequiredForSecteur(template?.secteur ?? secteur) ? ['situation_actuelle'] : [],
   );
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([]);
@@ -222,7 +224,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       const questionsToSelect = currentQuestions
         .filter((q) => q.fields.length > 0 && q.fields.every((f) => existingFields.includes(f)))
         .map((q) => q.id);
-      setSelectedQuestions((template?.secteur ?? secteur) === 'telephonie'
+      setSelectedQuestions(isSaRequiredForSecteur(template?.secteur ?? secteur)
         ? [...new Set([...questionsToSelect, 'situation_actuelle'])]
         : questionsToSelect);
 
@@ -342,14 +344,14 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
   };
 
   const toggleQuestion = (questionId: string) => {
-    if (formData.secteur === 'telephonie' && questionId === 'situation_actuelle') return;
+    if (isSaRequiredForSecteur(formData.secteur) && questionId === 'situation_actuelle') return;
     const newQuestions = selectedQuestions.includes(questionId) 
       ? selectedQuestions.filter((id) => id !== questionId) 
       : [...selectedQuestions, questionId];
     
     setSelectedQuestions(newQuestions);
     
-    // Mettre à jour les fusions si une catégorie télécom est décochée
+    // Mettre à jour les fusions si une catégorie fusionnable est décochée
     const isTelecomCategory = MERGEABLE_CATEGORIES.some((cat) => cat.id === questionId);
     if (isTelecomCategory && activeMerges.includes(questionId)) {
       // Si on décoche une catégorie qui était dans la fusion, la retirer
@@ -361,7 +363,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
 
   const selectAllQuestions = () => {
     const newQuestions = selectedQuestions.length === currentQuestions.length 
-      ? formData.secteur === 'telephonie' ? ['situation_actuelle'] : []
+      ? isSaRequiredForSecteur(formData.secteur) ? ['situation_actuelle'] : []
       : currentQuestions.map((q) => q.id);
     
     setSelectedQuestions(newQuestions);
@@ -373,14 +375,14 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
   };
 
   const toggleField = (field: string) => {
-    if (formData.secteur === 'telephonie' && field.startsWith('situation_actuelle.')) return;
+    if (isSaRequiredForSecteur(formData.secteur) && field.startsWith('situation_actuelle.')) return;
     setSelectedFields((prev) =>
       prev.includes(field) ? prev.filter((f) => f !== field) : [...prev, field]
     );
   };
 
   const selectAllInCategory = (category: string) => {
-    if (formData.secteur === 'telephonie' && category === 'situation_actuelle') return;
+    if (isSaRequiredForSecteur(formData.secteur) && category === 'situation_actuelle') return;
     const fields = sectorFields[category] || [];
     const allSelected = fields.every((f) => selectedFields.includes(f));
     if (allSelected) {
@@ -424,7 +426,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       setSelectedFields(syncSimpleToAdvanced(selectedQuestions, currentQuestions, selectedFields));
     } else {
       const next = syncAdvancedToSimple(selectedFields, currentQuestions);
-      setSelectedQuestions(formData.secteur === 'telephonie' ? [...new Set([...next, 'situation_actuelle'])] : next);
+      setSelectedQuestions(isSaRequiredForSecteur(formData.secteur) ? [...new Set([...next, 'situation_actuelle'])] : next);
     }
     setViewMode(mode);
   };
@@ -490,7 +492,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
               onChange={(e) => {
                 const next = e.target.value;
                 setFormData((prev) => ({ ...prev, secteur: next, prompt_template: promptDefaults?.[next] || (next === 'bureautique' ? BUREAUTIQUE_DEFAULT_PROMPT : DEFAULT_PROMPT) }));
-                setSelectedQuestions(next === 'telephonie' ? ['situation_actuelle'] : []);
+                setSelectedQuestions(isSaRequiredForSecteur(next) ? ['situation_actuelle'] : []);
                 setSelectedFields([]);
                 setActiveMerges([]);
                 setSelectedCategory('all');
@@ -796,16 +798,16 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
                 <div
                   key={q.id}
                   onClick={() => toggleQuestion(q.id)}
-                  aria-disabled={formData.secteur === 'telephonie' && q.id === 'situation_actuelle'}
+                  aria-disabled={isSaRequiredForSecteur(formData.secteur) && q.id === 'situation_actuelle'}
                   className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
-                    (selectedQuestions.includes(q.id) || formData.secteur === 'telephonie' && q.id === 'situation_actuelle') ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300'
+                    (selectedQuestions.includes(q.id) || isSaRequiredForSecteur(formData.secteur) && q.id === 'situation_actuelle') ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     <input
                       type="checkbox"
-                      checked={selectedQuestions.includes(q.id) || formData.secteur === 'telephonie' && q.id === 'situation_actuelle'}
-                      disabled={formData.secteur === 'telephonie' && q.id === 'situation_actuelle'}
+                      checked={selectedQuestions.includes(q.id) || isSaRequiredForSecteur(formData.secteur) && q.id === 'situation_actuelle'}
+                      disabled={isSaRequiredForSecteur(formData.secteur) && q.id === 'situation_actuelle'}
                       onChange={() => {}}
                       className="w-5 h-5 text-blue-600 rounded mt-1"
                     />
@@ -821,9 +823,9 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
               ))}
             </div>
 
-            {/* Option de fusion dynamique - apparaît quand 2+ catégories télécom sont sélectionnées */}
+            {/* Option de fusion dynamique - apparaît quand 2+ catégories sont sélectionnées */}
             {(() => {
-              const selectedTelecomCats = getSelectedTelecomCategories(selectedQuestions);
+              const selectedTelecomCats = getSelectedTelecomCategories(selectedQuestions, formData.secteur);
               if (selectedTelecomCats.length >= 2) {
                 return (
                   <div className="mt-6 p-4 bg-purple-50 border border-purple-200 rounded-lg">
@@ -955,8 +957,8 @@ ${activeMerges.map((catId) => {
                       <label key={field} className="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-gray-50">
                         <input
                           type="checkbox"
-                          checked={selectedFields.includes(field) || formData.secteur === 'telephonie' && field.startsWith('situation_actuelle.')}
-                          disabled={formData.secteur === 'telephonie' && field.startsWith('situation_actuelle.')}
+                          checked={selectedFields.includes(field) || isSaRequiredForSecteur(formData.secteur) && field.startsWith('situation_actuelle.')}
+                          disabled={isSaRequiredForSecteur(formData.secteur) && field.startsWith('situation_actuelle.')}
                           onChange={() => toggleField(field)}
                           className="w-4 h-4 text-blue-600 rounded"
                         />

@@ -261,6 +261,24 @@ const SP_TABLE_BLOCKS = [
     label: 'Tableau cadeaux',
     fullBlock: `{{#sp_cadeaux_table}}\n{{sp_cadeau_nom}}  {{sp_cadeau_ref}}  {{sp_cadeau_quantite}}  {{sp_cadeau_valeur_ht}}\n{{/sp_cadeaux_table}}`,
   },
+  {
+    arrayId: 'sp_materiels_bureautique',
+    label: 'Tableau matériels bureautique proposés (SP)',
+    fullBlock: `{{#sp_materiels_bureautique}}\n{{sp_materiel_nom}}  {{sp_materiel_fournisseur}}  {{sp_materiel_quantite}}  {{sp_materiel_prix_mensuel}}\n{{/sp_materiels_bureautique}}`,
+    hint: 'Contient les copieurs, imprimantes et matériels proposés en bureautique.',
+  },
+  {
+    arrayId: 'sp_maintenance_clics',
+    label: 'Tableau maintenance & forfaits copies proposés (SP)',
+    fullBlock: `{{#sp_maintenance_clics}}\n{{sp_sp_produit}}  {{sp_sp_description}}  {{sp_sp_numero}}  {{sp_sp_quantite}}  {{sp_sp_fournisseur}}  {{sp_sp_prix_propose}}\n{{/sp_maintenance_clics}}`,
+    hint: 'Contient les contrats de maintenance et forfaits copies/clics proposés.',
+  },
+  {
+    arrayId: 'sp_options_bureautique',
+    label: 'Tableau logiciels, GED & options proposés (SP)',
+    fullBlock: `{{#sp_options_bureautique}}\n{{sp_sp_produit}}  {{sp_sp_description}}  {{sp_sp_quantite}}  {{sp_sp_fournisseur}}  {{sp_sp_prix_propose}}\n{{/sp_options_bureautique}}`,
+    hint: 'Contient les solutions logicielles, GED et cloud proposées.',
+  },
 ].map(block => (tableTotalSource(spBlockColumns(block.fullBlock).map(field => field.id))
     || ['sp_lignes_mobiles', 'sp_lignes_fixes', 'sp_internet'].includes(block.arrayId))
   ? { ...block, fullBlock: block.fullBlock.replace(/(\n\{\{\/)/, '  {{prix_total}}$1') }
@@ -305,9 +323,19 @@ const SP_MERGED_TABLE_ROWFIELDS: ArrayFieldDefinition['rowFields'] = [
 
 const VARIABLE_HELP: Record<string, { label: string; description: string; example: string }> = {
   sa_operateur_telephonique: {
-    label: 'Opérateur téléphonique actuel (SA)',
-    description: 'Noms distincts des opérateurs télécom de la situation actuelle, séparés par des virgules.',
+    label: 'Opérateur / Prestataire actuel (SA)',
+    description: 'Noms distincts des opérateurs télécom ou prestataires/leasers bureautique de la situation actuelle, séparés par des virgules.',
     example: 'Orange Business, SFR Business',
+  },
+  sa_prestataire_bureautique: {
+    label: 'Prestataire / Mainteneur bureautique actuel (SA)',
+    description: 'Noms des distributeurs ou mainteneurs bureautique identifiés dans la situation actuelle.',
+    example: 'Ricoh France, Koesio',
+  },
+  sa_leaser_actuel: {
+    label: 'Leaser / Loueur financier actuel (SA)',
+    description: 'Noms des organismes de financement (leasers) identifiés dans la situation actuelle.',
+    example: 'Locam, Grenke',
   },
   fournisseur: {
     label: 'Fournisseur actuel',

@@ -541,9 +541,9 @@ function buildSpCompletes(
     ? calculateCartSummary(reponses, templateQuestions, catalogueProduits, donneesCart, undefined, undefined, wordCfg.sp_preferences_produits, modeDirect)
     : undefined;
   if (questionnaireCart && (modeDirect || templateQuestions.length > 0)) {
-    const mobileCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');
-    const fixeCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'fixe');
-    const internetCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'internet');
+    const mobileCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'mobile' || line.categorie === 'maintenance'));
+    const fixeCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'fixe' || line.categorie === 'copieur'));
+    const internetCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'internet' || line.categorie === 'logiciel' || line.categorie === 'cloud'));
     const hasTelecomSelections = mobileCartLines.length > 0 || fixeCartLines.length > 0 || internetCartLines.length > 0;
 
     if (hasTelecomSelections) {
@@ -552,13 +552,13 @@ function buildSpCompletes(
       sp_internet.splice(0, sp_internet.length, ...(internetCartLines.length > 0 ? rebuildTelecomLinesFromQuestionnaire(sp_internet, internetCartLines, 'Internet', catalogueMap) : []));
     }
 
-    // Produits non-télécom ajoutés manuellement depuis le panier (matériel / cadeau / installation)
+    // Produits non-télécom ajoutés manuellement depuis le panier (matériel / copieur / cadeau / installation)
     // → injectés dans sp_materiel pour qu'ils apparaissent aussi dans la proposition Word.
     const manualMaterielLines = questionnaireCart.lines.filter(
       (line) =>
         line.instanceId.startsWith(MANUAL_PRODUCT_PREFIX) &&
         line.type_frequence === 'unique' &&
-        (line.categorie === 'equipement' || line.categorie === 'cadeau' || line.categorie === 'installation'),
+        (line.categorie === 'equipement' || line.categorie === 'copieur' || line.categorie === 'cadeau' || line.categorie === 'installation'),
     );
     for (const line of manualMaterielLines) {
       const catItem = line.produitId ? catalogueMap.get(line.produitId) : undefined;
@@ -614,7 +614,7 @@ function buildSpCompletes(
     if (freq === 'unique') {
       if (catalogueItem?.categorie === 'cadeau') totalCadeauxPonctuel += m._prix_mensuel_raw;
       else if (catalogueItem?.categorie === 'installation') totalInstallationsPonctuel += m._prix_mensuel_raw;
-      else if (isLibre || catalogueItem?.categorie === 'equipement') totalMaterielPonctuel += m._prix_mensuel_raw;
+      else if (isLibre || catalogueItem?.categorie === 'equipement' || catalogueItem?.categorie === 'copieur') totalMaterielPonctuel += m._prix_mensuel_raw;
       else totalAutresPonctuel += m._prix_mensuel_raw;
     } else {
       totalMaterielRecurrent += m._prix_mensuel_raw;
@@ -847,6 +847,21 @@ function buildSpCompletes(
   );
   result.sp_situation_proposee_forfaits = situationForfaitsLines.map(toSituationLigne);
   result.sp_situation_proposee_forfaits_sans_remise = buildForfaitsSansRemiseTable(toutes, catalogueMap);
+  result.sp_materiels_bureautique = orderProductsByPreference(
+    sp_materiel,
+    getTableProductOrder(spTableProductOrders, 'sp_materiels_bureautique'),
+    (line) => line.sp_materiel_produit_id,
+  );
+  result.sp_maintenance_clics = orderProductsByPreference(
+    sp_lignes_mobiles,
+    getTableProductOrder(spTableProductOrders, 'sp_maintenance_clics'),
+    (line) => line.sp_produit_id,
+  ).map(toSituationLigne);
+  result.sp_options_bureautique = orderProductsByPreference(
+    sp_internet,
+    getTableProductOrder(spTableProductOrders, 'sp_options_bureautique'),
+    (line) => line.sp_produit_id,
+  ).map(toSituationLigne);
 
   // sp_situation_proposee_complet: tout (forfaits + matériel)
   const situationCompletLines = orderProductsByPreference(
@@ -1141,7 +1156,7 @@ export async function POST(request: NextRequest) {
         const [{ data: tmpl }, { data: org }] = await Promise.all([
           supabase
             .from('proposition_templates')
-            .select('file_config, file_type')
+            .select('file_config, file_type, secteur')
             .eq('id', prop.template_id)
             .single(),
           createServiceClient().from('organizations')
@@ -1162,8 +1177,11 @@ export async function POST(request: NextRequest) {
           : undefined;
         resiliationConfig = wordCfg.sp_config_resiliation
           ?? (orgPreferences?.sp_config_resiliation as SpConfigResiliation | undefined);
-        if (Array.isArray(orgPreferences?.sp_categories_order)) {
-          spCategoriesOrder = orgPreferences.sp_categories_order as SpCategorie[];
+        const orderCandidate = tmpl?.secteur === 'bureautique'
+          ? (orgPreferences?.sp_categories_order_bureautique ?? orgPreferences?.sp_categories_order)
+          : orgPreferences?.sp_categories_order;
+        if (Array.isArray(orderCandidate)) {
+          spCategoriesOrder = orderCandidate as SpCategorie[];
         }
       }
     }

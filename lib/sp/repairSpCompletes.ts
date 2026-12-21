@@ -239,9 +239,9 @@ export function repairSpCompletesFromQuestionnaire(
   const cart = options?.cart ?? calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, options?.modeDirect);
   const catalogueMap = new Map<string, CatalogueProduit>();
   for (const item of catalogue) catalogueMap.set(item.id, item);
-  const mobileCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');
-  const fixeCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'fixe');
-  const internetCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'internet');
+  const mobileCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'mobile' || line.categorie === 'maintenance'));
+  const fixeCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'fixe' || line.categorie === 'copieur'));
+  const internetCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'internet' || line.categorie === 'logiciel' || line.categorie === 'cloud'));
   const hasAnyCartOrEdit = allowEmptyCart
     || cart.lines.length > 0
     || reponses.some((r) => r.question_id === 'auto_exclu' || r.question_id.startsWith('manual_'));
@@ -265,9 +265,10 @@ export function repairSpCompletesFromQuestionnaire(
   );
 
   // ── Reconstruire le matériel à partir des réponses du questionnaire ─────
-  // Exclure les catégories telecom (gérées séparément) ET les cadeaux (sp_cadeaux_table)
+  // Exclure les catégories récurrentes (gérées ci-dessus) ET les cadeaux (sp_cadeaux_table)
   const materielCartLines = cart.lines.filter((line) =>
-    !['mobile', 'fixe', 'internet', 'cadeau'].includes(line.categorie)
+    line.categorie !== 'cadeau' &&
+    !(line.type_frequence === 'mensuel' && ['mobile', 'maintenance', 'fixe', 'copieur', 'internet', 'logiciel', 'cloud'].includes(line.categorie))
   );
   const sp_materiel: SpMateriel[] = materielCartLines.map((line) => {
     const cat = line.produitId ? catalogueMap.get(line.produitId) : undefined;
@@ -531,6 +532,21 @@ export function repairSpCompletesFromQuestionnaire(
     sp_nb_lignes: String(toutes.length),
     sp_materiel,
     sp_materiel_detail,
+    sp_materiels_bureautique: orderProductsByPreference(
+      sp_materiel,
+      getTableProductOrder(spTableProductOrders, 'sp_materiels_bureautique'),
+      (line) => line.sp_materiel_produit_id,
+    ),
+    sp_maintenance_clics: orderProductsByPreference(
+      mobiles,
+      getTableProductOrder(spTableProductOrders, 'sp_maintenance_clics'),
+      (line) => line.sp_produit_id,
+    ).map(toSituationLigne),
+    sp_options_bureautique: orderProductsByPreference(
+      internet,
+      getTableProductOrder(spTableProductOrders, 'sp_options_bureautique'),
+      (line) => line.sp_produit_id,
+    ).map(toSituationLigne),
     sp_situation_proposee_forfaits: situationForfaitsLines.map(toSituationLigne),
     sp_situation_proposee_forfaits_sans_remise: buildForfaitsSansRemiseTable(toutes, catalogueMap),
     sp_situation_proposee_complet: situationCompletLines.map((line) =>

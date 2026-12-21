@@ -120,12 +120,21 @@ export const SIMPLE_QUESTIONS = {
       description: "Entreprise + contact + informations légales",
       fields: [
         'client.raison_sociale',
+        'client.nom',
+        'client.prenom',
+        'client.fonction',
+        'client.email',
+        'client.telephone',
+        'client.fixe',
+        'client.mobile',
+        'client.fax',
         'client.contact.nom',
         'client.contact.prenom',
         'client.contact.fonction',
         'client.contact.email',
         'client.contact.telephone',
         'client.contact.mobile',
+        'client.contact.fax',
         'client.adresse',
         'client.code_postal',
         'client.ville',
@@ -223,6 +232,47 @@ export const SIMPLE_QUESTIONS = {
         'engagements[].date_fin_engagement',
         'engagements[].reconduction_tacite',
         'engagements[].preavis_resiliation',
+      ],
+    },
+    {
+      id: 'situation_actuelle',
+      question: '📊 Situation actuelle complète',
+      description: 'Contrats, factures, leasers, mainteneurs, parc copieurs, loyers, maintenance/clics, engagements, totaux et solde de rachat',
+      fields: [
+        'situation_actuelle.documents[].type_document',
+        'situation_actuelle.documents[].numero_document',
+        'situation_actuelle.documents[].date_document',
+        'situation_actuelle.operateurs[].nom',
+        'situation_actuelle.leasers[].nom',
+        'situation_actuelle.sites[].nom',
+        'situation_actuelle.sites[].adresse',
+        'situation_actuelle.abonnements[].libelle',
+        'situation_actuelle.abonnements[].operateur',
+        'situation_actuelle.abonnements[].site',
+        'situation_actuelle.abonnements[].tarif_brut_mensuel',
+        'situation_actuelle.abonnements[].remise_mensuelle',
+        'situation_actuelle.abonnements[].tarif_net_mensuel',
+        'situation_actuelle.locations[].libelle',
+        'situation_actuelle.locations[].leaser',
+        'situation_actuelle.locations[].site',
+        'situation_actuelle.locations[].loyer_brut_mensuel',
+        'situation_actuelle.locations[].remise_mensuelle',
+        'situation_actuelle.locations[].loyer_net_mensuel',
+        'situation_actuelle.lignes[].numero_ligne',
+        'situation_actuelle.lignes[].type',
+        'situation_actuelle.lignes[].site',
+        'situation_actuelle.lignes[].tarif_brut_mensuel',
+        'situation_actuelle.lignes[].remise_mensuelle',
+        'situation_actuelle.lignes[].tarif_net_mensuel',
+        'situation_actuelle.lignes[].date_fin_engagement_source',
+        'situation_actuelle.lignes[].date_limite_resiliation_calculee',
+        'situation_actuelle.periodes_facturation[].date_debut',
+        'situation_actuelle.periodes_facturation[].date_fin',
+        'situation_actuelle.engagements[].date_fin_engagement_source',
+        'situation_actuelle.engagements[].date_limite_resiliation_calculee',
+        'situation_actuelle.total_abonnements',
+        'situation_actuelle.total_loyer_mensuel',
+        'situation_actuelle.total_materiel',
       ],
     },
   ],
@@ -436,12 +486,21 @@ export const BUREAUTIQUE_FIELDS = {
 
   client: [
     'client.raison_sociale',
+    'client.nom',
+    'client.prenom',
+    'client.fonction',
+    'client.email',
+    'client.telephone',
+    'client.fixe',
+    'client.mobile',
+    'client.fax',
     'client.contact.nom',
     'client.contact.prenom',
     'client.contact.fonction',
     'client.contact.email',
     'client.contact.telephone',
     'client.contact.mobile',
+    'client.contact.fax',
     'client.adresse',
     'client.code_postal',
     'client.ville',
@@ -512,6 +571,43 @@ export const BUREAUTIQUE_FIELDS = {
     'engagements[].reconduction_tacite',
     'engagements[].preavis_resiliation',
   ],
+
+  situation_actuelle: [
+    'situation_actuelle.documents[].type_document',
+    'situation_actuelle.documents[].numero_document',
+    'situation_actuelle.documents[].date_document',
+    'situation_actuelle.operateurs[].nom',
+    'situation_actuelle.leasers[].nom',
+    'situation_actuelle.sites[].nom',
+    'situation_actuelle.sites[].adresse',
+    'situation_actuelle.abonnements[].libelle',
+    'situation_actuelle.abonnements[].operateur',
+    'situation_actuelle.abonnements[].site',
+    'situation_actuelle.abonnements[].tarif_brut_mensuel',
+    'situation_actuelle.abonnements[].remise_mensuelle',
+    'situation_actuelle.abonnements[].tarif_net_mensuel',
+    'situation_actuelle.locations[].libelle',
+    'situation_actuelle.locations[].leaser',
+    'situation_actuelle.locations[].site',
+    'situation_actuelle.locations[].loyer_brut_mensuel',
+    'situation_actuelle.locations[].remise_mensuelle',
+    'situation_actuelle.locations[].loyer_net_mensuel',
+    'situation_actuelle.lignes[].numero_ligne',
+    'situation_actuelle.lignes[].type',
+    'situation_actuelle.lignes[].site',
+    'situation_actuelle.lignes[].tarif_brut_mensuel',
+    'situation_actuelle.lignes[].remise_mensuelle',
+    'situation_actuelle.lignes[].tarif_net_mensuel',
+    'situation_actuelle.lignes[].date_fin_engagement_source',
+    'situation_actuelle.lignes[].date_limite_resiliation_calculee',
+    'situation_actuelle.periodes_facturation[].date_debut',
+    'situation_actuelle.periodes_facturation[].date_fin',
+    'situation_actuelle.engagements[].date_fin_engagement_source',
+    'situation_actuelle.engagements[].date_limite_resiliation_calculee',
+    'situation_actuelle.total_abonnements',
+    'situation_actuelle.total_loyer_mensuel',
+    'situation_actuelle.total_materiel',
+  ],
 };
 
 // Alias historique (téléphonie) : conservé pour éviter les régressions
@@ -578,6 +674,7 @@ export const BUREAUTIQUE_CATEGORY_LABELS: Record<string, string> = {
   releves_compteurs: '📈 Relevés compteurs',
   options: '➕ Options',
   engagements: '⏳ Engagements',
+  situation_actuelle: '📊 Situation actuelle',
 };
 
 // Alias historique (téléphonie) : conservé pour éviter les régressions
@@ -613,11 +710,28 @@ export const MATERIEL_MERGEABLE_CATEGORY = {
   type: 'materiel',
 };
 
-// Liste complète des catégories fusionnables (lignes télécom + matériel optionnel)
+// Catégories fusionnables en bureautique (consolidation par machine / copieur)
+export const BUREAUTIQUE_MERGEABLE_CATEGORIES = [
+  { id: 'materiels', label: '🖨️ Matériels', type: 'materiel' },
+  { id: 'locations', label: '📄 Locations', type: 'location' },
+  { id: 'maintenance', label: '🧰 Maintenance', type: 'maintenance' },
+  { id: 'facturation_clics', label: '🧾 Facturation clics', type: 'facturation_clics' },
+  { id: 'releves_compteurs', label: '📈 Relevés compteurs', type: 'releves_compteurs' },
+  { id: 'options', label: '➕ Options', type: 'option' },
+  { id: 'engagements', label: '⏳ Engagements', type: 'engagement' },
+];
+
+// Liste complète des catégories fusionnables (lignes télécom + matériel + bureautique)
 export const MERGEABLE_CATEGORIES = [
   ...TELECOM_LINES_CATEGORIES,
   MATERIEL_MERGEABLE_CATEGORY,
+  ...BUREAUTIQUE_MERGEABLE_CATEGORIES,
 ];
+
+export function getMergeableCategoriesForSecteur(secteur?: string) {
+  if (secteur === 'bureautique') return BUREAUTIQUE_MERGEABLE_CATEGORIES;
+  return [...TELECOM_LINES_CATEGORIES, MATERIEL_MERGEABLE_CATEGORY];
+}
 
 // Conservé pour compatibilité ascendante (n'est plus utilisé en interne)
 export const NON_MERGEABLE_CATEGORIES: Array<{ id: string; label: string; type: string }> = [];
@@ -626,8 +740,9 @@ export const NON_MERGEABLE_CATEGORIES: Array<{ id: string; label: string; type: 
 export const ALL_ARRAY_CATEGORIES = [...MERGEABLE_CATEGORIES];
 
 // Fonction pour obtenir les catégories sélectionnées qui sont fusionnables
-export function getSelectedTelecomCategories(selectedQuestions: string[]): string[] {
-  return MERGEABLE_CATEGORIES
+export function getSelectedTelecomCategories(selectedQuestions: string[], secteur?: string): string[] {
+  const pool = secteur ? getMergeableCategoriesForSecteur(secteur) : MERGEABLE_CATEGORIES;
+  return pool
     .filter((cat) => selectedQuestions.includes(cat.id))
     .map((cat) => cat.id);
 }
@@ -664,6 +779,21 @@ const SA_LIGNES_TELEPHONIQUES_ARRAY_FIELD: ArrayFieldDefinition = {
     { id: 'sa_numero', label: 'Numéro de téléphone', type: 'string' },
     { id: 'sa_prix_mensuel_ht', label: 'Prix mensuel HT', type: 'string' },
     { id: 'sa_operateur', label: 'Opérateur téléphonique', type: 'string' },
+  ],
+};
+
+const SA_PARC_BUREAUTIQUE_ARRAY_FIELD: ArrayFieldDefinition = {
+  id: 'sa_parc_materiels',
+  label: 'Parc matériels & contrats détectés (SA)',
+  description: 'Tous les copieurs, imprimantes, contrats de location et maintenances détectés dans la situation actuelle',
+  rowFields: [
+    { id: 'sa_type_ligne', label: 'Catégorie (Location / Maintenance / Matériel)', type: 'string' },
+    { id: 'sa_materiel', label: 'Matériel / Modèle', type: 'string' },
+    { id: 'sa_numero_serie', label: 'N° de série / Contrat', type: 'string' },
+    { id: 'sa_site', label: 'Site', type: 'string' },
+    { id: 'sa_prix_mensuel_ht', label: 'Montant mensuel HT', type: 'string' },
+    { id: 'sa_operateur', label: 'Prestataire / Leaser', type: 'string' },
+    { id: 'sa_date_fin_engagement', label: 'Fin engagement', type: 'date' },
   ],
 };
 
@@ -741,6 +871,7 @@ export const ARRAY_FIELDS: Record<string, ArrayFieldDefinition[]> = {
   bureautique: [
     SA_SYNTHESE_CATEGORIES_ARRAY_FIELD,
     SA_SYNTHESE_CATEGORIES_AVEC_REMISES_ARRAY_FIELD,
+    SA_PARC_BUREAUTIQUE_ARRAY_FIELD,
     {
       id: 'materiels',
       label: '🖨️ Matériels',
@@ -887,14 +1018,60 @@ export const ARRAY_FIELDS: Record<string, ArrayFieldDefinition[]> = {
 // Fonction pour obtenir les champs array pour un secteur, avec gestion optionnelle de la fusion
 export function getArrayFieldsForSecteur(secteur: string, mergedCategories: string[] = []): ArrayFieldDefinition[] {
   const baseArrays = ARRAY_FIELDS[secteur as keyof typeof ARRAY_FIELDS] || [];
+  const sectorPool = getMergeableCategoriesForSecteur(secteur);
 
   // Si pas de fusion valide (moins de 2 catégories), on retourne la base
   const validMerges = mergedCategories.filter((cat) =>
-    MERGEABLE_CATEGORIES.some((tc) => tc.id === cat)
+    sectorPool.some((tc) => tc.id === cat)
   );
 
   if (validMerges.length < 2) {
     return baseArrays.map(withTableTotalField);
+  }
+
+  if (secteur === 'bureautique') {
+    const mergedBureautiqueArray: ArrayFieldDefinition = {
+      id: 'lignes',
+      label: getMergeLabel(validMerges),
+      description: 'Parc bureautique consolidé par machine (matériel, location, maintenance, clics, compteurs, options, engagements).',
+      rowFields: [
+        { id: 'designation', label: 'Désignation', type: 'string' },
+        { id: 'materiel', label: 'Matériel (modèle / réf)', type: 'string' },
+        { id: 'type', label: 'Type de matériel', type: 'string' },
+        { id: 'marque', label: 'Marque', type: 'string' },
+        { id: 'modele', label: 'Modèle', type: 'string' },
+        { id: 'format', label: 'Format (A3/A4)', type: 'string' },
+        { id: 'couleur', label: 'Couleur / N&B', type: 'string' },
+        { id: 'numero_serie', label: 'Numéro de série', type: 'string' },
+        { id: 'site', label: 'Site', type: 'string' },
+        { id: 'quantite', label: 'Quantité', type: 'number' },
+        { id: 'loyer_mensuel', label: 'Loyer mensuel HT', type: 'number' },
+        { id: 'tarif_mensuel', label: 'Maintenance / Option mensuel HT', type: 'number' },
+        { id: 'prix_mensuel_ht', label: 'Coût mensuel total HT', type: 'number' },
+        { id: 'volume_inclus_noir', label: 'Volume inclus N&B', type: 'number' },
+        { id: 'volume_inclus_couleur', label: 'Volume inclus Couleur', type: 'number' },
+        { id: 'prix_clic_noir', label: 'Prix clic N&B', type: 'number' },
+        { id: 'prix_clic_couleur', label: 'Prix clic Couleur', type: 'number' },
+        { id: 'depassement_noir', label: 'Dépassement N&B', type: 'number' },
+        { id: 'depassement_couleur', label: 'Dépassement Couleur', type: 'number' },
+        { id: 'compteur_noir', label: 'Compteur N&B', type: 'number' },
+        { id: 'compteur_couleur', label: 'Compteur Couleur', type: 'number' },
+        { id: 'date_releve', label: 'Date relevé', type: 'date' },
+        { id: 'toner_inclus', label: 'Toner inclus', type: 'string' },
+        { id: 'pieces_incluses', label: 'Pièces incluses', type: 'string' },
+        { id: 'main_oeuvre_incluse', label: "Main d'œuvre incluse", type: 'string' },
+        { id: 'sla', label: 'SLA', type: 'string' },
+        { id: 'duree_engagement_mois', label: 'Durée engagement (mois)', type: 'number' },
+        { id: 'date_debut', label: 'Date début', type: 'date' },
+        { id: 'date_fin', label: 'Date fin', type: 'date' },
+        { id: 'date_fin_engagement', label: 'Date fin engagement', type: 'date' },
+        { id: 'valeur_residuelle', label: 'Valeur résiduelle', type: 'number' },
+        { id: 'reconduction_tacite', label: 'Reconduction tacite', type: 'string' },
+        { id: 'preavis_resiliation', label: 'Préavis résiliation', type: 'string' },
+      ],
+    };
+    const remainingBureautiqueArrays = baseArrays.filter((arr) => !validMerges.includes(arr.id));
+    return [mergedBureautiqueArray, ...remainingBureautiqueArrays].map(withTableTotalField);
   }
 
   const includesMateriel = validMerges.includes('location_materiel');

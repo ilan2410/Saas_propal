@@ -76,7 +76,7 @@ import {
 } from '@/lib/sp/questionVariables';
 import { maskPhoneInput, normalizePhoneNumber } from '@/lib/utils/formatting';
 
-export const TELECOM_CATEGORIES = new Set<CatalogueCategorie>(['fixe', 'mobile']);
+export const TELECOM_CATEGORIES = new Set<CatalogueCategorie>(['fixe', 'mobile', 'copieur', 'maintenance']);
 
 export function genUid(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -185,15 +185,34 @@ function setReponseMapStringValue(
 
 function getSaNumeros(donneesExtraites?: Record<string, unknown>): string[] {
   const sa = donneesExtraites?.situation_actuelle;
-  if (!sa || typeof sa !== 'object') return [];
   const out = new Set<string>();
-  for (const key of ['lignes', 'abonnements']) {
-    const arr = (sa as Record<string, unknown>)[key];
+  if (sa && typeof sa === 'object') {
+    for (const key of ['lignes', 'abonnements']) {
+      const arr = (sa as Record<string, unknown>)[key];
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        if (item && typeof item === 'object') {
+          const num = (item as Record<string, unknown>).numero_ligne;
+          if (typeof num === 'string' && num.trim()) out.add(num.trim());
+        }
+      }
+    }
+  }
+  const materielsSources = [
+    donneesExtraites?.materiels,
+    sa && typeof sa === 'object' ? (sa as Record<string, unknown>).materiels : undefined,
+  ];
+  for (const arr of materielsSources) {
     if (!Array.isArray(arr)) continue;
     for (const item of arr) {
       if (item && typeof item === 'object') {
-        const num = (item as Record<string, unknown>).numero_ligne;
-        if (typeof num === 'string' && num.trim()) out.add(num.trim());
+        const rec = item as Record<string, unknown>;
+        const ref = typeof rec.numero_serie === 'string' && rec.numero_serie.trim()
+          ? rec.numero_serie.trim()
+          : typeof rec.modele === 'string' && rec.modele.trim()
+            ? rec.modele.trim()
+            : '';
+        if (ref) out.add(ref);
       }
     }
   }
@@ -400,18 +419,19 @@ export type FrameCategory = 'mobile' | 'fixe' | 'internet' | 'materiel' | 'cadea
 export function matchesFrameCategory(product: CatalogueProduit, frame: FrameCategory): boolean {
   switch (frame) {
     case 'mobile':
-      return product.categorie === 'mobile' && product.type_frequence === 'mensuel';
+      return (product.categorie === 'mobile' || product.categorie === 'maintenance') && product.type_frequence === 'mensuel';
     case 'fixe':
-      return product.categorie === 'fixe' && product.type_frequence === 'mensuel';
+      return (product.categorie === 'fixe' || product.categorie === 'copieur') && product.type_frequence === 'mensuel';
     case 'internet':
-      return product.categorie === 'internet' && product.type_frequence === 'mensuel';
+      return (product.categorie === 'internet' || product.categorie === 'logiciel' || (product.secteur_catalogue === 'bureautique' && product.categorie === 'cloud')) && product.type_frequence === 'mensuel';
     case 'cadeaux':
       return product.categorie === 'cadeau';
     case 'materiel':
       return (
         product.categorie === 'equipement' ||
+        (product.categorie === 'copieur' && product.type_frequence === 'unique') ||
         product.categorie === 'installation' ||
-        product.categorie === 'cloud' ||
+        (product.secteur_catalogue !== 'bureautique' && product.categorie === 'cloud') ||
         product.categorie === 'autre' ||
         (product.type_frequence === 'unique' && product.categorie !== 'cadeau')
       );
@@ -460,7 +480,20 @@ export function useEditableSpResumeController({
   spObjectifsConfig = [],
   templateId = '',
   sepaMandatActif = false,
+  secteur: secteurProp,
 }: EditableSpResumePanelProps) {
+  const effectiveSecteur = useMemo<'telephonie' | 'bureautique'>(() => {
+    if (secteurProp === 'bureautique' || secteurProp === 'telephonie') return secteurProp;
+    if (catalogue.length > 0 && catalogue.every((p) => p.secteur_catalogue === 'bureautique')) return 'bureautique';
+    if (
+      Array.isArray(initialDonneesExtraites.materiels) ||
+      Array.isArray(initialDonneesExtraites.facturation_clics) ||
+      (isRecord(initialDonneesExtraites._sa_edit_context) && initialDonneesExtraites._sa_edit_context.secteur === 'bureautique')
+    ) {
+      return 'bureautique';
+    }
+    return 'telephonie';
+  }, [secteurProp, catalogue, initialDonneesExtraites]);
   const [reponses, setReponses] = useState<SpQuestionReponse[]>(() =>
     initialReponses.length > 0 ? initialReponses : buildFallbackReponsesFromSp(initialSp, catalogue),
   );
@@ -490,8 +523,8 @@ export function useEditableSpResumeController({
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const lbl = useCallback(
-    (key: SpLibelleKey) => resolveLibelle(spLibelles, key),
-    [spLibelles],
+    (key: SpLibelleKey) => resolveLibelle(spLibelles, key, effectiveSecteur),
+    [spLibelles, effectiveSecteur],
   );
   const visible = useCallback(
     (key: SpLibelleKey) => isLibelleVisible(spLibelles, key),
@@ -931,11 +964,14 @@ export function useEditableSpResumeController({
 
     for (const line of cart.lines) {
       if (line.fasTotal > 0) fas.push(line);
-      if (line.type_frequence === 'mensuel' && line.categorie === 'mobile') {
+      if (line.type_frequence === 'mensuel' && (line.categorie === 'mobile' || line.categorie === 'maintenance')) {
         mobile.push(line);
-      } else if (line.type_frequence === 'mensuel' && line.categorie === 'fixe') {
+      } else if (line.type_frequence === 'mensuel' && (line.categorie === 'fixe' || line.categorie === 'copieur')) {
         fixe.push(line);
-      } else if (line.type_frequence === 'mensuel' && line.categorie === 'internet') {
+      } else if (
+        line.type_frequence === 'mensuel' &&
+        (line.categorie === 'internet' || line.categorie === 'logiciel' || (effectiveSecteur === 'bureautique' && line.categorie === 'cloud'))
+      ) {
         internet.push(line);
       } else if (line.categorie === 'cadeau') {
         cadeaux.push(line);
@@ -945,7 +981,7 @@ export function useEditableSpResumeController({
     }
 
     return { mobile, fixe, internet, materiel, cadeaux, fas };
-  }, [cart.lines]);
+  }, [cart.lines, effectiveSecteur]);
 
   const handleUpdateLine = (
     line: CartLine,
@@ -1813,6 +1849,7 @@ export function useEditableSpResumeController({
     saveStatus,
     lbl,
     visible,
+    secteur: effectiveSecteur,
     questionsById,
     modeDirect,
     modeRemisesOperateur,
@@ -2010,10 +2047,10 @@ export function CompactTopKpiBanner({
                     onChange={(e) => ctrl.handleSelectDureeOption(e.target.value)}
                     title="Durée d'engagement"
                     aria-label="Durée d'engagement"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-slate-900"
                   >
                     {ctrl.dureeOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
+                      <option key={o.value} value={o.value} className="bg-white text-slate-900">
                         {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                       </option>
                     ))}
@@ -3568,10 +3605,10 @@ export function SpInteractiveCartAndChecklist({
                       onChange={(e) => ctrl.handleSelectDureeOption(e.target.value)}
                       title="Durée d'engagement"
                       aria-label="Durée d'engagement"
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-slate-900"
                     >
                       {ctrl.dureeOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
+                        <option key={o.value} value={o.value} className="bg-white text-slate-900">
                           {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                         </option>
                       ))}

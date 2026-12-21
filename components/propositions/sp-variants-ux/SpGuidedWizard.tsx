@@ -162,7 +162,7 @@ function GuidedProductCategory({
             type="text"
             value={ctrl.fournisseurPropose}
             onChange={(e) => ctrl.handleFournisseurChange(e.target.value)}
-            placeholder="Ex : Orange, Bouygues Telecom, SFR…"
+            placeholder={ctrl.secteur === 'bureautique' ? 'Ex : Ricoh, Konica Minolta, Canon, Xerox…' : 'Ex : Orange, Bouygues Telecom, SFR…'}
             className="h-8 text-sm border border-slate-300 rounded px-2 w-full max-w-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>

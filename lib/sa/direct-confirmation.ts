@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { applySaEdit, type SaEditOp } from '@/lib/sp/saCartEdit';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
-import { estimateResiliationFromSA, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
+import { buildIndemnitesBdcLabel, estimateResiliationFromSA, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
 import type { SpConfigResiliation } from '@/types';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,8 +59,9 @@ export function buildEditedSaData(
     motifs_manquants: estimation.motifs_manquants, methode_calcul: estimation.methode_calcul,
   };
   const indemnity = estimation.montant_retenu ?? estimation.montant_source ?? estimation.montant_estime;
+  const contextSecteur = typeof context.secteur === 'string' ? context.secteur : undefined;
   if (indemnity !== null) sa.ligne_bon_commande_materiel = {
-    libelle: `Remboursement de ${indemnity.toFixed(2)} € au titre du solde définitif de vos contrats téléphoniques.`,
+    libelle: buildIndemnitesBdcLabel(indemnity, contextSecteur),
     montant: indemnity,
   };
   const summary = calculateSaCartSummary(result);

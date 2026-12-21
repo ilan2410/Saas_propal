@@ -278,6 +278,8 @@ export async function analyzeInvoicesForSa(options: {
   active_fields: string[];
   claude_model: string;
   claude_effort?: string | null;
+  secteur?: string;
+  copieurs_count?: number;
 }): Promise<WithUsage<InvoiceAnalysisReport>> {
   const documentContents = isDeepSeekSaModel(options.claude_model)
     ? await prepareDocumentsForDeepSeek(options.documents_urls)
@@ -287,19 +289,28 @@ export async function analyzeInvoicesForSa(options: {
         model: options.claude_model,
       });
   const fields = options.active_fields.map((field) => `- ${field}`).join('\n');
-  const prompt = `Tu es un analyste expert des factures télécom B2B. Ta priorité absolue est de déterminer exactement le TOTAL HT MENSUEL réellement payé par le client sur l'ensemble des documents.
+  const isBureautique = options.secteur === 'bureautique';
+  const bureautiqueRules = isBureautique ? `
+RÈGLES SPÉCIFIQUES BUREAUTIQUE (copieurs, imprimantes multifonctions, leasers, maintenance au clic) :
+- Distingue clairement le LOUEUR FINANCIER / LEASER (Locam, Grenke, Siemens Lease, BNP Lease, Franfinance, etc.) qui facture les loyers matériels, et le MAINTENEUR / DISTRIBUTEUR (Ricoh, Konica Minolta, Canon, Xerox, Kyocera, Rex Rotary, Koesio, etc.) qui facture la maintenance et les copies/clics.
+- LOYERS MATÉRIELS (copieurs, imprimantes, options finisher/bacs/fax) : catégorise-les en location. En bureautique, les loyers sont très souvent TRIMESTRIELS (« trimestriel », « trimestre », « 21 trimestres ») : dans ce cas, conserve le montant HT trimestriel imprimé dans amount_ht_signed et mets billing_months = 3 (le système divisera par 3 pour obtenir le loyer mensuel HT). Si le loyer est mensuel, mets billing_months = 1.
+- MAINTENANCE & FORFAITS COPIES/CLICS INCLUS : les forfaits de maintenance, abonnements copies/clics inclus (noir et/ou couleur), logiciels GED/suivi d'impression (PaperCut, uniFLOW, etc.) sont récurrents -> catégorise-les en subscription, avec le billing_months correspondant à la période couverte (1 si mensuel, 3 si trimestriel, 12 si annuel).
+- DÉPASSEMENTS COPIES / CLICS HORS FORFAIT : les copies/pages facturées au-delà du forfait inclus (dépassement noir, dépassement couleur, régularisation de copies) sont des consommations variables -> catégorise-les TOUJOURS en variable, avec le billing_months correspondant à la période de régularisation (ex: 3 si décompte trimestriel, 1 si mensuel).
+- PRIX UNITAIRE AU CLIC & COMPTEURS DANS field_coverage : pour facturation_clics[].prix_clic_noir et prix_clic_couleur, conserve TOUTES les décimales exactes du tarif unitaire à la copie (ex: 0.0045 ou 0.042) sans JAMAIS les diviser par 3 ni les confondre avec le montant total facturé. Les compteurs (compteur_noir, compteur_couleur) sont des index cumulés de pages, jamais des montants en euros.
+- Dans chaque ligne de facture (lines[]), renseigne phone_number avec le numéro de série ou le modèle du copieur concerné s'il est identifiable, et operator avec le nom du leaser ou du mainteneur.${options.copieurs_count && options.copieurs_count > 1 ? `\n- L'utilisateur indique qu'il y a ${options.copieurs_count} copieur(s) dans le parc : assure-toi que les tableaux bureautique dans field_coverage (materiels, locations, maintenance, facturation_clics, releves_compteurs, options, engagements) contiennent au moins ${options.copieurs_count} élément(s).` : ''}` : '';
+  const prompt = `Tu es un analyste expert des factures et contrats ${isBureautique ? 'de bureautique B2B (copieurs, imprimantes, location financière et maintenance à la page)' : 'télécom B2B'}. Ta priorité absolue est de déterminer exactement le TOTAL HT MENSUEL réellement payé par le client sur l'ensemble des documents.
 
-Lis chaque document intégralement. Sépare les montants HT et TTC, conserve le signe des remises, distingue les frais récurrents des frais ponctuels et détermine le nombre exact de mois couvert par chaque montant à partir des mentions et des dates. Une facture couvrant deux mois doit être divisée par 2.
+Lis chaque document intégralement. Sépare les montants HT et TTC, conserve le signe des remises, distingue les frais récurrents des frais ponctuels et détermine le nombre exact de mois couvert par chaque montant à partir des mentions et des dates. Une facture couvrant deux mois doit être divisée par 2, une facture trimestrielle par 3.
 
-RÈGLE DE PÉRIODICITÉ : le champ billing_months de chaque ligne est le nombre de mois couverts par le montant de CETTE ligne, même si elle figure sur une facture mensuelle. Un montant facturé trimestriellement (« par trimestre ») vaut billing_months 3, semestriellement 6, annuellement (« par an », « annuel ») 12. Le montant source reste celui imprimé sur la facture : ne le divise jamais toi-même, le calcul mensuel est fait ensuite à partir de billing_months. Sans mention de périodicité ni période propre à la ligne, utilise le nombre de mois de la facture. Une maintenance, redevance, licence ou assistance facturée annuellement ou semestriellement est une ligne récurrente (subscription ou other), jamais one_time.
+RÈGLE DE PÉRIODICITÉ : le champ billing_months de chaque ligne est le nombre de mois couverts par le montant de CETTE ligne, même si elle figure sur une facture mensuelle. Un montant facturé trimestriellement (« par trimestre ») vaut billing_months 3, semestriellement 6, annuellement (« par an », « annuel ») 12. Le montant source reste celui imprimé sur la facture : ne le divise jamais toi-même, le calcul mensuel est fait ensuite à partir de billing_months. Sans mention de périodicité ni période propre à la ligne, utilise le nombre de mois de la facture. Une maintenance, redevance, licence ou assistance facturée annuellement, semestriellement ou trimestriellement est une ligne récurrente (subscription ou other), jamais one_time.
 
 RÈGLE ÉCHÉANCIER : un échéancier (tableau d'échéances d'un contrat de location ou de financement) n'est pas une facture. Crée UNE SEULE ligne (catégorie location) avec le loyer hors taxes d'UNE échéance, jamais une ligne par échéance. Son billing_months correspond à la périodicité d'une échéance (mensuelle = 1, trimestrielle = 3, semestrielle = 6, annuelle = 12). Pour ce document, period_start et period_end couvrent UNE échéance (et non la durée du contrat), billing_months de la facture vaut 1, et printed_total_ht reste à 0 s'il n'existe pas de total imprimé. Ne retiens que la colonne loyer hors taxes : ignore les colonnes taxes et « règlement à effectuer » (TTC) ainsi que les assurances vides. Les dates de première et de dernière échéance ne sont pas une période de facturation : utilise-les pour les champs d'engagement ou de fin de contrat demandés dans les champs actifs.
 
-RÈGLE CONTRAT DE LOCATION : un contrat, bon de commande ou page de conditions financières signé qui engage le client à payer un loyer récurrent pour du matériel ou une installation est une location, même sans échéancier ni facture. Crée UNE SEULE ligne (catégorie location) avec le loyer hors taxes d'UNE période, dans une entrée de document_kind contract (printed_total_ht à 0, billing_months de l'entrée à 1, period_start et period_end vides si le contrat n'en donne pas). Les formulations varient : « location linéaire sur 63 mois pour un montant mensuel de 220 € HT », « loyer de 220 € HT/mois pendant 5 ans », « redevance trimestrielle de 660 € HT sur 21 trimestres », « financement : 63 loyers de 220 € », etc. Repère le sens (durée d'engagement + loyer par période), pas les mots. billing_months de la ligne correspond à la périodicité du loyer (mensuel = 1, trimestriel = 3, semestriel = 6, annuel = 12). Ne confonds pas avec un dépôt de garantie, un apport, des frais de dossier ou le prix d'achat total : ce ne sont pas des loyers. Ne crée pas de doublon : si une facture ou un échéancier fourni couvre déjà ce même loyer, garde uniquement la ligne de la facture ou de l'échéancier. Ne crée aucune ligne pour les autres tarifs d'un contrat (abonnements, options, maintenance) : ils sont repris sur les factures. La date de fin du contrat n'est pas un critère d'exclusion : un contrat échu reste à extraire.
+RÈGLE CONTRAT DE LOCATION : un contrat, bon de commande ou page de conditions financières signé qui engage le client à payer un loyer récurrent pour du matériel ou une installation est une location, même sans échéancier ni facture. Crée UNE SEULE ligne (catégorie location) avec le loyer hors taxes d'UNE période, dans une entrée de document_kind contract (printed_total_ht à 0, billing_months de l'entrée à 1, period_start et period_end vides si le contrat n'en donne pas). Les formulations varient : « location linéaire sur 63 mois pour un montant mensuel de 220 € HT », « loyer de 220 € HT/mois pendant 5 ans », « redevance trimestrielle de 660 € HT sur 21 trimestres », « financement : 63 loyers de 220 € », etc. Repère le sens (durée d'engagement + loyer par période), pas les mots. billing_months de la ligne correspond à la périodicité du loyer (mensuel = 1, trimestriel = 3, semestriel = 6, annuel = 12). Ne confonds pas avec un dépôt de garantie, un apport, des frais de dossier ou le prix d'achat total : ce ne sont pas des loyers. Ne crée pas de doublon : si une facture ou un échéancier fourni couvre déjà ce même loyer, garde uniquement la ligne de la facture ou de l'échéancier. Ne crée aucune ligne pour les autres tarifs d'un contrat (abonnements, options, maintenance) s'ils sont déjà repris sur les factures. La date de fin du contrat n'est pas un critère d'exclusion : un contrat échu reste à extraire.
 
 NATURE DU DOCUMENT : renseigne document_kind pour chaque entrée : invoice (facture), schedule (échéancier de location ou de financement), contract (contrat, bon de commande, conditions financières signées) ou other.
 
-RÈGLE DE CATÉGORISATION : les appels ou communications vers des services spéciaux, numéros spéciaux ou SVA, ainsi que le hors-forfait, sont toujours de catégorie variable, même si la facture les décrit comme ponctuels, comme achats, comme provenant d'autres fournisseurs, ou si recurring=false. La catégorie one_time est réservée aux frais réellement uniques tels que mise en service, installation, activation ou achat de matériel.
+RÈGLE DE CATÉGORISATION : les appels ou communications vers des services spéciaux, numéros spéciaux ou SVA, ainsi que le hors-forfait (y compris les dépassements de copies/clics en bureautique), sont toujours de catégorie variable, même si la facture les décrit comme ponctuels, comme achats, comme provenant d'autres fournisseurs, ou si recurring=false. La catégorie one_time est réservée aux frais réellement uniques tels que mise en service, installation, livraison initiale, activation ou achat comptant de matériel.${bureautiqueRules}
 
 RÈGLE DE RÉCONCILIATION (obligatoire avant de répondre) : pour chaque facture, additionne les montants HT de toutes les lignes que tu listes (montant × quantité quand le montant est unitaire) et compare cette somme à printed_total_ht. Si l'écart dépasse 1 €, une ligne manque ou est en trop : relis TOUTES les pages de cette facture, y compris les annexes, les pages de détail, les récapitulatifs et les lignes d'options ou de services (certaines n'apparaissent que sur une annexe ou une page de détail), repère la ligne dont le montant HT correspond à l'écart, ajoute-la ou corrige-la. Ne te contente jamais de reprendre le total imprimé : la somme de tes lignes doit retrouver le total imprimé. Refais la même vérification sur declared_monthly_total_ht, qui doit être égal à la somme des totaux mensuels de tes factures. Si, après relecture, l'écart subsiste, laisse-le tel quel, ne crée aucune ligne inventée et signale-le dans summary.
 
@@ -349,13 +360,23 @@ export async function structureSaAnalysis(options: {
   canonical: CanonicalSaAnalysis;
   active_fields: string[];
   claude_model: string;
+  secteur?: string;
 }): Promise<WithUsage<StructuredSa>> {
-  const prompt = `Tu es un agent de structuration. Tu ne relis pas les factures et tu ne refais aucun calcul. Transforme fidèlement le rapport d'analyse fourni dans le schéma demandé.
-
-Tous les champs actifs doivent être représentés à partir de field_coverage. Ajoute exactement une entrée mapped_fields pour chaque champ actif, avec le nom strictement identique et la valeur sérialisée dans value_json. Le schéma n'accepte pas null : utilise une chaîne vide pour un texte ou une value_json absente, et 0 pour preavis_mois absent. Une donnée marquée not_found utilise value_json="" et reste absente ou un tableau vide dans la structure. N'invente aucune information. Ne modifie jamais total_ht_mensuel_client ni les montants canoniques: le backend les injectera après ta réponse.
-
-CHAMP resume — rédige un résumé en français, structuré en Markdown léger (titres "## ", listes "- ", **gras** pour les libellés), basé UNIQUEMENT sur le rapport et les calculs fournis. Ne recopie pas les factures, n'invente rien, écris "(non trouvé)" pour une information absente. 1 à 3 puces par section, en gardant exactement ces titres numérotés :
-## 1. Client — raison sociale, SIRET/SIREN, contact, adresse
+  const isBureautique = options.secteur === 'bureautique';
+  const resumeSections = isBureautique
+    ? `## 1. Client — raison sociale, SIRET/SIREN, contact, adresse
+## 2. Prestataire & leaser — distributeur/mainteneur bureautique, organisme de financement (leaser) le cas échéant
+## 3. Documents analysés — type (facture leaser, facture maintenance, contrat, échéancier), numéro, période de facturation, nombre de mois couverts
+## 4. Sites
+## 5. Parc matériels & compteurs — copieurs/imprimantes (marque, modèle, format A3/A4, couleur/N&B, n° de série, derniers relevés de compteurs)
+## 6. Maintenance & facturation au clic — forfait maintenance mensuel HT, volumes inclus N&B/Couleur, prix au clic N&B/Couleur, dépassements constatés, SLA/toner
+## 7. Locations & matériel — loyers financiers mensualisés HT, durée d'engagement (mois/trimestres), options matérielles, valeur résiduelle
+## 8. Remises
+## 9. Engagements — références contrats, dates de fin, préavis de résiliation, dates limites de dénonciation calculées
+## 10. Totaux — total HT mensuel de chaque facture, puis total HT mensuel client (loyers + maintenance + dépassements) avec le détail du calcul
+## 11. INDEMNITÉS DE RÉSILIATION — solde de rachat / dédite retenu et méthode
+## 12. Synthèse — 3 à 6 puces exploitables pour la proposition commerciale bureautique`
+    : `## 1. Client — raison sociale, SIRET/SIREN, contact, adresse
 ## 2. Opérateur & leaser — opérateur(s) télécom, organisme de financement le cas échéant
 ## 3. Documents analysés — type, numéro, période de facturation, nombre de mois couverts
 ## 4. Sites
@@ -366,7 +387,13 @@ CHAMP resume — rédige un résumé en français, structuré en Markdown léger
 ## 9. Engagements — références, dates de fin, dates limites de résiliation calculées
 ## 10. Totaux — total HT mensuel de chaque facture, puis total HT mensuel client avec le détail du calcul
 ## 11. INDEMNITÉS DE RÉSILIATION — montant retenu et méthode
-## 12. Synthèse — 3 à 6 puces exploitables pour la proposition commerciale
+## 12. Synthèse — 3 à 6 puces exploitables pour la proposition commerciale`;
+  const prompt = `Tu es un agent de structuration. Tu ne relis pas les factures et tu ne refais aucun calcul. Transforme fidèlement le rapport d'analyse fourni dans le schéma demandé.
+
+Tous les champs actifs doivent être représentés à partir de field_coverage. Ajoute exactement une entrée mapped_fields pour chaque champ actif, avec le nom strictement identique et la valeur sérialisée dans value_json. Le schéma n'accepte pas null : utilise une chaîne vide pour un texte ou une value_json absente, et 0 pour preavis_mois absent. Une donnée marquée not_found utilise value_json="" et reste absente ou un tableau vide dans la structure. N'invente aucune information. Ne modifie jamais total_ht_mensuel_client ni les montants canoniques: le backend les injectera après ta réponse.${isBureautique ? '\nEn bureautique, renseigne également situation_actuelle.lignes avec chaque machine/contrat identifié (numero_ligne = numéro de série ou modèle, type = "materiel" | "maintenance" | "option", libelle = désignation du copieur ou contrat, operateur = mainteneur ou leaser).' : ''}
+
+CHAMP resume — rédige un résumé en français, structuré en Markdown léger (titres "## ", listes "- ", **gras** pour les libellés), basé UNIQUEMENT sur le rapport et les calculs fournis. Ne recopie pas les factures, n'invente rien, écris "(non trouvé)" pour une information absente. 1 à 3 puces par section, en gardant exactement ces titres numérotés :
+${resumeSections}
 
 CHAMPS ACTIFS:
 ${options.active_fields.map((field) => `- ${field}`).join('\n')}

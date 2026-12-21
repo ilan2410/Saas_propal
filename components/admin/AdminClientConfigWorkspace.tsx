@@ -656,7 +656,7 @@ export function AdminClientConfigWorkspace({
                 <SpProduitPreferencesManager templates={templates} adminOrgId={organization.id} />
               )}
               {questionsSpSubTab === 'ordre_categories' && (
-                <SpCategoriesOrderManager templates={templates} />
+                <SpCategoriesOrderManager templates={templates} orgSecteur={organization.secteur} />
               )}
               {questionsSpSubTab === 'libelles' && <SpLibellesManager templates={templates} />}
               {questionsSpSubTab === 'apparence' && (

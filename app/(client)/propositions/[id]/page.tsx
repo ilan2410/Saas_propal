@@ -276,7 +276,10 @@ export default async function PropositionDetailPage({
     ? (templateFileCfg.sp_preferences_produits as unknown as SpPreferencesProduits)
     : undefined;
   const spConfigMoisOfferts = isRecord(prefs.sp_config_mois_offerts) ? prefs.sp_config_mois_offerts : undefined;
-  const spCategoriesOrder = Array.isArray(prefs.sp_categories_order) ? (prefs.sp_categories_order as SpCategorie[]) : undefined;
+  const rawSpCategoriesOrder = template?.secteur === 'bureautique'
+    ? (prefs.sp_categories_order_bureautique ?? prefs.sp_categories_order)
+    : prefs.sp_categories_order;
+  const spCategoriesOrder = Array.isArray(rawSpCategoriesOrder) ? (rawSpCategoriesOrder as SpCategorie[]) : undefined;
   const spTableProductOrders = isRecord(templateFileCfg.sp_table_product_orders)
     ? (templateFileCfg.sp_table_product_orders as SpTableProductOrders)
     : undefined;
@@ -554,6 +557,7 @@ export default async function PropositionDetailPage({
                 spObjectifsConfig={spObjectifsConfig}
                 templateId={templateId ?? ''}
                 sepaMandatActif={sepaMandatActif}
+                secteur={(template?.secteur as 'telephonie' | 'bureautique' | undefined) ?? 'telephonie'}
               />
             </div>
           </details>

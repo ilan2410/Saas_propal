@@ -328,6 +328,30 @@ export function buildLegacySaData(
     }
   }
 
+  // Synchroniser client.* <-> client.contact.* (compatibilité téléphonie & bureautique)
+  if (isRecord(result.client)) {
+    const clientObj = result.client;
+    const contactObj = isRecord(clientObj.contact) ? { ...clientObj.contact } : {};
+    const syncContactField = (flatKey: string, contactKey: string = flatKey) => {
+      const flatVal = clientObj[flatKey];
+      const contactVal = contactObj[contactKey];
+      if ((flatVal === null || flatVal === undefined || flatVal === '') && typeof contactVal === 'string' && contactVal) {
+        clientObj[flatKey] = contactVal;
+      } else if ((contactVal === null || contactVal === undefined || contactVal === '') && typeof flatVal === 'string' && flatVal) {
+        contactObj[contactKey] = flatVal;
+      }
+    };
+    syncContactField('nom');
+    syncContactField('prenom');
+    syncContactField('fonction');
+    syncContactField('email');
+    syncContactField('mobile');
+    syncContactField('fixe', 'telephone');
+    syncContactField('telephone', 'telephone');
+    syncContactField('fax');
+    clientObj.contact = contactObj;
+  }
+
   const situation = isRecord(result.situation_actuelle) ? result.situation_actuelle : {};
   const canonicalLineItems = canonicalLines.filter((line) => line.category === 'line');
   const structuredLines = Array.isArray(situation.lignes) ? situation.lignes.filter(isRecord) : [];
@@ -377,6 +401,11 @@ export function buildLegacySaData(
     abonnements,
     locations,
     charges_variables: chargesVariables,
+    ...(Array.isArray(result.materiels) ? { materiels: result.materiels } : {}),
+    ...(Array.isArray(result.maintenance) ? { maintenance: result.maintenance } : {}),
+    ...(Array.isArray(result.facturation_clics) ? { facturation_clics: result.facturation_clics } : {}),
+    ...(Array.isArray(result.releves_compteurs) ? { releves_compteurs: result.releves_compteurs } : {}),
+    ...(Array.isArray(result.options) ? { options: result.options } : {}),
     total_ht_mensuel_client: canonical.total_ht_mensuel_client,
     total_abonnements: totalAbonnements,
     total_loyer_mensuel: canonical.total_ht_mensuel_client,

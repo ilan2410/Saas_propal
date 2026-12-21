@@ -61,7 +61,7 @@ describe('création de templates mixtes', () => {
     expect((await create('telephonie')).status).toBe(200);
     expect(state.inserted?.champs_actifs).toEqual(['situation_actuelle']);
     expect((await create('bureautique')).status).toBe(200);
-    expect(state.inserted?.champs_actifs).toEqual([]);
+    expect(state.inserted?.champs_actifs).toEqual(['situation_actuelle']);
   });
 
   it('utilise le vrai prompt bureautique si le défaut en base est absent', async () => {

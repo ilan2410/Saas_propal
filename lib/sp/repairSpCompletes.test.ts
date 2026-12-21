@@ -182,4 +182,53 @@ describe('repairSpCompletesFromQuestionnaire — édition directe et mode sans q
     expect(cart.abonnements.mobile).toBe(20);
     expect(cart.lines[0].prixOriginalTotal).toBe(28);
   });
+
+  it('construit la SP Bureautique en Mode Direct (copieur financé + maintenance clics + logiciel GED)', () => {
+    const copieurA3 = product('cop-ricoh', 'Ricoh IM C3010 A3 Couleur', 'copieur', 'unique', 2400, 'Ricoh');
+    const forfaitClic = product('mnt-clic', 'Forfait Maintenance 2000 N&B + 500 Couleur', 'maintenance', 'mensuel', 45, 'Ricoh');
+    const gedSolution = product('log-ged', 'Solution Zeendoc GED', 'logiciel', 'mensuel', 35, 'Zeendoc');
+    const bureautiqueCatalogue = [copieurA3, forfaitClic, gedSolution];
+
+    const reponses = [
+      { question_id: 'manual_cop', valeur: copieurA3.id },
+      { question_id: 'manual_mnt', valeur: forfaitClic.id },
+      { question_id: 'numero_manual_mnt', valeur: JSON.stringify({ [forfaitClic.id]: 'SN-RICOH-001' }) },
+      { question_id: 'manual_ged', valeur: gedSolution.id },
+      { question_id: 'sp_total_indemnites', valeur: '600' },
+      { question_id: 'sp_marge_calculee', valeur: '500' },
+    ];
+
+    const repaired = repairSpCompletesFromQuestionnaire(
+      null,
+      reponses,
+      [],
+      bureautiqueCatalogue,
+      {
+        materiels: [{ modele: 'Konica C258', numero_serie: 'SN-RICOH-001' }],
+        situation_actuelle: {
+          locations: [{ libelle: 'Location Konica', loyer_net_mensuel: 250 }],
+          abonnements: [{ libelle: 'Maintenance Konica', tarif_net_mensuel: 60 }],
+        },
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { allowEmptyCart: true, modeDirect: true, clientOverrides: { sp_fournisseur_propose: 'Ricoh' } },
+    );
+
+    expect(repaired).not.toBeNull();
+    expect(repaired?.sp_fournisseur_propose).toBe('Ricoh');
+    expect(repaired?.sp_materiels_bureautique).toHaveLength(1);
+    expect(repaired?.sp_materiels_bureautique?.[0].sp_materiel_nom).toBe('Ricoh IM C3010 A3 Couleur');
+    expect(repaired?.sp_maintenance_clics).toHaveLength(1);
+    expect(repaired?.sp_maintenance_clics?.[0]).toMatchObject({
+      sp_sp_produit: 'Forfait Maintenance 2000 N&B + 500 Couleur',
+      sp_sp_numero: 'SN-RICOH-001',
+    });
+    expect(repaired?.sp_options_bureautique).toHaveLength(1);
+    expect(repaired?.sp_options_bureautique?.[0].sp_sp_produit).toBe('Solution Zeendoc GED');
+    expect(repaired?.sp_total_recurrent).toContain('80,00');
+  });
 });

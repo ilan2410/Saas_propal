@@ -80,6 +80,7 @@ export interface EditableSpResumePanelProps {
   templateId?: string;
   /** Affiche le bloc « Mandat de prélèvement SEPA » (option RUM SEPA de l'organisation). */
   sepaMandatActif?: boolean;
+  secteur?: 'telephonie' | 'bureautique';
 }
 
 type StepTabId = 'telecom' | 'materiel' | 'remises' | 'financement' | 'client';
@@ -174,8 +175,8 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
     {
       id: 'telecom',
       stepNum: 1,
-      label: 'Télécom',
-      sublabel: 'Mobile · Fixe · Internet',
+      label: ctrl.secteur === 'bureautique' ? 'Contrats & Clics' : 'Télécom',
+      sublabel: ctrl.secteur === 'bureautique' ? 'Maintenance · Copieurs · Logiciels' : 'Mobile · Fixe · Internet',
       badge: telecomWarn
         ? 'SA non repris en SP'
         : telecomZeroCount > 0
@@ -391,7 +392,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                   type="text"
                   value={ctrl.fournisseurPropose}
                   onChange={(e) => ctrl.handleFournisseurChange(e.target.value)}
-                  placeholder="Ex : Orange, Bouygues Telecom, SFR…"
+                  placeholder={ctrl.secteur === 'bureautique' ? 'Ex : Ricoh, Konica Minolta, Canon, Xerox…' : 'Ex : Orange, Bouygues Telecom, SFR…'}
                   className="h-8 text-sm border border-slate-300 rounded px-2 w-full max-w-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>

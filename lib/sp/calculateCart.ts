@@ -651,12 +651,16 @@ export function calculateCartSummary(
     if (line.type_frequence === 'mensuel') {
       switch (line.categorie) {
         case 'fixe':
+        case 'copieur':
           abos.fixe += line.prixTotal;
           break;
         case 'mobile':
+        case 'maintenance':
           abos.mobile += line.prixTotal;
           break;
         case 'internet':
+        case 'logiciel':
+        case 'cloud':
           abos.internet += line.prixTotal;
           break;
         default:
@@ -665,6 +669,7 @@ export function calculateCartSummary(
     } else {
       switch (line.categorie) {
         case 'equipement':
+        case 'copieur':
           materiel += line.prixTotal;
           break;
         case 'cadeau':

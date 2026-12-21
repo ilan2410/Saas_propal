@@ -57,9 +57,24 @@ export const SP_LIBELLES_GROUPES: { titre: string; cles: SpLibelleKey[] }[] = [
   },
 ];
 
-export function resolveLibelle(config: SpLibellesConfig | undefined, key: SpLibelleKey): string {
+export const SP_LIBELLES_BUREAUTIQUE_DEFAUT: Partial<Record<SpLibelleKey, string>> = {
+  fixe: 'Location Copieurs',
+  mobile: 'Maintenance & Clics',
+  internet: 'Logiciels & Cloud',
+  materiel: 'Copieurs & Options',
+};
+
+export function resolveLibelle(
+  config: SpLibellesConfig | undefined,
+  key: SpLibelleKey,
+  secteur?: string,
+): string {
   const custom = config?.[key]?.label?.trim();
-  return custom || SP_LIBELLES_DEFAUT[key];
+  if (custom) return custom;
+  if (secteur === 'bureautique' && SP_LIBELLES_BUREAUTIQUE_DEFAUT[key]) {
+    return SP_LIBELLES_BUREAUTIQUE_DEFAUT[key]!;
+  }
+  return SP_LIBELLES_DEFAUT[key];
 }
 
 export function isLibelleVisible(config: SpLibellesConfig | undefined, key: SpLibelleKey): boolean {
@@ -67,11 +82,12 @@ export function isLibelleVisible(config: SpLibellesConfig | undefined, key: SpLi
 }
 
 /** Ne conserve que les libellés et visibilités qui diffèrent des valeurs par défaut. */
-export function compacterLibelles(config: SpLibellesConfig): SpLibellesConfig {
+export function compacterLibelles(config: SpLibellesConfig, secteur?: string): SpLibellesConfig {
   const out: SpLibellesConfig = {};
   for (const key of Object.keys(SP_LIBELLES_DEFAUT) as SpLibelleKey[]) {
     const label = config[key]?.label?.trim();
-    const customLabel = label && label !== SP_LIBELLES_DEFAUT[key] ? label : undefined;
+    const defaultLabel = resolveLibelle(undefined, key, secteur);
+    const customLabel = label && label !== defaultLabel ? label : undefined;
     const visible = isLibelleVisible(config, key);
     const defaultVisible = isLibelleVisible(undefined, key);
     if (!customLabel && visible === defaultVisible) continue;

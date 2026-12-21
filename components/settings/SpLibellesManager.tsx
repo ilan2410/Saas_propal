@@ -82,7 +82,7 @@ export function SpLibellesManager({ templates }: Props) {
         return r.json();
       });
       const currentCfg = (latest.template?.file_config ?? {}) as WordConfig;
-      const compact = compacterLibelles(config);
+      const compact = compacterLibelles(config, selectedTemplate?.secteur);
       const newFileConfig: WordConfig = { ...currentCfg, sp_libelles: compact };
       const res = await fetch(`/api/templates/${templateId}`, {
         method: 'PATCH',
@@ -145,21 +145,22 @@ export function SpLibellesManager({ templates }: Props) {
           <div className="space-y-2">
             {groupe.cles.map((key) => {
               const visible = isLibelleVisible(config, key);
+              const defaultLabel = resolveLibelle(undefined, key, selectedTemplate?.secteur);
               return (
                 <div key={key} className="flex items-center gap-3">
                   <input
                     type="text"
                     value={config[key]?.label ?? ''}
                     onChange={(e) => setLabel(key, e.target.value)}
-                    placeholder={SP_LIBELLES_DEFAUT[key]}
-                    aria-label={`Libellé de ${SP_LIBELLES_DEFAUT[key]}`}
+                    placeholder={defaultLabel}
+                    aria-label={`Libellé de ${defaultLabel}`}
                     className={`h-8 flex-1 max-w-xs text-sm border border-gray-300 rounded px-2 ${visible ? '' : 'opacity-50'}`}
                   />
                   <button
                     type="button"
                     role="switch"
                     aria-checked={visible}
-                    aria-label={`Afficher ${resolveLibelle(config, key)}`}
+                    aria-label={`Afficher ${resolveLibelle(config, key, selectedTemplate?.secteur)}`}
                     onClick={() => setVisible(key, !visible)}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${
                       visible ? 'bg-blue-600' : 'bg-gray-200'

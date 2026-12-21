@@ -487,8 +487,8 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
                   <select value={key} onChange={(e) => updateOperande(index, e.target.value as SpMargeOperande)} aria-label={`Champ ${index + 1}`} className="h-9 max-w-60 rounded border border-gray-300 bg-white px-2 text-sm">
                     {MARGE_OPERANDES.map((field) => (
                       <option key={field} value={field}>
-                        {resolveLibelle(spLibelles, field)}
-                        {' — '}{SP_LIBELLES_DEFAUT[field]}
+                        {resolveLibelle(spLibelles, field, selectedTemplate?.secteur)}
+                        {' — '}{resolveLibelle(undefined, field, selectedTemplate?.secteur)}
                       </option>
                     ))}
                   </select>

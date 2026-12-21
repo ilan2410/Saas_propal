@@ -66,6 +66,20 @@ export async function preparePropositionGeneration(
       spConfigMoisOfferts, spPreferencesProduits, isModeDirect,
     );
 
+    const isBureautiqueTemplate = template.secteur === 'bureautique';
+    const effectiveSpCategoriesOrder = isBureautiqueTemplate
+      ? (orgPreferences.sp_categories_order_bureautique ?? orgPreferences.sp_categories_order)
+      : orgPreferences.sp_categories_order;
+    const effectiveSaCategoriesOrder = isBureautiqueTemplate
+      ? (orgPreferences.sa_categories_order_bureautique ?? orgPreferences.sa_categories_order)
+      : orgPreferences.sa_categories_order;
+    const effectiveSaRemisesMode = isBureautiqueTemplate
+      ? (orgPreferences.sa_remises_mode_bureautique ?? orgPreferences.sa_remises_mode)
+      : orgPreferences.sa_remises_mode;
+    const effectiveSpRemisesMode = isBureautiqueTemplate
+      ? (orgPreferences.sp_remises_mode_bureautique ?? orgPreferences.sp_remises_mode)
+      : orgPreferences.sp_remises_mode;
+
     const storedSp = (proposition.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null;
     const suggestionsSpCompletes = repairSpCompletesFromQuestionnaire(
       storedSp,
@@ -76,7 +90,7 @@ export async function preparePropositionGeneration(
       spConfigLoyer,
       spConfigMoisOfferts,
       spPreferencesProduits,
-      orgPreferences.sp_categories_order,
+      effectiveSpCategoriesOrder,
       templateFileCfg.sp_table_product_orders as SpTableProductOrders | undefined,
       { allowEmptyCart: isModeDirect, modeDirect: isModeDirect, cart },
     );
@@ -141,6 +155,6 @@ export async function preparePropositionGeneration(
  proposition_created_at: proposition.created_at as string, suggestions_sp_completes: suggestionsSpCompletes,
  spBudget: { cart: suggestionsSpCompletes !== storedSp ? cart : undefined, modeTotalMensuel: spConfigLoyer?.mode_total_mensuel },
  sp_clauses_rendered, sp_reference, sepa_rum, organization_profile: organizationProfile,
- sa_categories_order: orgPreferences.sa_categories_order, sa_remises_mode: orgPreferences.sa_remises_mode,
- sp_categories_order: orgPreferences.sp_categories_order, sp_remises_mode: orgPreferences.sp_remises_mode };
+ sa_categories_order: effectiveSaCategoriesOrder, sa_remises_mode: effectiveSaRemisesMode,
+ sp_categories_order: effectiveSpCategoriesOrder, sp_remises_mode: effectiveSpRemisesMode };
 }

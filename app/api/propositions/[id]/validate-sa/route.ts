@@ -5,7 +5,7 @@ import { resolveOrgContext, SECTEUR_FORBIDDEN_MESSAGE } from '@/lib/auth/org-con
 import { scopePropositionsQuery, propositionSecteurBlocked } from '@/lib/propositions/visibility';
 import { InvoiceAnalysisReportSchema, calculateCanonicalSaAnalysis, hasTotalBlockingIssue } from '@/lib/sa/invoice-analysis';
 import { StructuredSaSchema, buildLegacySaData } from '@/lib/sa/structure-sa';
-import { estimateResiliationFromSA, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
+import { buildIndemnitesBdcLabel, estimateResiliationFromSA, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
 import type { SpConfigResiliation } from '@/types';
 import { isSaConfirmed } from '@/lib/sa/direct-confirmation';
 
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { data: template } = await supabase
     .from('proposition_templates')
-    .select('champs_actifs, file_config')
+    .select('champs_actifs, file_config, secteur')
     .eq('id', proposition.template_id)
     .eq('organization_id', ctx.organizationId)
     .single();
@@ -158,7 +158,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const indemnityAmount = estimation.montant_retenu ?? estimation.montant_source ?? estimation.montant_estime;
   if (indemnityAmount !== null) {
     currentSa.ligne_bon_commande_materiel = {
-      libelle: `Remboursement de ${indemnityAmount.toFixed(2)} € au titre du solde définitif de vos contrats téléphoniques.`,
+      libelle: buildIndemnitesBdcLabel(indemnityAmount, typeof template.secteur === 'string' ? template.secteur : undefined),
       montant: indemnityAmount,
     };
   }

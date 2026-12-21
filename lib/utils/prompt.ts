@@ -1,17 +1,29 @@
-import { MERGEABLE_CATEGORIES, getMergeLabel } from '@/components/admin/organizationFormConfig';
+import { MERGEABLE_CATEGORIES, BUREAUTIQUE_MERGEABLE_CATEGORIES, getMergeLabel } from '@/components/admin/organizationFormConfig';
 
 export function generateMergedPrompt(
   basePrompt: string,
   mergedCategories: string[]
 ): string {
   const promptWithoutPreviousMergeRule = basePrompt
-    .replace(/\n{0,2}RÈGLE DE FUSION TÉLÉCOM:\n(?:- .*\n?)+/g, '')
+    .replace(/\n{0,2}RÈGLE DE FUSION (?:TÉLÉCOM|BUREAUTIQUE):\n(?:- .*\n?)+/g, '')
     .trim();
 
+  const isBureautiqueMerge = mergedCategories.some((cat) =>
+    BUREAUTIQUE_MERGEABLE_CATEGORIES.some((b) => b.id === cat)
+  );
   const includesMateriel = mergedCategories.includes('location_materiel');
   const mergedTypes = mergedCategories
     .map((cat) => MERGEABLE_CATEGORIES.find((m) => m.id === cat)?.type)
     .filter((t): t is string => Boolean(t));
+
+  if (isBureautiqueMerge) {
+    return `${promptWithoutPreviousMergeRule}
+
+RÈGLE DE FUSION BUREAUTIQUE:
+- Les catégories fusionnées (${getMergeLabel(mergedCategories)}) doivent être consolidées par machine/copieur dans situation_actuelle.lignes (et/ou dans le tableau unifié lignes).
+- Chaque entrée correspond à un matériel identifié par son numéro de série ou modèle + site, regroupant ses informations de location, maintenance, facturation clics, compteurs, options et engagements.
+`;
+  }
 
   if (promptWithoutPreviousMergeRule.includes('"situation_actuelle"')) {
     return `${promptWithoutPreviousMergeRule}
@@ -273,13 +285,66 @@ const SITUATION_ACTUELLE_STRUCTURE = {
   },
 };
 
-function ensureSituationActuelleStructure(root: Record<string, unknown>): void {
+const BUREAUTIQUE_SA_EXTRA_STRUCTURE = {
+  materiels: [
+    {
+      type: 'copieur|imprimante|scanner|multifonction',
+      marque: 'Marque',
+      modele: 'Modèle',
+      format: 'A3|A4|autre',
+      couleur: 'couleur|noir et blanc',
+      quantite: 1,
+      numero_serie: 'Numéro de série',
+      site: 'Site',
+    },
+  ],
+  maintenance: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      toner_inclus: true,
+      pieces_incluses: true,
+      main_oeuvre_incluse: true,
+      sla: "Délai d'intervention",
+      tarif_mensuel: 0,
+    },
+  ],
+  facturation_clics: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      volume_inclus_noir: 0,
+      volume_inclus_couleur: 0,
+      prix_clic_noir: 0,
+      prix_clic_couleur: 0,
+      depassement_noir: 0,
+      depassement_couleur: 0,
+    },
+  ],
+  releves_compteurs: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      date_releve: 'JJ/MM/AAAA',
+      compteur_noir: 0,
+      compteur_couleur: 0,
+    },
+  ],
+  options: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      type: 'Option',
+      description: 'Description',
+      tarif_mensuel: 0,
+    },
+  ],
+};
+
+function ensureSituationActuelleStructure(root: Record<string, unknown>, isBureautique = false): void {
   if (!isPlainObject(root.situation_actuelle)) {
     root.situation_actuelle = {};
   }
   root.situation_actuelle = {
     ...(root.situation_actuelle as Record<string, unknown>),
     ...SITUATION_ACTUELLE_STRUCTURE,
+    ...(isBureautique ? BUREAUTIQUE_SA_EXTRA_STRUCTURE : {}),
   };
   delete root.location_materiel;
   delete root.lignes_mobiles;
@@ -462,8 +527,12 @@ export function updateExpectedJsonStructureFromFields(
 
   if (!isPlainObject(parsed)) return prompt;
 
+  const isBureautiquePrompt =
+    /bureautique|copieur|facturation_clics/i.test(prompt) ||
+    Boolean(parsed.facturation_clics || parsed.materiels);
+
   if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    ensureSituationActuelleStructure(parsed, isBureautiquePrompt);
   }
 
   for (const f of fields) {
@@ -471,7 +540,7 @@ export function updateExpectedJsonStructureFromFields(
   }
 
   if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    ensureSituationActuelleStructure(parsed, isBureautiquePrompt);
   }
 
   if (options?.prune) {
@@ -480,7 +549,7 @@ export function updateExpectedJsonStructureFromFields(
   }
 
   if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    ensureSituationActuelleStructure(parsed, isBureautiquePrompt);
   }
 
   const updatedJson = JSON.stringify(parsed, null, 2);

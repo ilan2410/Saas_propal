@@ -7,7 +7,7 @@ import { analyzeInvoicesForSa, extractDataFromDocuments, structureSaAnalysis, va
 import { calculateCanonicalSaAnalysis } from '@/lib/sa/invoice-analysis';
 import { buildLegacySaData } from '@/lib/sa/structure-sa';
 import { syncSourceDocumentsAsAttachments } from '@/lib/propositions/source-documents';
-import { estimateResiliationFromSA, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
+import { buildIndemnitesBdcLabel, estimateResiliationFromSA, parsePreavisMois, replaceIndemnitesSectionInResume } from '@/lib/sp/resiliation';
 import { calculateSaCartSummary, normalizeSaAmountsToHT } from '@/lib/sp/calculateSaCart';
 import type { SpConfigResiliation, WordConfig } from '@/types';
 import { canAccessSecteur, canUseTemplate, resolveOrgContext, SECTEUR_FORBIDDEN_MESSAGE, TEMPLATE_FORBIDDEN_MESSAGE } from '@/lib/auth/org-context';
@@ -149,6 +149,7 @@ function enrichSituationActuelle(
   resiliationConfig?: SpConfigResiliation,
   referenceDateInput?: Date | string | null,
   inclureChargesVariables: boolean = true,
+  secteur?: string,
 ): Record<string, unknown> {
   const root = isRecord(data) ? { ...data } : {};
   if (typeof root.resume === 'string') {
@@ -157,6 +158,7 @@ function enrichSituationActuelle(
   if (!isRecord(root.situation_actuelle)) return root;
 
   const situation = normalizeSaAmountsToHT(root.situation_actuelle);
+  const defaultPreavis = resiliationConfig?.preavis_mois_defaut ?? 3;
 
   const enrichDateArray = (key: string) => {
     const raw = situation[key];
@@ -164,11 +166,15 @@ function enrichSituationActuelle(
     situation[key] = raw.map((item) => {
       if (!isRecord(item)) return item;
       const next = { ...item };
-      const source = next.date_fin_engagement_source ?? next.date_fin_engagement;
+      const source = next.date_fin_engagement_source ?? next.date_fin_engagement ?? next.date_fin;
       const parsed = parseFrenchDate(source);
       if (parsed) {
+        const preavis =
+          parsePreavisMois(next.preavis_mois)
+          ?? parsePreavisMois(next.preavis_resiliation)
+          ?? defaultPreavis;
         next.date_fin_engagement_source = typeof source === 'string' ? source : formatFrenchDate(parsed);
-        next.date_limite_resiliation_calculee = formatFrenchDate(subtractMonths(parsed, 3));
+        next.date_limite_resiliation_calculee = formatFrenchDate(subtractMonths(parsed, preavis));
       }
       return next;
     });
@@ -244,7 +250,7 @@ function enrichSituationActuelle(
   if (montantIndemnites !== null) {
     situation.ligne_bon_commande_materiel = {
       ...(isRecord(situation.ligne_bon_commande_materiel) ? situation.ligne_bon_commande_materiel : {}),
-      libelle: `Remboursement de ${montantIndemnites.toFixed(2)} € au titre du solde définitif de vos contrats téléphoniques.`,
+      libelle: buildIndemnitesBdcLabel(montantIndemnites, secteur),
       montant: montantIndemnites,
     };
   }
@@ -519,7 +525,7 @@ CONTRAINTE BUREAUTIQUE - NOMBRE DE COPIEURS:
 `;
     }
 
-    if (secteurTemplate !== 'bureautique') promptToUse = `${promptToUse.trim()}
+    promptToUse = `${promptToUse.trim()}
 
 CONTRAINTE ABSOLUE - MONTANTS HORS TAXES DE LA SITUATION ACTUELLE:
 - Tous les montants utilisés dans situation_actuelle doivent être HORS TAXES (HT), sans exception : tarifs, loyers, remises, abonnements, lignes, locations et totaux source ou calculés.
@@ -701,6 +707,8 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
           active_fields: activeFields,
           claude_model: modelToUse,
           claude_effort: effortToUse,
+          secteur: secteurTemplate,
+          copieurs_count: secteurTemplate === 'bureautique' ? copieursCount : undefined,
         }),
       );
       const coveredFields = new Set(report.field_coverage.map((item) => item.field));
@@ -723,6 +731,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
           canonical,
           active_fields: activeFields,
           claude_model: modelToUse,
+          secteur: secteurTemplate,
         }),
       );
       extractedData = buildLegacySaData(structured, report, canonical, inclureChargesVariables);
@@ -775,7 +784,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       ?? orgPreferences.sp_config_resiliation;
 
     const propositionCreatedAt = typeof proposition.created_at === 'string' ? proposition.created_at : null;
-    const enrichedExtractedData = enrichSituationActuelle(extractedData, resiliationConfig, propositionCreatedAt, inclureChargesVariables);
+    const enrichedExtractedData = enrichSituationActuelle(extractedData, resiliationConfig, propositionCreatedAt, inclureChargesVariables, secteurTemplate);
     const extractedDataFinal =
       secteurTemplate === 'bureautique'
         ? ensureBureautiqueArraysCount(enrichedExtractedData, copieursCount)
@@ -783,7 +792,9 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
     if (templateWordConfig.sp_config_mode_direct?.actif === true) {
       extractedDataFinal._sa_confirmation_required = true;
       extractedDataFinal._sa_edit_context = {
-        resiliation_config: resiliationConfig ?? null, reference_date: propositionCreatedAt,
+        resiliation_config: resiliationConfig ?? null,
+        reference_date: propositionCreatedAt,
+        secteur: secteurTemplate,
         revision: crypto.randomUUID(),
       };
     }

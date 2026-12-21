@@ -60,9 +60,9 @@ export function spRowCategory(row: unknown): SpOrderItem {
   const rawType = r.sp_sp_type ?? r.sp_type_ligne ?? r.sp_bdc_op_type;
   const type = typeof rawType === 'string' ? rawType.toLowerCase() : '';
   if (!type && (r.sp_sp_nom === 'Remise' || r.sp_sp_produit === 'Remise')) return 'remises';
-  if (type.includes('internet')) return 'internet';
+  if (type.includes('internet') || type.includes('logiciel') || type.includes('ged') || type.includes('cloud')) return 'internet';
   if (type.includes('fixe')) return 'fixe';
-  if (type.includes('mobile')) return 'mobile';
+  if (type.includes('mobile') || type.includes('maintenance') || type.includes('clic')) return 'mobile';
   return 'materiel';
 }
 

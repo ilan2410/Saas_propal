@@ -2567,7 +2567,7 @@ export default function SettingsPage({
             )}
             {questionsSpSubTab === 'mode_client' && clientConfigPermissions.sp_mode_client && <SpModeClientManager templates={templates} />}
             {questionsSpSubTab === 'preferences_produits' && clientConfigPermissions.sp_preferences_produits && <SpProduitPreferencesManager templates={templates} />}
-            {questionsSpSubTab === 'ordre_categories' && clientConfigPermissions.sp_ordre_categories && <SpCategoriesOrderManager templates={templates} />}
+            {questionsSpSubTab === 'ordre_categories' && clientConfigPermissions.sp_ordre_categories && <SpCategoriesOrderManager templates={templates} orgSecteur={organization.secteur} />}
             {questionsSpSubTab === 'libelles' && clientConfigPermissions.sp_libelles && <SpLibellesManager templates={templates} />}
             {questionsSpSubTab === 'apparence' && clientConfigPermissions.sp_apparence && (
               <div className="space-y-6">

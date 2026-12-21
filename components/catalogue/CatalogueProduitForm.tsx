@@ -128,16 +128,31 @@ export function CatalogueProduitForm({
     }));
   const hasInstallationFee = form.prix_installation.trim() !== '' && Number.isFinite(Number(form.prix_installation));
 
-  const categorieOptions: Array<{ value: CatalogueCategorie; label: string }> = [
-    { value: 'mobile', label: 'Mobile' },
-    { value: 'internet', label: 'Internet' },
-    { value: 'fixe', label: 'Fixe' },
-    { value: 'cloud', label: 'Cloud' },
-    { value: 'equipement', label: 'Équipement' },
-    { value: 'cadeau', label: 'Cadeau' },
-    { value: 'installation', label: 'Installation' },
-    { value: 'autre', label: 'Autre' },
-  ];
+  const categorieOptions: Array<{ value: CatalogueCategorie; label: string }> =
+    productSecteur === 'bureautique'
+      ? [
+          { value: 'copieur', label: 'Copieur / Multifonction' },
+          { value: 'maintenance', label: 'Maintenance & Forfait copies' },
+          { value: 'logiciel', label: 'Logiciel / GED' },
+          { value: 'equipement', label: 'Équipement / Option matériel' },
+          { value: 'cloud', label: 'Cloud' },
+          { value: 'installation', label: 'Installation / Livraison' },
+          { value: 'cadeau', label: 'Cadeau' },
+          { value: 'autre', label: 'Autre' },
+        ]
+      : [
+          { value: 'mobile', label: 'Mobile' },
+          { value: 'internet', label: 'Internet' },
+          { value: 'fixe', label: 'Fixe' },
+          { value: 'cloud', label: 'Cloud' },
+          { value: 'equipement', label: 'Équipement' },
+          { value: 'copieur', label: 'Copieur / Multifonction' },
+          { value: 'maintenance', label: 'Maintenance & Forfait copies' },
+          { value: 'logiciel', label: 'Logiciel / GED' },
+          { value: 'cadeau', label: 'Cadeau' },
+          { value: 'installation', label: 'Installation' },
+          { value: 'autre', label: 'Autre' },
+        ];
 
   const addTranche = () => {
     const last = form.tranches[form.tranches.length - 1];

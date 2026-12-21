@@ -59,7 +59,19 @@ export async function POST(request: NextRequest) {
     const errors: string[] = [];
 
     // Valid categories
-    const validCategories: CatalogueCategorie[] = ['mobile', 'internet', 'fixe', 'cloud', 'equipement', 'autre', 'cadeau', 'installation'];
+    const validCategories: CatalogueCategorie[] = [
+      'mobile',
+      'internet',
+      'fixe',
+      'cloud',
+      'equipement',
+      'autre',
+      'cadeau',
+      'installation',
+      'copieur',
+      'maintenance',
+      'logiciel',
+    ];
 
     for (let i = 0; i < products.length; i++) {
       const p = products[i] as Record<string, unknown>;

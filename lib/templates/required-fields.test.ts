@@ -2,12 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { withRequiredTemplateFields } from './required-fields';
 import { BUREAUTIQUE_DEFAULT_PROMPT } from './bureautique-prompt';
 import { updateExpectedJsonStructureFromFields } from '@/lib/utils/prompt';
+import { getArrayFieldsForSecteur, getSelectedTelecomCategories } from '@/components/admin/organizationFormConfig';
 
 describe('champs obligatoires du template', () => {
-  it('ajoute SA à la téléphonie sans doubler les champs SA existants', () => {
+  it('ajoute SA à la téléphonie et à la bureautique sans doubler les champs SA existants', () => {
     expect(withRequiredTemplateFields('telephonie', ['client.nom'])).toEqual(['client.nom', 'situation_actuelle']);
     expect(withRequiredTemplateFields('telephonie', ['situation_actuelle.lignes'])).toEqual(['situation_actuelle.lignes']);
-    expect(withRequiredTemplateFields('bureautique', ['materiels[].modele'])).toEqual(['materiels[].modele']);
+    expect(withRequiredTemplateFields('bureautique', ['materiels[].modele'])).toEqual(['materiels[].modele', 'situation_actuelle']);
+    expect(withRequiredTemplateFields('bureautique', ['situation_actuelle.locations'])).toEqual(['situation_actuelle.locations']);
+  });
+
+  it('permet de fusionner les catégories bureautique en un tableau consolidé', () => {
+    const selected = getSelectedTelecomCategories(['materiels', 'locations', 'maintenance', 'client'], 'bureautique');
+    expect(selected).toEqual(['materiels', 'locations', 'maintenance']);
+
+    const arrays = getArrayFieldsForSecteur('bureautique', ['materiels', 'locations', 'maintenance']);
+    expect(arrays[0]?.id).toBe('lignes');
+    expect(arrays[0]?.label).toContain('Matériels');
+    expect(arrays[0]?.label).toContain('Locations');
+    expect(arrays[0]?.rowFields.some((f) => f.id === 'numero_serie')).toBe(true);
+    expect(arrays[0]?.rowFields.some((f) => f.id === 'loyer_mensuel')).toBe(true);
   });
 
   it('produit un JSON bureautique correspondant aux champs sélectionnés', () => {

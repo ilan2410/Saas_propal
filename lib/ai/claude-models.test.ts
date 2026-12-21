@@ -43,7 +43,8 @@ describe('Claude Sonnet model configuration', () => {
     expect(isSaExtractionEligible('telephonie', ['situation_actuelle'])).toBe(true);
     expect(isSaExtractionEligible('mixte', ['client.nom', 'situation_actuelle.lignes'])).toBe(true);
     expect(isSaExtractionEligible('mixte', ['situation_actuelle', 'materiels'])).toBe(false);
-    expect(isSaExtractionEligible('bureautique', ['situation_actuelle'])).toBe(false);
+    expect(isSaExtractionEligible('bureautique', ['situation_actuelle'])).toBe(true);
+    expect(isSaExtractionEligible('bureautique', ['materiels[].modele'])).toBe(false);
   });
 
   it('respecte la limite de sortie des anciens Sonnet', () => {

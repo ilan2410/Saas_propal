@@ -107,4 +107,31 @@ describe('direct SA confirmation', () => {
     ]);
     expect(calculateSaCartSummary(result).totalMensuel).toBe(20);
   });
+
+  it('calcule le solde de rachat bureautique (loyers + valeur résiduelle + préavis 6 mois) et le libellé contrats bureautiques', () => {
+    const bureautiqueSa = {
+      materiels: [{ modele: 'Ricoh IM C3000', numero_serie: 'SN-001' }],
+      locations: [{ materiel: 'Ricoh IM C3000', loyer_mensuel: 200, date_fin: '15/06/2028', valeur_residuelle: 150 }],
+      maintenance: [{ materiel: 'Ricoh IM C3000', tarif_mensuel: 45 }],
+      facturation_clics: [{ materiel: 'Ricoh IM C3000', depassement_noir: 5, depassement_couleur: 10 }],
+      engagements: [{ materiel: 'Ricoh IM C3000', date_fin_engagement: '15/06/2028', preavis_resiliation: '6 mois' }],
+      _sa_edit_context: { secteur: 'bureautique', reference_date: '2026-12-15' },
+      situation_actuelle: {
+        locations: [{ libelle: 'Location Ricoh IM C3000', loyer_net_mensuel: 200, quantite: 1, valeur_residuelle: 150, date_fin_engagement_source: '15/06/2028' }],
+        abonnements: [{ libelle: 'Maintenance Ricoh', tarif_net_mensuel: 45, quantite: 1 }],
+        engagements: [{ libelle: 'Contrat Locam', date_fin_engagement_source: '15/06/2028', preavis_resiliation: '6 mois' }],
+      },
+    };
+    const edited = buildEditedSaData(bureautiqueSa, [
+      { kind: 'update', id: 'locations:0', patch: { montant: 220, numero: 'SN-001' } },
+    ], undefined, '2026-12-15');
+    const sa = edited.situation_actuelle as Record<string, unknown>;
+    const indemnites = sa.indemnites as Record<string, unknown>;
+    const bdc = sa.ligne_bon_commande_materiel as Record<string, unknown>;
+
+    expect(indemnites.preavis_mois_source).toBe(6);
+    expect(indemnites.mois_restants_source).toBe(12); // 18 mois avant échéance - 6 mois de préavis
+    expect(indemnites.frais_materiel).toBe(150); // Valeur résiduelle
+    expect(bdc.libelle).toContain('contrats bureautiques');
+  });
 });

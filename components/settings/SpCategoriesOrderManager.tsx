@@ -16,13 +16,14 @@ import type {
   PropositionTemplate,
   SaOrderItem,
   SaRemisesMode,
+  Secteur,
   SpOrderItem,
   SpSortableTableId,
   SpTableProductOrders,
   WordConfig,
 } from '@/types';
 
-const SP_LABELS: Record<SpOrderItem, string> = {
+const SP_LABELS_TELEPHONIE: Record<SpOrderItem, string> = {
   internet: 'Internet (fibre, satellite, backup 4G…)',
   fixe: 'Fixe / opérateur (E-standard, lignes fixes, fax…)',
   mobile: 'Mobile (forfaits, lignes data…)',
@@ -30,7 +31,15 @@ const SP_LABELS: Record<SpOrderItem, string> = {
   remises: 'Remises (toutes les remises regroupées)',
 };
 
-const SA_LABELS: Record<SaOrderItem, string> = {
+const SP_LABELS_BUREAUTIQUE: Record<SpOrderItem, string> = {
+  internet: 'Logiciels & Cloud (GED, suivi d’impression, solutions cloud…)',
+  fixe: 'Location Copieurs (copieurs en location mensuelle…)',
+  mobile: 'Maintenance & Clics (contrats de maintenance, forfaits copies N&B / couleur…)',
+  materiel: 'Copieurs & Options matérielles (multifonctions, finishers, bacs, accessoires…)',
+  remises: 'Remises (toutes les remises regroupées)',
+};
+
+const SA_LABELS_TELEPHONIE: Record<SaOrderItem, string> = {
   fixe: 'Fixe (abonnements et lignes fixes)',
   mobile: 'Mobile (forfaits, lignes data…)',
   internet: 'Internet (fibre, ADSL, SDSL…)',
@@ -40,8 +49,19 @@ const SA_LABELS: Record<SaOrderItem, string> = {
   remises: 'Remises (toutes les remises regroupées)',
 };
 
+const SA_LABELS_BUREAUTIQUE: Record<SaOrderItem, string> = {
+  fixe: 'Location Copieurs & contrats principaux',
+  mobile: 'Maintenance & forfaits copies (N&B / couleur)',
+  internet: 'Logiciels, GED & Cloud',
+  location: 'Locations financières matériel (Leasers)',
+  variable: 'Dépassements copies/clics & frais variables',
+  autre: 'Options & autres éléments',
+  remises: 'Remises (toutes les remises regroupées)',
+};
+
 interface Props {
   templates: PropositionTemplate[];
+  orgSecteur?: Secteur;
 }
 
 type OrderSection = 'sa' | 'sp' | 'tables';
@@ -68,7 +88,11 @@ function CategoriesOrderSection<C extends string>({
   normalizeSaved,
   remisesModeKey,
 }: {
-  preferenceKey: 'sp_categories_order' | 'sa_categories_order';
+  preferenceKey:
+    | 'sp_categories_order'
+    | 'sa_categories_order'
+    | 'sp_categories_order_bureautique'
+    | 'sa_categories_order_bureautique';
   defaultOrder: C[];
   labels: Record<C, string>;
   description: ReactNode;
@@ -76,7 +100,11 @@ function CategoriesOrderSection<C extends string>({
   /** Ordre enregistré exploitable, ou null pour garder l'ordre par défaut. */
   normalizeSaved: (saved: unknown) => C[] | null;
   /** Préférence du choix d'affichage des remises ; l'élément « remises » est masqué en mode « avec leur catégorie ». */
-  remisesModeKey?: 'sa_remises_mode' | 'sp_remises_mode';
+  remisesModeKey?:
+    | 'sa_remises_mode'
+    | 'sp_remises_mode'
+    | 'sa_remises_mode_bureautique'
+    | 'sp_remises_mode_bureautique';
 }) {
   const [order, setOrder] = useState<C[]>(defaultOrder);
   const [remisesMode, setRemisesMode] = useState<SaRemisesMode>(DEFAULT_SA_REMISES_MODE);
@@ -214,23 +242,35 @@ const normalizeSaOrder = (saved: unknown): SaOrderItem[] | null =>
   isSaCategorieOrder(saved) ? resolveSaCategoryOrder(saved) : null;
 
 function isProductEligible(tableId: SpSortableTableId, product: CatalogueProduit): boolean {
-  const isTelecom = ['internet', 'fixe', 'mobile'].includes(product.categorie);
-  if (tableId === 'sp_situation_proposee_forfaits') return isTelecom && product.type_frequence === 'mensuel';
+  const isRecurringService = ['internet', 'fixe', 'mobile', 'copieur', 'maintenance', 'logiciel'].includes(product.categorie)
+    || (product.secteur_catalogue === 'bureautique' && product.categorie === 'cloud');
+  if (tableId === 'sp_situation_proposee_forfaits') return isRecurringService && product.type_frequence === 'mensuel';
   if (tableId === 'sp_situation_proposee_complet') {
-    return (isTelecom && product.type_frequence === 'mensuel') || (!isTelecom && product.categorie !== 'cadeau');
+    return (isRecurringService && product.type_frequence === 'mensuel') || (product.categorie !== 'cadeau');
+  }
+  if (tableId === 'sp_maintenance_clics') {
+    return ['mobile', 'maintenance'].includes(product.categorie) && product.type_frequence === 'mensuel';
+  }
+  if (tableId === 'sp_options_bureautique') {
+    return ['internet', 'logiciel', 'cloud'].includes(product.categorie) && product.type_frequence === 'mensuel';
+  }
+  if (tableId === 'sp_materiels_bureautique') {
+    return product.categorie !== 'cadeau' && (
+      ['copieur', 'equipement', 'installation'].includes(product.categorie) || product.type_frequence === 'unique'
+    );
   }
   if (tableId === 'sp_bdc_operateur_table' || tableId === 'sp_bdc_operateur_numeros_table') {
-    return ['fixe', 'mobile'].includes(product.categorie)
+    return ['fixe', 'mobile', 'copieur', 'maintenance'].includes(product.categorie)
       && product.type_frequence === 'mensuel'
       && product.destinations?.bdc_operateur !== false;
   }
   if (tableId === 'sp_bdc_internet_table') {
-    return product.categorie === 'internet'
+    return ['internet', 'logiciel', 'cloud'].includes(product.categorie)
       && product.type_frequence === 'mensuel'
       && product.destinations?.bdc_operateur !== false;
   }
-  return !isTelecom
-    && product.categorie !== 'cadeau'
+  return product.categorie !== 'cadeau'
+    && (product.type_frequence === 'unique' || ['equipement', 'copieur', 'installation', 'cloud', 'autre'].includes(product.categorie))
     && (tableId !== 'sp_bdc_materiel_table' || product.destinations?.bdc_materiel !== false);
 }
 
@@ -677,64 +717,129 @@ const SECTIONS: { id: OrderSection; label: string; icon: typeof ListOrdered }[] 
   { id: 'tables', label: 'Produits dans les tableaux SP', icon: Table2 },
 ];
 
-export function SpCategoriesOrderManager({ templates }: Props) {
+export function SpCategoriesOrderManager({ templates, orgSecteur }: Props) {
   const [section, setSection] = useState<OrderSection>('sa');
+  const inferredSecteur: Secteur = useMemo(() => {
+    if (orgSecteur) return orgSecteur;
+    const hasTelephonie = templates.some((t) => t.secteur === 'telephonie');
+    const hasBureautique = templates.some((t) => t.secteur === 'bureautique');
+    if (hasTelephonie && hasBureautique) return 'mixte';
+    if (hasBureautique) return 'bureautique';
+    return 'telephonie';
+  }, [orgSecteur, templates]);
+
+  const [activeSecteur, setActiveSecteur] = useState<'telephonie' | 'bureautique'>(
+    inferredSecteur === 'bureautique' ? 'bureautique' : 'telephonie',
+  );
+
+  useEffect(() => {
+    if (inferredSecteur === 'bureautique') setActiveSecteur('bureautique');
+    else if (inferredSecteur === 'telephonie') setActiveSecteur('telephonie');
+  }, [inferredSecteur]);
+
+  const effectiveSecteur: 'telephonie' | 'bureautique' =
+    inferredSecteur === 'mixte' ? activeSecteur : inferredSecteur;
+  const isBureautique = effectiveSecteur === 'bureautique';
 
   return (
     <div className="space-y-6">
-      <div className="inline-flex flex-wrap rounded-lg border border-gray-200 bg-gray-50 p-1" role="tablist" aria-label="Ordre d’affichage">
-        {SECTIONS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={section === id}
-            onClick={() => setSection(id)}
-            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              section === id ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap rounded-lg border border-gray-200 bg-gray-50 p-1" role="tablist" aria-label="Ordre d’affichage">
+          {SECTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={section === id}
+              onClick={() => setSection(id)}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                section === id ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {inferredSecteur === 'mixte' && section !== 'tables' && (
+          <div className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/60 p-1" role="tablist" aria-label="Secteur d’activité">
+            <span className="px-2 text-xs font-medium text-blue-800">Secteur :</span>
+            {([
+              { id: 'telephonie' as const, label: 'Téléphonie' },
+              { id: 'bureautique' as const, label: 'Bureautique' },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={activeSecteur === item.id}
+                onClick={() => setActiveSecteur(item.id)}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  activeSecteur === item.id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-blue-700 hover:bg-blue-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {section === 'sa' && (
         <CategoriesOrderSection
-          key="sa"
-          preferenceKey="sa_categories_order"
+          key={`sa-${effectiveSecteur}`}
+          preferenceKey={isBureautique ? 'sa_categories_order_bureautique' : 'sa_categories_order'}
           defaultOrder={DEFAULT_SA_ORDER}
-          labels={SA_LABELS}
+          labels={isBureautique ? SA_LABELS_BUREAUTIQUE : SA_LABELS_TELEPHONIE}
           normalizeSaved={normalizeSaOrder}
-          remisesModeKey="sa_remises_mode"
-          successMessage="Ordre des catégories SA et affichage des remises enregistrés"
+          remisesModeKey={isBureautique ? 'sa_remises_mode_bureautique' : 'sa_remises_mode'}
+          successMessage={`Ordre des catégories SA (${isBureautique ? 'Bureautique' : 'Téléphonie'}) enregistré`}
           description={
-            <>
-              Définit l&apos;ordre des catégories dans les tableaux de la <strong>situation actuelle</strong> (Word et Excel)
-              qui mélangent plusieurs catégories : lignes fusionnées, lignes téléphoniques détectées et synthèses
-              mensuelles par catégorie. Les comparatifs SA/SP ne sont pas concernés. Ce réglage s&apos;applique à
-              toute l&apos;organisation.
-            </>
+            isBureautique ? (
+              <>
+                Définit l&apos;ordre des catégories dans les tableaux de la <strong>situation actuelle Bureautique</strong> (Word et Excel)
+                qui mélangent plusieurs catégories : parc fusionné et synthèses mensuelles par catégorie. Ce réglage
+                s&apos;applique aux propositions Bureautique de l&apos;organisation.
+              </>
+            ) : (
+              <>
+                Définit l&apos;ordre des catégories dans les tableaux de la <strong>situation actuelle Téléphonie</strong> (Word et Excel)
+                qui mélangent plusieurs catégories : lignes fusionnées, lignes téléphoniques détectées et synthèses
+                mensuelles par catégorie. Les comparatifs SA/SP ne sont pas concernés. Ce réglage s&apos;applique à
+                toute l&apos;organisation.
+              </>
+            )
           }
         />
       )}
       {section === 'sp' && (
         <CategoriesOrderSection
-          key="sp"
-          preferenceKey="sp_categories_order"
+          key={`sp-${effectiveSecteur}`}
+          preferenceKey={isBureautique ? 'sp_categories_order_bureautique' : 'sp_categories_order'}
           defaultOrder={DEFAULT_SP_ORDER}
-          labels={SP_LABELS}
+          labels={isBureautique ? SP_LABELS_BUREAUTIQUE : SP_LABELS_TELEPHONIE}
           normalizeSaved={normalizeSpOrder}
-          remisesModeKey="sp_remises_mode"
-          successMessage="Ordre des catégories SP et affichage des remises enregistrés"
+          remisesModeKey={isBureautique ? 'sp_remises_mode_bureautique' : 'sp_remises_mode'}
+          successMessage={`Ordre des catégories SP (${isBureautique ? 'Bureautique' : 'Téléphonie'}) enregistré`}
           description={
-            <>
-              Définit l&apos;ordre des catégories Internet, Fixe, Mobile et Matériel dans les tableaux de la{' '}
-              <strong>situation proposée</strong> (Word et Excel) qui mélangent plusieurs catégories, ainsi que la place
-              des remises. Un tableau dont l&apos;ordre des produits est réglé dans « Produits dans les tableaux SP »
-              garde cet ordre-là. Ce réglage s&apos;applique à toute l&apos;organisation.
-            </>
+            isBureautique ? (
+              <>
+                Définit l&apos;ordre des catégories Logiciels &amp; Cloud, Location Copieurs, Maintenance &amp; Clics et
+                Copieurs &amp; Options dans les tableaux de la <strong>situation proposée Bureautique</strong> (Word et Excel)
+                qui mélangent plusieurs catégories, ainsi que la place des remises. Un tableau dont l&apos;ordre des
+                produits est réglé dans « Produits dans les tableaux SP » garde cet ordre-là.
+              </>
+            ) : (
+              <>
+                Définit l&apos;ordre des catégories Internet, Fixe, Mobile et Matériel dans les tableaux de la{' '}
+                <strong>situation proposée Téléphonie</strong> (Word et Excel) qui mélangent plusieurs catégories, ainsi que la place
+                des remises. Un tableau dont l&apos;ordre des produits est réglé dans « Produits dans les tableaux SP »
+                garde cet ordre-là. Ce réglage s&apos;applique à toute l&apos;organisation.
+              </>
+            )
           }
         />
       )}

@@ -238,7 +238,7 @@ function normalizeSearchText(value: string): string {
 function normalizeInvoiceLineCategory(line: InvoiceAnalysisLine): InvoiceAnalysisLine['category'] {
   if (line.category !== 'one_time') return line.category;
   const text = normalizeSearchText([line.label, ...line.evidence.map((item) => item.text)].join(' '));
-  return /\b(?:appels? vers |vers )?(?:les )?(?:services?|numeros?) speciaux\b|\bsva\b|\bhors[- ]forfait\b/.test(text)
+  return /\b(?:appels? vers |vers )?(?:les )?(?:services?|numeros?) speciaux\b|\bsva\b|\bhors[- ]forfait\b|\bdepassements? (?:copies?|clics?|pages?)\b|\bcopies? supp/.test(text)
     ? 'variable'
     : line.category;
 }

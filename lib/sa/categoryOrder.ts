@@ -26,14 +26,14 @@ export function resolveSaCategoryOrder(order?: unknown): SaOrderItem[] {
   return order.includes('remises') ? order : [...order, 'remises'];
 }
 
-/** Catégorie SA d'un type de ligne libre (« Mobile », « materiel », « location »…). */
+/** Catégorie SA d'un type de ligne libre (« Mobile », « materiel », « location », « maintenance »…). */
 export function toSaCategorie(type: unknown): SaCategorie {
   const value = typeof type === 'string' ? type.toLowerCase() : '';
-  if (value.includes('mobile')) return 'mobile';
+  if (value.includes('mobile') || value.includes('maintenance') || value.includes('clic') || value.includes('copie')) return 'mobile';
   if (value.includes('fixe')) return 'fixe';
-  if (value.includes('internet')) return 'internet';
-  if (value.includes('materiel') || value.includes('matériel') || value.includes('location')) return 'location';
-  if (value.includes('variable')) return 'variable';
+  if (value.includes('internet') || value.includes('logiciel') || value.includes('ged') || value.includes('cloud')) return 'internet';
+  if (value.includes('materiel') || value.includes('matériel') || value.includes('location') || value.includes('copieur')) return 'location';
+  if (value.includes('variable') || value.includes('depassement') || value.includes('dépassement')) return 'variable';
   return 'autre';
 }
 

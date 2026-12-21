@@ -191,6 +191,220 @@ function saTelecomOperators(baseData: UnknownRecord): string[] {
   return [...names.values()];
 }
 
+function saBureautiqueProviders(baseData: UnknownRecord): { prestataires: string[]; leasers: string[] } {
+  const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
+  const prestataires = new Map<string, string>();
+  const leasers = new Map<string, string>();
+  const addTo = (map: Map<string, string>, name: unknown) => {
+    if (typeof name !== 'string' || !name.trim()) return;
+    const trimmed = name.trim();
+    const key = trimmed.toLocaleLowerCase('fr-FR');
+    if (!map.has(key)) map.set(key, trimmed);
+  };
+  addTo(prestataires, baseData.fournisseur);
+  if (Array.isArray(sa.operateurs)) {
+    for (const op of sa.operateurs) {
+      if (isPlainObject(op)) addTo(prestataires, op.nom);
+    }
+  }
+  if (Array.isArray(sa.leasers)) {
+    for (const leaser of sa.leasers) {
+      if (isPlainObject(leaser)) addTo(leasers, leaser.nom);
+    }
+  }
+  for (const source of [sa, baseData]) {
+    if (Array.isArray(source.locations)) {
+      for (const loc of source.locations) {
+        if (isPlainObject(loc)) addTo(leasers, loc.leaser ?? loc.operateur);
+      }
+    }
+    if (Array.isArray(source.abonnements)) {
+      for (const abo of source.abonnements) {
+        if (isPlainObject(abo)) addTo(prestataires, abo.operateur);
+      }
+    }
+  }
+  return {
+    prestataires: [...prestataires.values()],
+    leasers: [...leasers.values()],
+  };
+}
+
+function buildSaParcMateriels(baseData: UnknownRecord): UnknownRecord[] {
+  const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
+  const rows: UnknownRecord[] = [];
+  const seen = new Set<string>();
+
+  const materiels = [
+    ...(Array.isArray(baseData.materiels) ? baseData.materiels : []),
+    ...(Array.isArray(sa.materiels) ? sa.materiels : []),
+  ].filter(isPlainObject);
+  const locations = [
+    ...(Array.isArray(sa.locations) ? sa.locations : []),
+    ...(Array.isArray(baseData.locations) ? baseData.locations : []),
+  ].filter(isPlainObject);
+  const maintenances = [
+    ...(Array.isArray(baseData.maintenance) ? baseData.maintenance : []),
+    ...(Array.isArray(sa.maintenance) ? sa.maintenance : []),
+    ...(Array.isArray(sa.abonnements) ? sa.abonnements : []),
+  ].filter(isPlainObject);
+  const engagements = [
+    ...(Array.isArray(sa.engagements) ? sa.engagements : []),
+    ...(Array.isArray(baseData.engagements) ? baseData.engagements : []),
+  ].filter(isPlainObject);
+
+  for (const loc of locations) {
+    const matLabel = pickFirstString(loc, ['materiel', 'libelle', 'libelle_contrat']) ?? 'Matériel en location';
+    const ref = pickFirstString(loc, ['numero_serie', 'numero_ligne', 'reference_contrat']) ?? '';
+    const site = pickFirstString(loc, ['site']) ?? '';
+    const leaser = pickFirstString(loc, ['leaser', 'operateur']) ?? '';
+    const prix = pickFirstDefined(loc, ['loyer_net_mensuel', 'loyer_brut_mensuel', 'loyer_mensuel', 'tarif']);
+    const fin = pickFirstString(loc, ['date_fin_engagement_source', 'date_fin', 'date_fin_engagement'])
+      ?? (engagements[0] ? pickFirstString(engagements[0], ['date_fin_engagement_source', 'date_fin_engagement']) : '')
+      ?? '';
+    const key = `loc|${normalizeText(matLabel)}|${normalizeText(ref)}|${String(prix ?? '')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      sa_type_ligne: 'Location',
+      sa_materiel: matLabel,
+      sa_numero_serie: ref,
+      sa_site: site,
+      sa_prix_mensuel_ht: formatEuro(prix ?? 0),
+      sa_operateur: leaser,
+      sa_date_fin_engagement: fin,
+    });
+  }
+
+  for (const mnt of maintenances) {
+    const matLabel = pickFirstString(mnt, ['materiel', 'libelle', 'libelle_contrat']) ?? 'Maintenance';
+    const ref = pickFirstString(mnt, ['numero_serie', 'numero_ligne', 'reference_contrat']) ?? '';
+    const site = pickFirstString(mnt, ['site']) ?? '';
+    const op = pickFirstString(mnt, ['operateur', 'prestataire']) ?? (typeof baseData.fournisseur === 'string' ? baseData.fournisseur : '');
+    const prix = pickFirstDefined(mnt, ['tarif_net_mensuel', 'tarif_brut_mensuel', 'tarif_mensuel', 'tarif']);
+    if (prix === undefined || prix === null || prix === '') continue;
+    const fin = pickFirstString(mnt, ['date_fin_engagement_source', 'date_fin_engagement']) ?? '';
+    const key = `mnt|${normalizeText(matLabel)}|${normalizeText(ref)}|${String(prix)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      sa_type_ligne: 'Maintenance',
+      sa_materiel: matLabel,
+      sa_numero_serie: ref,
+      sa_site: site,
+      sa_prix_mensuel_ht: formatEuro(prix),
+      sa_operateur: op,
+      sa_date_fin_engagement: fin,
+    });
+  }
+
+  if (rows.length === 0) {
+    for (const mat of materiels) {
+      const matLabel = [pickFirstString(mat, ['marque']), pickFirstString(mat, ['modele']), pickFirstString(mat, ['type'])]
+        .filter(Boolean)
+        .join(' ') || 'Matériel';
+      const ref = pickFirstString(mat, ['numero_serie']) ?? '';
+      const site = pickFirstString(mat, ['site']) ?? '';
+      rows.push({
+        sa_type_ligne: 'Matériel',
+        sa_materiel: matLabel,
+        sa_numero_serie: ref,
+        sa_site: site,
+        sa_prix_mensuel_ht: '',
+        sa_operateur: typeof baseData.fournisseur === 'string' ? baseData.fournisseur : '',
+        sa_date_fin_engagement: '',
+      });
+    }
+  }
+
+  return rows;
+}
+
+function buildConsolidatedBureautiqueRows(baseData: UnknownRecord): UnknownRecord[] {
+  const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
+  const getArr = (k: string): UnknownRecord[] => {
+    const a = Array.isArray(baseData[k]) && (baseData[k] as unknown[]).length > 0
+      ? (baseData[k] as unknown[])
+      : Array.isArray(sa[k]) ? (sa[k] as unknown[]) : [];
+    return a.filter(isPlainObject);
+  };
+  const materiels = getArr('materiels');
+  const locations = getArr('locations');
+  const maintenance = getArr('maintenance');
+  const clics = getArr('facturation_clics');
+  const compteurs = getArr('releves_compteurs');
+  const options = getArr('options');
+  const engagements = getArr('engagements');
+
+  const maxLen = Math.max(
+    materiels.length,
+    locations.length,
+    maintenance.length,
+    clics.length,
+    compteurs.length,
+    engagements.length,
+  );
+  if (maxLen === 0 || (materiels.length === 0 && clics.length === 0 && compteurs.length === 0)) {
+    return [];
+  }
+
+  const rows: UnknownRecord[] = [];
+  for (let i = 0; i < maxLen; i += 1) {
+    const mat = materiels[i] ?? {};
+    const loc = locations[i] ?? {};
+    const mnt = maintenance[i] ?? {};
+    const clic = clics[i] ?? {};
+    const cpt = compteurs[i] ?? {};
+    const opt = options[i] ?? {};
+    const eng = engagements[i] ?? {};
+
+    const marque = pickFirstString(mat, ['marque']) ?? '';
+    const modele = pickFirstString(mat, ['modele']) ?? '';
+    const materielLabel =
+      [marque, modele].filter(Boolean).join(' ') ||
+      pickFirstString(loc, ['materiel', 'libelle']) ||
+      pickFirstString(mnt, ['materiel', 'libelle']) ||
+      pickFirstString(clic, ['materiel']) ||
+      `Matériel ${i + 1}`;
+    const numeroSerie = pickFirstString(mat, ['numero_serie']) ?? pickFirstString(loc, ['numero_ligne']) ?? '';
+    const loyerNum = Number(pickFirstDefined(loc, ['loyer_mensuel', 'loyer_net_mensuel', 'loyer_brut_mensuel']) ?? 0) || 0;
+    const mntNum = Number(pickFirstDefined(mnt, ['tarif_mensuel', 'tarif_net_mensuel']) ?? 0) || 0;
+    const optNum = Number(pickFirstDefined(opt, ['tarif_mensuel']) ?? 0) || 0;
+    const totalMachine = loyerNum + mntNum + optNum;
+
+    rows.push({
+      ...mat,
+      ...loc,
+      ...mnt,
+      ...clic,
+      ...cpt,
+      ...eng,
+      designation: materielLabel,
+      libelle: materielLabel,
+      materiel: materielLabel,
+      type: pickFirstString(mat, ['type']) ?? 'copieur',
+      marque,
+      modele,
+      format: pickFirstString(mat, ['format']) ?? '',
+      couleur: pickFirstString(mat, ['couleur']) ?? '',
+      numero_serie: numeroSerie,
+      numero: numeroSerie,
+      numero_ligne: numeroSerie,
+      site: pickFirstString(mat, ['site']) ?? pickFirstString(loc, ['site']) ?? '',
+      quantite: pickFirstDefined(mat, ['quantite']) ?? pickFirstDefined(loc, ['quantite']) ?? 1,
+      loyer_mensuel: loyerNum ? formatEuro(loyerNum) : '',
+      tarif_mensuel: mntNum ? formatEuro(mntNum) : '',
+      prix_mensuel_ht: totalMachine ? formatEuro(totalMachine) : '',
+      tarif: totalMachine ? formatEuro(totalMachine) : '',
+      date_fin_engagement:
+        pickFirstString(eng, ['date_fin_engagement', 'date_fin_engagement_source']) ??
+        pickFirstString(loc, ['date_fin', 'date_fin_engagement_source']) ??
+        '',
+    });
+  }
+  return rows;
+}
+
 function buildSaTelephoneLines(baseData: UnknownRecord): UnknownRecord[] {
   const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
   const operators = saTelecomOperators(baseData);
@@ -302,7 +516,12 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
   const remisesMode: SaRemisesMode = options.remisesMode === 'categorie' ? 'categorie' : DEFAULT_SA_REMISES_MODE;
   const out: UnknownRecord = {};
   const operators = saTelecomOperators(baseData);
-  out.sa_operateur_telephonique = operators.join(', ');
+  const bureautiqueProviders = saBureautiqueProviders(baseData);
+  out.sa_operateur_telephonique = operators.length > 0
+    ? operators.join(', ')
+    : [...bureautiqueProviders.prestataires, ...bureautiqueProviders.leasers].join(', ');
+  out.sa_prestataire_bureautique = bureautiqueProviders.prestataires.join(', ');
+  out.sa_leaser_actuel = bureautiqueProviders.leasers.join(', ');
 
   const hoistArrays = (obj: unknown) => {
     if (!isPlainObject(obj)) return;
@@ -325,6 +544,11 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
   out.sa_lignes_telephoniques = sortLines
     ? sortBySaCategory(telephoneLines, (line) => toSaCategorie(line.sa_type_ligne), categoriesOrder)
     : telephoneLines;
+  out.sa_parc_materiels = buildSaParcMateriels(baseData);
+  const consolidatedBureautique = buildConsolidatedBureautiqueRows(baseData);
+  if (consolidatedBureautique.length > 0) {
+    out.parc_bureautique = consolidatedBureautique;
+  }
 
   const currentLines = Array.isArray(out.lignes) ? out.lignes : [];
   const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
@@ -454,13 +678,16 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
 
   const formatted = deepApplyTitleCase(out) as UnknownRecord;
   formatted.sa_operateur_telephonique = out.sa_operateur_telephonique;
+  formatted.sa_prestataire_bureautique = out.sa_prestataire_bureautique;
+  formatted.sa_leaser_actuel = out.sa_leaser_actuel;
+  const isBureautiqueContext = consolidatedBureautique.length > 0;
   const buckets = {
-    fixe: { designation: 'Abonnements fixes', cents: 0, remiseCents: 0 },
-    mobile: { designation: 'Abonnements mobiles', cents: 0, remiseCents: 0 },
-    internet: { designation: 'Abonnements internet', cents: 0, remiseCents: 0 },
+    fixe: { designation: isBureautiqueContext ? 'Locations copieurs' : 'Abonnements fixes', cents: 0, remiseCents: 0 },
+    mobile: { designation: isBureautiqueContext ? 'Maintenance et copies incluses' : 'Abonnements mobiles', cents: 0, remiseCents: 0 },
+    internet: { designation: isBureautiqueContext ? 'Logiciels et solutions' : 'Abonnements internet', cents: 0, remiseCents: 0 },
     location: { designation: 'Matériel et locations', cents: 0, remiseCents: 0 },
-    variable: { designation: 'Frais variables', cents: 0, remiseCents: 0 },
-    autre: { designation: 'Autres éléments', cents: 0, remiseCents: 0 },
+    variable: { designation: isBureautiqueContext ? 'Dépassements copies et frais variables' : 'Frais variables', cents: 0, remiseCents: 0 },
+    autre: { designation: isBureautiqueContext ? 'Maintenance et services' : 'Autres éléments', cents: 0, remiseCents: 0 },
   };
   let totalCents = 0;
   let remisesCents = 0;
