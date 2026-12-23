@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { FileText, CheckCircle2, ArrowRight, Sparkles, Hash } from 'lucide-react';
+import { FileText, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
 import { PropositionData, type PropositionTemplateSummary } from './PropositionWizard';
 
 function countMappedFields(fileConfig: unknown): number {
@@ -51,16 +51,12 @@ interface Props {
 
 export function Step1SelectTemplate({
   templates,
-  secteur,
   propositionData,
   updatePropositionData,
   onNext,
 }: Props) {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
     propositionData.template_id || ''
-  );
-  const [copieursCount, setCopieursCount] = useState<number>(
-    Math.max(1, Number(propositionData.copieurs_count || 1))
   );
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
 
@@ -107,7 +103,6 @@ export function Step1SelectTemplate({
 
     const nextData = {
       template_id: selectedTemplateId,
-      copieurs_count: secteur === 'bureautique' ? Math.max(1, Number(copieursCount || 1)) : 1,
     };
 
     updatePropositionData(nextData);
@@ -186,37 +181,6 @@ export function Step1SelectTemplate({
           Choisissez le modèle qui servira de base à votre proposition commerciale
         </p>
       </div>
-
-      {/* Configuration bureautique */}
-      {secteur === 'bureautique' && (
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6 shadow-sm">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-blue-500/30">
-              <Hash className="w-6 h-6 text-white" />
-            </div>
-            <div className="flex-1">
-              <label className="block text-base font-semibold text-blue-900 mb-3">
-                Nombre de copieurs
-              </label>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={copieursCount}
-                onChange={(e) => {
-                  const n = Math.max(1, Number(e.target.value || 1));
-                  setCopieursCount(n);
-                }}
-                className="w-full max-w-xs px-4 py-3 border-2 border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white font-semibold text-lg shadow-sm"
-              />
-              <p className="text-sm text-blue-700 mt-3 flex items-start gap-2">
-                <span className="text-blue-500 mt-0.5">ℹ️</span>
-                Cette information structure la proposition selon le nombre de matériels à inclure
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Sélection du template */}
       <div>

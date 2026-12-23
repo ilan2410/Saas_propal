@@ -22,21 +22,29 @@ export function buildSpResumeBreakdown(
   loyerMensuel: number | null,
   modeTotalMensuel: SpModeTotalMensuel | undefined,
   libelles?: SpLibellesConfig,
-  options?: { afficherRemiseMoisOffertsNulle?: boolean },
+  options?: { afficherRemiseMoisOffertsNulle?: boolean; secteur?: string },
 ): SpResumeBreakdownRow[] {
   const rows: SpResumeBreakdownRow[] = [];
+  const secteur = options?.secteur;
   const add = (
     key: SpLibelleKey,
     value: number | undefined,
-    options: { detail?: boolean; section?: 'loyer'; defaultLabel?: string; allowZero?: boolean } = {},
+    rowOptions: { detail?: boolean; section?: 'loyer'; defaultLabel?: string; allowZero?: boolean } = {},
   ) => {
-    if (value == null || !Number.isFinite(value) || (value === 0 && !options.allowZero) || !isLibelleVisible(libelles, key)) return;
+    if (
+      value == null ||
+      !Number.isFinite(value) ||
+      (value === 0 && !rowOptions.allowZero) ||
+      !isLibelleVisible(libelles, key, secteur)
+    ) {
+      return;
+    }
     rows.push({
       key,
-      label: libelles?.[key]?.label?.trim() || options.defaultLabel || resolveLibelle(libelles, key),
+      label: libelles?.[key]?.label?.trim() || rowOptions.defaultLabel || resolveLibelle(libelles, key, secteur),
       value,
-      ...(options.detail ? { detail: true } : {}),
-      ...(options.section ? { section: options.section } : {}),
+      ...(rowOptions.detail ? { detail: true } : {}),
+      ...(rowOptions.section ? { section: rowOptions.section } : {}),
     });
   };
 

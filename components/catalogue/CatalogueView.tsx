@@ -56,7 +56,7 @@ export function CatalogueView({ initialProducts, showHeader = true, isAdmin = fa
       ? [
           { value: 'all', label: 'Toutes catégories' },
           { value: 'copieur', label: 'Copieur / Multifonction' },
-          { value: 'maintenance', label: 'Maintenance & Clics' },
+          { value: 'maintenance', label: 'Maintenance' },
           { value: 'logiciel', label: 'Logiciel / GED' },
           { value: 'equipement', label: 'Équipement / Option' },
           { value: 'cloud', label: 'Cloud' },

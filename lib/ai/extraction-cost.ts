@@ -9,8 +9,12 @@ export const SURCHARGE_EUR = 0.8;
 
 export type ExtractionPipeline = 'extraction' | 'sa';
 
-/** Le supplément ne concerne que ce modèle : ses coûts réels ont servi à calibrer l'estimation. */
-export const SURCHARGE_MODEL = 'claude-sonnet-5-5';
+/**
+ * Le supplément ne concerne que ces modèles. L'estimation a été calibrée sur les
+ * coûts réels de Sonnet 5.5 ; Sonnet 5.6 a le même tarif, mais sa consommation
+ * reste à vérifier dans le tableau « Coûts IA ».
+ */
+export const SURCHARGE_MODELS: readonly string[] = ['claude-sonnet-5-5', 'claude-sonnet-5-6'];
 
 type CallAssumption = {
   /** Tokens d'entrée hors documents (prompt, ou rapport de l'étape 1 pour la structuration). */
@@ -47,7 +51,7 @@ const PIPELINE_ASSUMPTIONS: Record<ExtractionPipeline, CallAssumption[]> = {
 };
 
 export interface ExtractionCostEstimate {
-  /** `null` hors Sonnet 5.5 : aucun coût n'est inventé pour un modèle non calibré. */
+  /** `null` hors Sonnet 5.5 et 5.6 : aucun coût n'est inventé pour un modèle non calibré. */
   costUsd: number | null;
   costEur: number | null;
 }
@@ -58,7 +62,7 @@ export function estimateExtractionCost(input: {
   pipeline: ExtractionPipeline;
   usdToEurRate: number;
 }): ExtractionCostEstimate {
-  const pricing = input.model === SURCHARGE_MODEL ? MODEL_PRICING[input.model] : undefined;
+  const pricing = SURCHARGE_MODELS.includes(input.model) ? MODEL_PRICING[input.model] : undefined;
   if (!pricing) return { costUsd: null, costEur: null };
 
   let costUsd = 0;

@@ -87,7 +87,9 @@ type StepTabId = 'telecom' | 'materiel' | 'remises' | 'financement' | 'client';
 
 export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
   const ctrl = useEditableSpResumeController(props);
-  const [activeTab, setActiveTab] = useState<StepTabId>('telecom');
+  const [activeTab, setActiveTab] = useState<StepTabId>(() =>
+    ctrl.secteur === 'bureautique' ? 'materiel' : 'telecom',
+  );
   const [guidedOpen, setGuidedOpen] = useState(false);
   const stepTopAnchorRef = useRef<HTMLDivElement | null>(null);
   const searchParams = useSearchParams();
@@ -135,6 +137,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
   const fixeCheck = ctrl.checklistItems.find((i) => i.id === 'fixe');
   const internetCheck = ctrl.checklistItems.find((i) => i.id === 'internet');
   const materielCheck = ctrl.checklistItems.find((i) => i.id === 'materiel');
+  const optionsCheck = ctrl.checklistItems.find((i) => i.id === 'options');
   const fasCheck = ctrl.checklistItems.find((i) => i.id === 'fas');
   const cadeauxCheck = ctrl.checklistItems.find((i) => i.id === 'cadeaux');
   const remisesCheck = ctrl.checklistItems.find((i) => i.id === 'remises');
@@ -147,8 +150,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
   const telecomWarn = telecomItems.some((i) => i.status === 'warning');
   const telecomZeroCount = telecomItems.filter((i) => i.status === 'zero').length;
 
-  const materielItems = [materielCheck, fasCheck].filter(Boolean) as SpChecklistItem[];
-  const materielCount = ctrl.grouped.materiel.length + ctrl.grouped.fas.length;
+  const materielItems = [materielCheck, optionsCheck, fasCheck].filter(Boolean) as SpChecklistItem[];
+  const materielCount =
+    ctrl.grouped.materiel.length + ctrl.grouped.options.length + ctrl.grouped.fas.length;
   const materielWarn = materielItems.some((i) => i.status === 'warning');
   const materielZeroCount = materielItems.filter((i) => i.status === 'zero').length;
 
@@ -163,6 +167,35 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
     clientCheck?.status ??
     (essentialMissing.length > 0 ? 'warning' : emptyLabels.length > 0 ? 'partial' : 'complete');
 
+  const telecomTab = {
+    id: 'telecom' as const,
+    label: ctrl.secteur === 'bureautique' ? 'Maintenance' : 'Télécom',
+    sublabel: ctrl.secteur === 'bureautique' ? 'Maintenance · Copieurs · Logiciels' : 'Mobile · Fixe · Internet',
+    badge: telecomWarn
+      ? 'SA non repris en SP'
+      : telecomZeroCount > 0
+        ? `${telecomCount} prod. · ${telecomZeroCount} cat. à 0`
+        : `${telecomCount} produit${telecomCount > 1 ? 's' : ''}`,
+    status: (telecomWarn ? 'warning' : telecomZeroCount > 0 ? 'zero' : 'complete') as SpChecklistStatus,
+    icon: ctrl.secteur === 'bureautique' ? Wrench : Phone,
+  };
+
+  const materielTab = {
+    id: 'materiel' as const,
+    label: 'Matériel & FAS',
+    sublabel: 'Équipements & Frais',
+    badge: materielWarn
+      ? 'Locations SA → 0 SP'
+      : materielZeroCount > 0
+        ? `${materielCount} élém. · ${materielZeroCount} à 0`
+        : `${materielCount} élément${materielCount > 1 ? 's' : ''}`,
+    status: (materielWarn ? 'warning' : materielZeroCount > 0 ? 'zero' : 'complete') as SpChecklistStatus,
+    icon: Cpu,
+  };
+
+  const orderedProductTabs =
+    ctrl.secteur === 'bureautique' ? [materielTab, telecomTab] : [telecomTab, materielTab];
+
   const tabs: Array<{
     id: StepTabId;
     stepNum: number;
@@ -172,32 +205,8 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
     status: SpChecklistStatus;
     icon: typeof Phone;
   }> = [
-    {
-      id: 'telecom',
-      stepNum: 1,
-      label: ctrl.secteur === 'bureautique' ? 'Contrats & Clics' : 'Télécom',
-      sublabel: ctrl.secteur === 'bureautique' ? 'Maintenance · Copieurs · Logiciels' : 'Mobile · Fixe · Internet',
-      badge: telecomWarn
-        ? 'SA non repris en SP'
-        : telecomZeroCount > 0
-          ? `${telecomCount} prod. · ${telecomZeroCount} cat. à 0`
-          : `${telecomCount} produit${telecomCount > 1 ? 's' : ''}`,
-      status: telecomWarn ? 'warning' : telecomZeroCount > 0 ? 'zero' : 'complete',
-      icon: Phone,
-    },
-    {
-      id: 'materiel',
-      stepNum: 2,
-      label: 'Matériel & FAS',
-      sublabel: 'Équipements & Frais',
-      badge: materielWarn
-        ? 'Locations SA → 0 SP'
-        : materielZeroCount > 0
-          ? `${materielCount} élém. · ${materielZeroCount} à 0`
-          : `${materielCount} élément${materielCount > 1 ? 's' : ''}`,
-      status: materielWarn ? 'warning' : materielZeroCount > 0 ? 'zero' : 'complete',
-      icon: Cpu,
-    },
+    { ...orderedProductTabs[0], stepNum: 1 },
+    { ...orderedProductTabs[1], stepNum: 2 },
     {
       id: 'remises',
       stepNum: 3,
@@ -398,7 +407,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {ctrl.visible('mobile') && (
+                {ctrl.hasFrameCategory('mobile') && (
                   <div
                     id="sp-sec-mobile"
                     className={`rounded-xl border bg-white overflow-hidden flex flex-col scroll-mt-24 ${
@@ -436,7 +445,12 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                             saNumeros={ctrl.saNumeros}
                             usedNumeroDigits={ctrl.usedNumeroDigits}
                             onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
-                            onUpdateNumero={(num) => ctrl.handleUpdateNumero(line, num)}
+                            onUpdateNumero={
+                              ctrl.secteur === 'bureautique'
+                                ? undefined
+                                : (num) => ctrl.handleUpdateNumero(line, num)
+                            }
+                            onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(line, patch)}
                             onDelete={() => ctrl.handleDeleteLine(line)}
                           />
                         ))
@@ -451,7 +465,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                   </div>
                 )}
 
-                {ctrl.visible('fixe') && (
+                {ctrl.hasFrameCategory('fixe') && (
                   <div
                     id="sp-sec-fixe"
                     className={`rounded-xl border bg-white overflow-hidden flex flex-col scroll-mt-24 ${
@@ -489,7 +503,12 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                             saNumeros={ctrl.saNumeros}
                             usedNumeroDigits={ctrl.usedNumeroDigits}
                             onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
-                            onUpdateNumero={(num) => ctrl.handleUpdateNumero(line, num)}
+                            onUpdateNumero={
+                              ctrl.secteur === 'bureautique'
+                                ? undefined
+                                : (num) => ctrl.handleUpdateNumero(line, num)
+                            }
+                            onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(line, patch)}
                             onDelete={() => ctrl.handleDeleteLine(line)}
                           />
                         ))
@@ -505,7 +524,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                 )}
               </div>
 
-              {ctrl.visible('internet') && (
+              {ctrl.hasFrameCategory('internet') && (
                 <div
                   id="sp-sec-internet"
                   className={`rounded-xl border bg-white overflow-hidden flex flex-col scroll-mt-24 ${
@@ -559,10 +578,26 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
             </div>
           )}
 
-          {/* ONGLET 2 : MATÉRIEL & FAS */}
+          {/* ONGLET MATÉRIEL & FAS */}
           {activeTab === 'materiel' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {ctrl.visible('materiel') && (
+            <div className="space-y-4">
+              {ctrl.secteur === 'bureautique' && (
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                  <label htmlFor="sp-fournisseur-propose-mat" className="text-sm font-semibold text-slate-900 shrink-0">
+                    Fournisseur de l&apos;offre proposée
+                  </label>
+                  <input
+                    id="sp-fournisseur-propose-mat"
+                    type="text"
+                    value={ctrl.fournisseurPropose}
+                    onChange={(e) => ctrl.handleFournisseurChange(e.target.value)}
+                    placeholder="Ex : Ricoh, Konica Minolta, Canon, Xerox…"
+                    className="h-8 text-sm border border-slate-300 rounded px-2 w-full max-w-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  />
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {ctrl.hasFrameCategory('materiel') && (
                 <div
                   id="sp-sec-materiel"
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col scroll-mt-24"
@@ -576,7 +611,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                     </div>
                     <span className="text-xs font-semibold text-slate-600 tabular-nums">
                       {formatEuroValue(
-                        ctrl.materielTotalFinal + ctrl.installationsTotal + ctrl.cart.autresPonctuels,
+                        ctrl.secteur === 'bureautique'
+                          ? ctrl.materielTotalFinal
+                          : ctrl.materielTotalFinal + ctrl.installationsTotal + ctrl.cart.autresPonctuels,
                       )}
                     </span>
                   </div>
@@ -596,6 +633,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                           saNumeros={ctrl.saNumeros}
                           usedNumeroDigits={ctrl.usedNumeroDigits}
                           onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
+                          onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(line, patch)}
                           onDelete={() => ctrl.handleDeleteLine(line)}
                         />
                       ))
@@ -610,7 +648,52 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                 </div>
               )}
 
-              {ctrl.visible('fas') && (
+              {ctrl.hasFrameCategory('options') && (
+                <div
+                  id="sp-sec-options"
+                  className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col scroll-mt-24"
+                >
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        {ctrl.lbl('installations')} ({ctrl.grouped.options.length})
+                      </h3>
+                      <CategoryStatusPill item={optionsCheck} />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                      {formatEuroValue(ctrl.installationsTotal + ctrl.cart.autresPonctuels)}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100 flex-1">
+                    {ctrl.grouped.options.length === 0 ? (
+                      <p className="px-4 py-3 text-xs text-slate-500">
+                        {optionsCheck?.hint || `Aucune option dans ${ctrl.lbl('installations').toLowerCase()}.`}
+                      </p>
+                    ) : (
+                      ctrl.grouped.options.map((line) => (
+                        <ProductLineRow
+                          key={`${line.instanceId}-${line.produitId ?? line.produitNom}`}
+                          line={line}
+                          catalogueProduct={ctrl.resolveCatalogueProduct(line)}
+                          badgeColorClass="bg-amber-50 text-amber-700"
+                          saNumeros={ctrl.saNumeros}
+                          usedNumeroDigits={ctrl.usedNumeroDigits}
+                          onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
+                          onDelete={() => ctrl.handleDeleteLine(line)}
+                        />
+                      ))
+                    )}
+                  </div>
+                  <CategoryProductAdder
+                    frameCategory="options"
+                    frameLabel={ctrl.lbl('installations')}
+                    catalogue={ctrl.catalogue}
+                    onAddProduct={ctrl.handleAddProduct}
+                  />
+                </div>
+              )}
+
+              {ctrl.hasFasFrame && (
                 <div
                   id="sp-sec-fas"
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col scroll-mt-24"
@@ -703,13 +786,14 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                   )}
                 </div>
               )}
+              </div>
             </div>
           )}
 
           {/* ONGLET 3 : CADEAUX, INDEMNITÉS & REMISES */}
           {activeTab === 'remises' && (
             <div className="space-y-4">
-              {ctrl.visible('cadeaux') && (
+              {ctrl.hasFrameCategory('cadeaux') && (
                 <div
                   id="sp-sec-cadeaux"
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col scroll-mt-24"
@@ -755,14 +839,28 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                 </div>
               )}
 
-              <IndemnitesEtRemisesBlock ctrl={ctrl} />
+              <IndemnitesEtRemisesBlock
+                ctrl={ctrl}
+                sections={
+                  ctrl.secteur === 'bureautique'
+                    ? ['indemnites', 'remises_operateur']
+                    : ['indemnites', 'mois_offerts', 'remises_operateur']
+                }
+                title="Indemnités & remises"
+                anchorId="sp-sec-indemnites"
+              />
             </div>
           )}
 
           {/* ONGLET 4 : FINANCEMENT, LOYER & MARGE */}
           {activeTab === 'financement' && (
             <div className="space-y-4">
-              <IndemnitesEtRemisesBlock ctrl={ctrl} />
+              <IndemnitesEtRemisesBlock
+                ctrl={ctrl}
+                sections={['marge', 'loyer']}
+                title="Loyer, marge & financement"
+                anchorId="sp-sec-financement"
+              />
             </div>
           )}
 

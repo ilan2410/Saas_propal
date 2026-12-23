@@ -2,7 +2,7 @@ import type { SuggestionsSpCompletes, SpAdresse, SpOrderItem, SpRemisesMode, SpT
 import { resolveSpOrder, sortBySpOrder, spRowCategory } from '@/lib/sp/categoryOrder';
 import { formatEuro } from '@/lib/sp/calculLoyer';
 import { parseExcelNumber } from './excel-values';
-import { deepApplyTitleCase, toTitleCase } from '@/lib/generators/word-data-utils';
+import { deepApplyTitleCase, multiplyMonthlyForQuarter, toTitleCase } from '@/lib/generators/word-data-utils';
 import { normalizePhoneNumber } from '@/lib/utils/formatting';
 import { withTableTotals } from './table-row-total';
 import { buildSpBudgetTables, type SpBudgetSource } from './sp-budget-tables';
@@ -138,11 +138,24 @@ export function buildSpWordData(
   // Pour les champs SP, livraison reprend la facturation lorsque les adresses sont identiques.
   const adresseLiv = sp.sp_livraison_identique ? adresseFact : sp.sp_adresse_livraison;
 
+  const finalMensuelStr = sp.sp_total_mensuel_final || totalMensuel;
+  const finalMensuelNum = amount(finalMensuelStr);
+  const actNum = amount(sp.sp_total_actuel);
+  const propNum = amount(sp.sp_total_propose);
+  const recNum = amount(sp.sp_total_recurrent);
+  const ecoNum = amount(sp.sp_economie_mensuelle);
+
   const data: Record<string, unknown> = {
     sp_economie_mensuelle: sp.sp_economie_mensuelle ?? '',
+    sp_economie_trimestrielle:
+      sp.sp_economie_trimestrielle ?? (ecoNum > 0 ? formatEuro(multiplyMonthlyForQuarter(ecoNum)) : ''),
     sp_economie_annuelle: sp.sp_economie_annuelle ?? '',
     sp_total_actuel: sp.sp_total_actuel ?? '',
+    sp_total_actuel_trimestriel:
+      sp.sp_total_actuel_trimestriel ?? (actNum > 0 ? formatEuro(multiplyMonthlyForQuarter(actNum)) : ''),
     sp_total_propose: sp.sp_total_propose ?? '',
+    sp_total_propose_trimestriel:
+      sp.sp_total_propose_trimestriel ?? (propNum > 0 ? formatEuro(multiplyMonthlyForQuarter(propNum)) : ''),
     sp_ameliorations: sp.sp_ameliorations ?? '',
     sp_nb_lignes: sp.sp_nb_lignes ?? '',
     sp_est_economie: sp.sp_est_economie ?? '',
@@ -182,6 +195,9 @@ export function buildSpWordData(
     sp_lignes_fixes: normalizeSpArrayRows(sp.sp_lignes_fixes ?? []),
     sp_internet: normalizeSpArrayRows(sp.sp_internet ?? []),
     sp_materiel: sp.sp_materiel ?? [],
+    sp_materiels_bureautique: sp.sp_materiels_bureautique ?? sp.sp_materiel ?? [],
+    sp_maintenance_clics: sp.sp_maintenance_clics ?? [],
+    sp_options_bureautique: sp.sp_options_bureautique ?? [],
     sp_situation_proposee_complet: normalizeSpArrayRows(sp.sp_situation_proposee_complet ?? []),
     sp_situation_proposee_forfaits: normalizeSpArrayRows(sp.sp_situation_proposee_forfaits ?? []),
     sp_situation_proposee_forfaits_sans_remise: normalizeSpArrayRows(sp.sp_situation_proposee_forfaits_sans_remise ?? []),
@@ -197,7 +213,7 @@ export function buildSpWordData(
     sp_toutes_lignes: normalizeSpArrayRows(sp.sp_toutes_lignes ?? []),
     sp_tout: sp.sp_tout ?? [],
 
-    sp_duree_trimestres: sp.sp_duree_trimestres ?? '',
+    sp_duree_trimestres: sp.sp_duree_trimestres ?? (sp.sp_trimestres != null ? String(sp.sp_trimestres) : ''),
     sp_total_forfaits_mensuel_ht: sp.sp_total_forfaits_mensuel_ht ?? '',
     sp_total_forfaits_mensuel_ht_avant_remise_operateur: sp.sp_total_forfaits_mensuel_ht_avant_remise_operateur ?? '',
     sp_total_materiel_ht: sp.sp_total_materiel_ht ?? '',
@@ -208,7 +224,18 @@ export function buildSpWordData(
     sp_total_complet: sp.sp_total_complet ?? '',
 
     sp_total_recurrent: sp.sp_total_recurrent ?? '',
-    sp_total_mensuel_final: sp.sp_total_mensuel_final || totalMensuel,
+    sp_total_recurrent_trimestriel:
+      sp.sp_total_recurrent_trimestriel ?? (recNum > 0 ? formatEuro(recNum * 3) : ''),
+    sp_total_mensuel_final: finalMensuelStr,
+    sp_total_mensuel_final_trimestriel:
+      sp.sp_total_mensuel_final_trimestriel ??
+      sp.sp_loyer_trimestriel ??
+      (finalMensuelNum > 0 ? formatEuro(finalMensuelNum * 3) : ''),
+    sp_total_trimestriel_final:
+      sp.sp_total_trimestriel_final ??
+      sp.sp_total_mensuel_final_trimestriel ??
+      sp.sp_loyer_trimestriel ??
+      (finalMensuelNum > 0 ? formatEuro(finalMensuelNum * 3) : ''),
     sp_total_ponctuel: sp.sp_total_ponctuel ?? '',
     sp_total_indemnites: sp.sp_total_indemnites ?? '',
     sp_remise_mois_offert: sp.sp_remise_mois_offert ?? '',

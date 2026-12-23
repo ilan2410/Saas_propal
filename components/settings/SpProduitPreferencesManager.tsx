@@ -25,7 +25,7 @@ const CATEGORIE_LABELS: Record<CatalogueCategorie, string> = {
   cloud: 'Cloud',
   equipement: 'Équipement',
   copieur: 'Copieur / Multifonction',
-  maintenance: 'Maintenance & Clics',
+  maintenance: 'Maintenance',
   logiciel: 'Logiciel / GED',
   cadeau: 'Cadeau',
   installation: 'Installation',

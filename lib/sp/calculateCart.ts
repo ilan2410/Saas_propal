@@ -8,6 +8,8 @@ import type {
   SpProduitLibre,
   SpCodePromoInfo,
   SpPreferencesProduits,
+  SpBureautiqueSpecs,
+  SpBureautiqueWordFields,
 } from '@/types';
 import {
   calculerBaseLoyer,
@@ -17,6 +19,7 @@ import {
   lireLoyerManuel,
   lireRemiseMoisOffertsManuelle,
   resolveTotalMensuelFinal,
+  sanitizeSpConfigLoyerForSecteur,
   DEFAULT_CONFIG_LOYER,
   type ResultatLoyer,
 } from './calculLoyer';
@@ -44,6 +47,10 @@ export interface CartLine {
   prixOriginalTotal?: number;
   /** Prix de base total (saisi ou calculé), avant remise opérateur et modification du prix final. */
   prixAvantRemiseTotal?: number;
+  /** Caractéristiques bureautique (volumes copies inclus, coûts clics, format, vitesse) issues du catalogue + overrides panier. */
+  bureautiqueSpecs?: SpBureautiqueSpecs;
+  /** Coût total HT des copies incluses sur la ligne (Copies N&B × Coût N&B + Copies Couleur × Coût Couleur) × quantité. */
+  copiesCost?: number;
 }
 
 export interface SpCartSummary {
@@ -170,6 +177,114 @@ function getNumeroOverride(
   }
   if (typeof rep.valeur === 'string' && rep.valeur.trim()) return rep.valeur.trim();
   return undefined;
+}
+
+const CATALOGUE_BUREAUTIQUE_SPEC_KEYS: Array<keyof SpBureautiqueSpecs> = [
+  'format',
+  'couleur',
+  'vitesse_ppm',
+  'prix_clic_nb',
+  'prix_clic_couleur',
+];
+
+const BUREAUTIQUE_SPEC_KEYS: Array<keyof SpBureautiqueSpecs> = [
+  ...CATALOGUE_BUREAUTIQUE_SPEC_KEYS,
+  'volume_inclus_nb',
+  'volume_inclus_couleur',
+];
+
+function parseBureautiqueSpecsRecord(
+  input: unknown,
+  keys: Array<keyof SpBureautiqueSpecs>,
+): SpBureautiqueSpecs {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {};
+  }
+  const rec = input as Record<string, unknown>;
+  const out: SpBureautiqueSpecs = {};
+  for (const key of keys) {
+    const val = rec[key];
+    if (val != null && String(val).trim() !== '') {
+      out[key] = String(val).trim();
+    }
+  }
+  return out;
+}
+
+export function extractCatalogueBureautiqueSpecs(caracteristiques: unknown): SpBureautiqueSpecs {
+  return parseBureautiqueSpecsRecord(caracteristiques, CATALOGUE_BUREAUTIQUE_SPEC_KEYS);
+}
+
+export function getBureautiqueSpecsOverride(
+  reponses: SpQuestionReponse[],
+  instanceId: string,
+  produitNom: string,
+  produitId?: string,
+): SpBureautiqueSpecs | undefined {
+  const rep = reponses.find((r) => r.question_id === `bureautique_${instanceId}`);
+  if (!rep || typeof rep.valeur !== 'string') return undefined;
+  try {
+    const parsed = JSON.parse(rep.valeur);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const obj = parsed as Record<string, unknown>;
+    const candidates = [produitId, produitNom].filter((k): k is string => !!k);
+    for (const k of candidates) {
+      if (k in obj && obj[k] && typeof obj[k] === 'object' && !Array.isArray(obj[k])) {
+        return parseBureautiqueSpecsRecord(obj[k], BUREAUTIQUE_SPEC_KEYS);
+      }
+    }
+    return parseBureautiqueSpecsRecord(obj, BUREAUTIQUE_SPEC_KEYS);
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseBureautiqueNumber(raw?: string): number {
+  if (!raw || typeof raw !== 'string') return 0;
+  const cleaned = raw
+    .replace(/\u202f|\u00a0|\s/g, '')
+    .replace(/€/g, '')
+    .replace(/,/g, '.')
+    .replace(/[^0-9.-]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function calculateBureautiqueCopiesCost(specs?: SpBureautiqueSpecs, quantite = 1): number {
+  if (!specs) return 0;
+  const volNb = parseBureautiqueNumber(specs.volume_inclus_nb);
+  const prixNb = parseBureautiqueNumber(specs.prix_clic_nb);
+  const volCoul = parseBureautiqueNumber(specs.volume_inclus_couleur);
+  const prixCoul = parseBureautiqueNumber(specs.prix_clic_couleur);
+  const unitCost = volNb * prixNb + volCoul * prixCoul;
+  if (!(unitCost > 0)) return 0;
+  const qty = Number.isFinite(quantite) && quantite > 0 ? quantite : 1;
+  return Math.round(unitCost * qty * 100) / 100;
+}
+
+export function mergeBureautiqueSpecs(
+  base?: SpBureautiqueSpecs,
+  override?: SpBureautiqueSpecs,
+): SpBureautiqueSpecs | undefined {
+  const merged: SpBureautiqueSpecs = { ...(base ?? {}), ...(override ?? {}) };
+  for (const key of BUREAUTIQUE_SPEC_KEYS) {
+    if (!merged[key] || !merged[key]!.trim()) {
+      delete merged[key];
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+export function toWordBureautiqueFields(specs?: SpBureautiqueSpecs): SpBureautiqueWordFields {
+  return {
+    sp_format: specs?.format ?? '',
+    sp_couleur: specs?.couleur ?? '',
+    sp_vitesse_ppm: specs?.vitesse_ppm ?? '',
+    sp_volume_inclus_nb: specs?.volume_inclus_nb ?? '',
+    sp_volume_inclus_couleur: specs?.volume_inclus_couleur ?? '',
+    sp_prix_clic_nb: specs?.prix_clic_nb ?? '',
+    sp_prix_clic_couleur: specs?.prix_clic_couleur ?? '',
+  };
 }
 
 function defaultPrixUnitaire(p: CatalogueProduit): number {
@@ -336,6 +451,45 @@ export function resolveCartLineNumero(
 
 // ── Core ─────────────────────────────────────────────────────────────
 
+export function isBureautiqueCartContext(
+  catalogue?: CatalogueProduit[],
+  donneesExtraites?: Record<string, unknown>,
+  lines?: Array<{ categorie?: string }>,
+): boolean {
+  if (
+    donneesExtraites &&
+    typeof donneesExtraites._sa_edit_context === 'object' &&
+    donneesExtraites._sa_edit_context !== null &&
+    (donneesExtraites._sa_edit_context as Record<string, unknown>).secteur === 'bureautique'
+  ) {
+    return true;
+  }
+  if (Array.isArray(donneesExtraites?.materiels) || Array.isArray(donneesExtraites?.facturation_clics)) {
+    return true;
+  }
+  if (
+    Array.isArray(catalogue) &&
+    catalogue.length > 0 &&
+    catalogue.some(
+      (p) =>
+        p.secteur_catalogue === 'bureautique' ||
+        p.categorie === 'copieur' ||
+        p.categorie === 'maintenance' ||
+        p.categorie === 'logiciel',
+    )
+  ) {
+    return true;
+  }
+  if (
+    lines?.some(
+      (l) => l.categorie === 'copieur' || l.categorie === 'maintenance' || l.categorie === 'logiciel',
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Build the real-time SP cart summary from current responses.
  * - Aggregates monthly subscriptions (fixe / mobile / internet)
@@ -363,6 +517,7 @@ export function calculateCartSummary(
     if (rep.question_id.startsWith('fas_')) continue;
     if (rep.question_id.startsWith('prix_')) continue;
     if (rep.question_id.startsWith('quantite_')) continue;
+    if (rep.question_id.startsWith('bureautique_')) continue;
     if (rep.question_id.startsWith('__skip__')) continue;
 
     const baseQId = rep.question_id.replace(/__iter_\d+$/, '');
@@ -629,15 +784,36 @@ export function calculateCartSummary(
     else delete line.prixOriginalTotal;
   }
 
-  // 2c. Résoudre le numéro de chaque ligne : override panier > label de boucle.
+  // 2c. Résoudre le numéro et les caractéristiques bureautique de chaque ligne : override panier > catalogue / label de boucle.
   const loopLabels = buildLoopLabelsByGroup(questions, reponses, donneesExtraites);
   for (const line of lines) {
     const override = getNumeroOverride(reponses, line.instanceId, line.produitNom, line.produitId);
     line.numero = override ?? resolveCartLineNumero(line, questions, loopLabels) ?? '';
     if (!line.numero) delete line.numero;
+
+    const catProduit = line.produitId ? findProduct(catalogue, line.produitId) : findProduct(catalogue, line.produitNom);
+    const effectiveCategorie = catProduit?.categorie ?? line.categorie;
+    if (effectiveCategorie === 'copieur') {
+      const baseSpecs = catProduit ? extractCatalogueBureautiqueSpecs(catProduit.caracteristiques) : undefined;
+      const specOverride = getBureautiqueSpecsOverride(reponses, line.instanceId, line.produitNom, line.produitId);
+      const mergedSpecs = mergeBureautiqueSpecs(baseSpecs, specOverride);
+      if (mergedSpecs) {
+        line.bureautiqueSpecs = mergedSpecs;
+        const copiesCost = calculateBureautiqueCopiesCost(mergedSpecs, line.quantite);
+        if (copiesCost > 0) line.copiesCost = copiesCost;
+        else delete line.copiesCost;
+      } else {
+        delete line.bureautiqueSpecs;
+        delete line.copiesCost;
+      }
+    } else {
+      delete line.bureautiqueSpecs;
+      delete line.copiesCost;
+    }
   }
 
   // 3. Aggregate by category
+  const isBureautique = isBureautiqueCartContext(catalogue, donneesExtraites, lines);
   const abos = { fixe: 0, mobile: 0, internet: 0, totalMensuel: 0 };
   let materiel = 0;
   let cadeaux = 0;
@@ -652,7 +828,7 @@ export function calculateCartSummary(
       switch (line.categorie) {
         case 'fixe':
         case 'copieur':
-          abos.fixe += line.prixTotal;
+          abos.fixe += line.prixTotal + (line.copiesCost ?? 0);
           break;
         case 'mobile':
         case 'maintenance':
@@ -666,11 +842,22 @@ export function calculateCartSummary(
         default:
           autresMensuels += line.prixTotal;
       }
+    } else if (isBureautique) {
+      switch (line.categorie) {
+        case 'copieur':
+          materiel += line.prixTotal + (line.copiesCost ?? 0);
+          break;
+        case 'cadeau':
+          cadeaux += line.prixTotal;
+          break;
+        default:
+          installations += line.prixTotal;
+      }
     } else {
       switch (line.categorie) {
         case 'equipement':
         case 'copieur':
-          materiel += line.prixTotal;
+          materiel += line.prixTotal + (line.copiesCost ?? 0);
           break;
         case 'cadeau':
           cadeaux += line.prixTotal;
@@ -692,7 +879,10 @@ export function calculateCartSummary(
   const totalPonctuel = materiel + cadeaux + installations + fas + autresPonctuels;
 
   // 4. Loyer
-  const config = spConfigLoyer ?? DEFAULT_CONFIG_LOYER;
+  const config =
+    (isBureautique
+      ? sanitizeSpConfigLoyerForSecteur(spConfigLoyer, 'bureautique')
+      : spConfigLoyer) ?? DEFAULT_CONFIG_LOYER;
   const baremes = config.baremes ?? [];
   const baremeFinancement = resolveBaremeFinancement(baremes);
 
@@ -722,16 +912,18 @@ export function calculateCartSummary(
   }
   // 5. Composantes additionnelles : remise mois offert, indemnités, marge
   const questionMargeIds = questions.filter((q) => q.affichage === 'marge').map((q) => q.id);
-  const moisOfferts = resolveMoisOfferts(baremes, dureeMois,
-    config.widget_marge?.mode === 'automatique'
-      ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
-          !questionMargeIds.some((id) => r.question_id === id || r.question_id.startsWith(`${id}__iter_`)))
-      : reponses,
-    donneesExtraites, catalogue, { modeDirect, panier: lines },
-  );
-  const remiseMoisOffertCalculee = abos.totalMensuel * moisOfferts;
-  const remiseMoisOffertManuelle = lireRemiseMoisOffertsManuelle(reponses, config);
-  const remiseMoisOffert = remiseMoisOffertManuelle ?? remiseMoisOffertCalculee;
+  const moisOfferts = isBureautique
+    ? 0
+    : resolveMoisOfferts(baremes, dureeMois,
+        config.widget_marge?.mode === 'automatique'
+          ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
+              !questionMargeIds.some((id) => r.question_id === id || r.question_id.startsWith(`${id}__iter_`)))
+          : reponses,
+        donneesExtraites, catalogue, { modeDirect, panier: lines },
+      );
+  const remiseMoisOffertCalculee = isBureautique ? 0 : abos.totalMensuel * moisOfferts;
+  const remiseMoisOffertManuelle = isBureautique ? null : lireRemiseMoisOffertsManuelle(reponses, config);
+  const remiseMoisOffert = isBureautique ? 0 : (remiseMoisOffertManuelle ?? remiseMoisOffertCalculee);
 
   const indemnites = resolveIndemnites(reponses, questions, donneesExtraites);
 

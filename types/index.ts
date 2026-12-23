@@ -864,7 +864,27 @@ export interface SpMandatSepa {
 
 // ── Données SP structurées ────────────────────────────────────────
 
-export interface SpLigneMobile {
+export interface SpBureautiqueSpecs {
+  format?: string;
+  couleur?: string;
+  vitesse_ppm?: string;
+  volume_inclus_nb?: string;
+  volume_inclus_couleur?: string;
+  prix_clic_nb?: string;
+  prix_clic_couleur?: string;
+}
+
+export interface SpBureautiqueWordFields {
+  sp_format?: string;
+  sp_couleur?: string;
+  sp_vitesse_ppm?: string;
+  sp_volume_inclus_nb?: string;
+  sp_volume_inclus_couleur?: string;
+  sp_prix_clic_nb?: string;
+  sp_prix_clic_couleur?: string;
+}
+
+export interface SpLigneMobile extends SpBureautiqueWordFields {
   sp_nom_ligne: string;
   sp_numero?: string;
   sp_quantite?: string;
@@ -872,8 +892,11 @@ export interface SpLigneMobile {
   sp_produit_id?: string;
   sp_produit_fournisseur?: string;
   sp_prix_actuel: string;
+  sp_prix_actuel_trimestriel?: string;
   sp_prix_propose: string;
+  sp_prix_propose_trimestriel?: string;
   sp_economie: string;
+  sp_economie_trimestrielle?: string;
   sp_analyse: string;
   sp_justification: string;
   sp_type_ligne: 'Mobile';
@@ -893,11 +916,13 @@ export interface SpInternet extends SpLigneBase {
   sp_type_ligne: 'Internet';
 }
 
-export interface SpMateriel {
+export interface SpMateriel extends SpBureautiqueWordFields {
   sp_materiel_nom: string;
   sp_materiel_ref?: string;
+  sp_materiel_description?: string;
   sp_materiel_quantite?: string;
   sp_materiel_prix_mensuel: string;
+  sp_materiel_prix_trimestriel?: string;
   sp_materiel_duree_engagement: string;
   sp_materiel_commentaire: string;
   sp_materiel_produit_id?: string;
@@ -908,7 +933,7 @@ export interface SpMateriel {
 
 // ── Lot 4: Tables filtrées ────────────────────────────────────────
 
-export interface SpSituationProposeeLigne {
+export interface SpSituationProposeeLigne extends SpBureautiqueWordFields {
   sp_sp_type: string;
   sp_sp_nom: string;
   sp_sp_numero?: string;
@@ -917,21 +942,25 @@ export interface SpSituationProposeeLigne {
   sp_sp_description: string;
   sp_sp_fournisseur?: string;
   sp_sp_prix_actuel?: string;
+  sp_sp_prix_actuel_trimestriel?: string;
   sp_sp_prix_propose: string;
+  sp_sp_prix_propose_trimestriel?: string;
   sp_sp_prix_avant_remise_operateur?: string;
   sp_sp_prix_total_avant_remise_operateur?: string;
   prix_total?: string;
   sp_sp_economie?: string;
+  sp_sp_economie_trimestrielle?: string;
   sp_sp_analyse?: string;
   _prix_raw: number;
 }
 
-export interface SpMaterielDetail {
+export interface SpMaterielDetail extends SpBureautiqueWordFields {
   sp_matd_nom: string;
   sp_matd_ref?: string;
   sp_matd_fournisseur?: string;
   sp_matd_quantite: string;
   sp_matd_prix_ht: string;
+  sp_matd_prix_trimestriel_ht?: string;
   sp_matd_description: string;
   sp_matd_frequence: string;
   sp_matd_image_url?: string;
@@ -939,7 +968,7 @@ export interface SpMaterielDetail {
   _prix_raw: number;
 }
 
-export interface SpBdcOperateurLigne {
+export interface SpBdcOperateurLigne extends SpBureautiqueWordFields {
   sp_bdc_op_type: string;
   sp_bdc_op_nom: string;
   sp_bdc_op_numero?: string;
@@ -947,29 +976,33 @@ export interface SpBdcOperateurLigne {
   sp_bdc_op_fournisseur?: string;
   sp_bdc_op_quantite: string;
   sp_bdc_op_prix_mensuel_ht: string;
+  sp_bdc_op_prix_trimestriel_ht?: string;
   sp_bdc_op_prix_mensuel_ht_sans_remise: string;
   sp_bdc_op_prix_actuel?: string;
   sp_bdc_op_economie?: string;
   _prix_mensuel_raw: number;
 }
 
-export interface SpBdcInternetLigne {
+export interface SpBdcInternetLigne extends SpBureautiqueWordFields {
   sp_bdc_int_nom: string;
   sp_bdc_int_produit?: string;
   sp_bdc_int_fournisseur?: string;
   sp_bdc_int_quantite: string;
   sp_bdc_int_prix_mensuel_ht: string;
+  sp_bdc_int_prix_trimestriel_ht?: string;
   sp_bdc_int_prix_mensuel_ht_sans_remise: string;
   sp_bdc_int_prix_actuel?: string;
   _prix_mensuel_raw: number;
 }
 
-export interface SpBdcMaterielLigne {
+export interface SpBdcMaterielLigne extends SpBureautiqueWordFields {
   sp_bdc_mat_nom: string;
   sp_bdc_mat_ref?: string;
+  sp_bdc_mat_description?: string;
   sp_bdc_mat_fournisseur?: string;
   sp_bdc_mat_quantite: string;
   sp_bdc_mat_prix_ht: string;
+  sp_bdc_mat_prix_trimestriel_ht?: string;
   sp_bdc_mat_frequence: string;
   _prix_raw: number;
 }
@@ -1066,9 +1099,12 @@ export interface SuggestionsSpCompletes extends SuggestionsGenerees {
   sp_tout?: (SpLigneMobile | SpLigneFixe | SpInternet | SpMateriel)[];
 
   sp_economie_mensuelle: string;
+  sp_economie_trimestrielle?: string;
   sp_economie_annuelle: string;
   sp_total_actuel: string;
+  sp_total_actuel_trimestriel?: string;
   sp_total_propose: string;
+  sp_total_propose_trimestriel?: string;
   sp_ameliorations: string;
   sp_nb_lignes: string;
   sp_est_economie: string;
@@ -1076,9 +1112,12 @@ export interface SuggestionsSpCompletes extends SuggestionsGenerees {
 
   // ── Récurrent / Ponctuel ───────────────────────────────────────
   sp_total_recurrent?: string;
+  sp_total_recurrent_trimestriel?: string;
   sp_total_ponctuel?: string;
   /** Montant mensuel final affiché au client (abonnements et/ou loyer selon `SpConfigLoyer.mode_total_mensuel`). */
   sp_total_mensuel_final?: string;
+  sp_total_mensuel_final_trimestriel?: string;
+  sp_total_trimestriel_final?: string;
   sp_total_indemnites?: string;
   /** Calcul d'indemnité figé à la génération SP, partagé par tous les exports. */
   sp_indemnites_calcul?: SpIndemnitesCalculSnapshot;

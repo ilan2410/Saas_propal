@@ -54,13 +54,13 @@ RÈGLES:
 - Réponds uniquement avec un objet JSON valide, sans markdown ni commentaire.
 - Retourne seulement les champs demandés. Utilise null si une valeur n'est pas documentée et [] si aucun élément d'un tableau n'est trouvé ; n'invente ni machine ni tarif.
 - Parcours toutes les pages et tous les documents. Distingue fournisseur, société cliente, loueur financier et mainteneur lorsqu'ils diffèrent.
-- Identifie chaque matériel par son numéro de série si disponible, sinon par modèle et site. Ne duplique pas une machine parce qu'elle apparaît dans plusieurs factures ; conserve la quantité réelle.
+- Identifie et extrais EXHAUSTIVEMENT chaque matériel présent dans les documents (copieur, imprimante, multifonction, scanner, option matérielle) par son numéro de série si disponible, sinon par modèle et site. N'omets aucune machine mentionnée sur une facture de loyer, une facture de maintenance/clics, un contrat, un échéancier ou une annexe. Ne duplique pas une même machine lorsqu'elle apparaît dans plusieurs documents ; conserve la quantité réelle et rattache-lui son loyer, sa maintenance, ses compteurs, ses options et son engagement.
 - Sépare loyer, maintenance, options et coût par clic. Ne confonds pas volumes inclus, relevés cumulés et pages facturées hors forfait.
 - Reprends les montants HT lorsqu'ils sont indiqués. Si seuls des montants TTC sont disponibles, utilise le taux de TVA indiqué, ou 20 % à défaut, pour convertir en HT. N'invente pas de montant si la base de calcul manque.
 - Mensualise les loyers et maintenances explicitement trimestriels (division par 3), semestriels (par 6) ou annuels (par 12). Ne divise pas les prix unitaires par clic ni les relevés de compteurs.
 - Les prix par clic sont unitaires en euros, pas des loyers mensuels ; conserve leurs décimales. Les valeurs de compteur sont des index cumulés, pas des volumes mensuels.
 - Utilise de vrais booléens uniquement si l'inclusion ou la reconduction est explicitement indiquée ; sinon null. Conserve les dates au format JJ/MM/AAAA.
-- Ne calcule pas de résiliation, d'économies ou de coût futur sans données suffisantes. Ne fabrique aucune information pour atteindre un nombre de copieurs déclaré ; laisse les emplacements sans données vides.
+- Ne calcule pas de résiliation, d'économies ou de coût futur sans données suffisantes. Ne fabrique aucune machine ni information absente des documents ; laisse les emplacements sans données vides.
 
 DOCUMENT(S):
 {documents}

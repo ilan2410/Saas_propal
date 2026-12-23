@@ -3,7 +3,8 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, X, ImageIcon, Trash2, Plus, Search } from 'lucide-react';
-import type { CatalogueCategorie, CatalogueProduit, CatalogueProduitTranche, ProduitDestinations, CatalogueSecteur } from '@/types';
+import type { CatalogueCategorie, CatalogueProduit, CatalogueProduitTranche, ProduitDestinations, CatalogueSecteur, SpBureautiqueSpecs } from '@/types';
+import { extractCatalogueBureautiqueSpecs } from '@/lib/sp/calculateCart';
 
 type FormState = {
   categorie: CatalogueCategorie;
@@ -24,6 +25,7 @@ type FormState = {
   tranches_actives: boolean;
   tranches: CatalogueProduitTranche[];
   options_produits_ids: string[];
+  bureautique: SpBureautiqueSpecs;
 };
 
 export function CatalogueProduitForm({
@@ -82,6 +84,7 @@ export function CatalogueProduitForm({
       tranches_actives: tranches.length > 0,
       tranches,
       options_produits_ids: initialProduit?.options_produits_ids ?? [],
+      bureautique: extractCatalogueBureautiqueSpecs(initialProduit?.caracteristiques),
     };
   }, [initialProduit]);
 
@@ -132,7 +135,7 @@ export function CatalogueProduitForm({
     productSecteur === 'bureautique'
       ? [
           { value: 'copieur', label: 'Copieur / Multifonction' },
-          { value: 'maintenance', label: 'Maintenance & Forfait copies' },
+          { value: 'maintenance', label: 'Maintenance' },
           { value: 'logiciel', label: 'Logiciel / GED' },
           { value: 'equipement', label: 'Équipement / Option matériel' },
           { value: 'cloud', label: 'Cloud' },
@@ -147,7 +150,7 @@ export function CatalogueProduitForm({
           { value: 'cloud', label: 'Cloud' },
           { value: 'equipement', label: 'Équipement' },
           { value: 'copieur', label: 'Copieur / Multifonction' },
-          { value: 'maintenance', label: 'Maintenance & Forfait copies' },
+          { value: 'maintenance', label: 'Maintenance' },
           { value: 'logiciel', label: 'Logiciel / GED' },
           { value: 'cadeau', label: 'Cadeau' },
           { value: 'installation', label: 'Installation' },
@@ -253,6 +256,31 @@ export function CatalogueProduitForm({
         }
       }
 
+      const nextCaracteristiques: Record<string, unknown> = {
+        ...(initialProduit?.caracteristiques && typeof initialProduit.caracteristiques === 'object'
+          ? initialProduit.caracteristiques
+          : {}),
+      };
+      delete nextCaracteristiques.volume_inclus_nb;
+      delete nextCaracteristiques.volume_inclus_couleur;
+      if (form.categorie === 'copieur') {
+        for (const key of [
+          'format',
+          'couleur',
+          'vitesse_ppm',
+          'prix_clic_nb',
+          'prix_clic_couleur',
+        ] as const) {
+          const val = form.bureautique[key]?.trim();
+          if (val) nextCaracteristiques[key] = val;
+          else delete nextCaracteristiques[key];
+        }
+      } else {
+        for (const key of ['format', 'couleur', 'vitesse_ppm', 'prix_clic_nb', 'prix_clic_couleur'] as const) {
+          delete nextCaracteristiques[key];
+        }
+      }
+
       const payload = {
         categorie: form.categorie,
         nom: form.nom.trim(),
@@ -272,6 +300,7 @@ export function CatalogueProduitForm({
         image_url: form.image_url || null,
         actif: form.actif,
         destinations: form.destinations,
+        caracteristiques: nextCaracteristiques,
         prix_par_tranche: form.tranches_actives && form.tranches.length > 0 ? form.tranches : null,
         options_produits_ids: form.options_produits_ids.length > 0 ? form.options_produits_ids : null,
         is_global: isAdmin,
@@ -460,6 +489,79 @@ export function CatalogueProduitForm({
           ))}
         </div>
       </div>
+
+      {form.categorie === 'copieur' && (
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/30 p-4 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">
+              Caractéristiques copieur &amp; Coûts copies (optionnel)
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Valeurs par défaut injectées dans les variables Word/Excel (ex.{' '}
+              <code>{'{{sp_prix_clic_nb}}'}</code>, <code>{'{{sp_prix_clic_couleur}}'}</code>) et modifiables par dossier dans le panier SP. Les volumes de copies incluses se renseignent directement dans la SP.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Format</label>
+              <input
+                value={form.bureautique.format ?? ''}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, format: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                placeholder="Ex: A3, A4"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Couleur / N&amp;B</label>
+              <input
+                value={form.bureautique.couleur ?? ''}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, couleur: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                placeholder="Ex: Couleur & N&B"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Vitesse d&apos;impression</label>
+              <input
+                value={form.bureautique.vitesse_ppm ?? ''}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, vitesse_ppm: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                placeholder="Ex: 33 ppm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Coût copie N&amp;B (€ HT)</label>
+              <input
+                value={form.bureautique.prix_clic_nb ?? ''}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, prix_clic_nb: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                placeholder="Ex: 0,006 €"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Coût copie Couleur (€ HT)</label>
+              <input
+                value={form.bureautique.prix_clic_couleur ?? ''}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, prix_clic_couleur: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                placeholder="Ex: 0,06 €"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mb-6">
         <label className="block text-sm font-medium text-gray-700 mb-2">Type de facturation</label>

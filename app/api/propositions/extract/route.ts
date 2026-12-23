@@ -285,9 +285,8 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { template_id, documents_urls, nom_client, proposition_id } = body;
-    const copieursCount = Math.max(1, Number(body?.copieurs_count || 1));
 
-    console.log('📥 Extraction demandée:', { template_id, documents_urls, nom_client, copieursCount });
+    console.log('📥 Extraction demandée:', { template_id, documents_urls, nom_client });
 
     // Validation des entrées
     if (!template_id) {
@@ -514,14 +513,14 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
     const inclureChargesVariables =
       (isRecord(template.file_config) ? template.file_config.inclure_charges_variables_sa : undefined) !== false;
 
-    // Bureautique : aider l'extraction à produire un nombre cohérent de lignes (si l'utilisateur a indiqué N copieurs)
-    if (secteurTemplate === 'bureautique' && copieursCount > 1) {
+    // Bureautique : extraction exhaustive de tous les matériels détectés dans les documents
+    if (secteurTemplate === 'bureautique') {
       promptToUse = `${promptToUse.trim()}
 
-CONTRAINTE BUREAUTIQUE - NOMBRE DE COPIEURS:
-- L'utilisateur indique qu'il y a ${copieursCount} copieur(s).
-- Assure-toi que les tableaux suivants contiennent AU MOINS ${copieursCount} élément(s) : materiels, locations, maintenance, facturation_clics, releves_compteurs, options, engagements.
-- Si le document ne permet pas de remplir certains éléments, ajoute quand même des objets vides {} ou des valeurs null pour atteindre ${copieursCount} élément(s).
+EXHAUSTIVITÉ DU PARC MATÉRIEL BUREAUTIQUE:
+- Parcours l'intégralité des documents fournis (factures leaser, factures de maintenance/copies, contrats, bons de commande, échéanciers, annexes de parc) et extrais TOUS les matériels identifiés (copieurs, imprimantes, multifonctions, scanners, traceurs, équipements de finition).
+- Crée une entrée distincte par machine dans materiels (identifiée par son numéro de série, ou à défaut par son modèle et son site/service) et rattache-lui ses entrées correspondantes dans locations, maintenance, facturation_clics, releves_compteurs, options et engagements.
+- N'omets aucune machine présente dans les documents, même si elle n'apparaît que sur une facture de maintenance, un relevé compteur ou une annexe. N'invente jamais d'objet vide ni de machine fictive.
 `;
     }
 
@@ -708,7 +707,6 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
           claude_model: modelToUse,
           claude_effort: effortToUse,
           secteur: secteurTemplate,
-          copieurs_count: secteurTemplate === 'bureautique' ? copieursCount : undefined,
         }),
       );
       const coveredFields = new Set(report.field_coverage.map((item) => item.field));
@@ -749,34 +747,6 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       );
     }
 
-    // Post-traitement bureautique : garantir des arrays d'au moins N éléments
-    const ensureBureautiqueArraysCount = (data: unknown, count: number): Record<string, unknown> => {
-      const target = Math.max(1, Number(count || 1));
-      const base =
-        data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
-      const next: Record<string, unknown> = { ...base };
-      const keys = [
-        'materiels',
-        'locations',
-        'maintenance',
-        'facturation_clics',
-        'releves_compteurs',
-        'options',
-        'engagements',
-      ];
-
-      for (const k of keys) {
-        const currentRaw = next[k];
-        const current = Array.isArray(currentRaw) ? [...currentRaw] : [];
-        if (current.length < target) {
-          for (let i = current.length; i < target; i += 1) current.push({});
-        }
-        next[k] = current;
-      }
-
-      return next;
-    };
-
     const templateWordConfig = (template.file_config ?? {}) as WordConfig;
     const orgPreferences = (organization.preferences ?? {}) as { sp_config_resiliation?: SpConfigResiliation };
     const resiliationConfig =
@@ -784,11 +754,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
       ?? orgPreferences.sp_config_resiliation;
 
     const propositionCreatedAt = typeof proposition.created_at === 'string' ? proposition.created_at : null;
-    const enrichedExtractedData = enrichSituationActuelle(extractedData, resiliationConfig, propositionCreatedAt, inclureChargesVariables, secteurTemplate);
-    const extractedDataFinal =
-      secteurTemplate === 'bureautique'
-        ? ensureBureautiqueArraysCount(enrichedExtractedData, copieursCount)
-        : enrichedExtractedData;
+    const extractedDataFinal = enrichSituationActuelle(extractedData, resiliationConfig, propositionCreatedAt, inclureChargesVariables, secteurTemplate);
     if (templateWordConfig.sp_config_mode_direct?.actif === true) {
       extractedDataFinal._sa_confirmation_required = true;
       extractedDataFinal._sa_edit_context = {

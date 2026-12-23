@@ -34,7 +34,7 @@ const SP_LABELS_TELEPHONIE: Record<SpOrderItem, string> = {
 const SP_LABELS_BUREAUTIQUE: Record<SpOrderItem, string> = {
   internet: 'Logiciels & Cloud (GED, suivi d’impression, solutions cloud…)',
   fixe: 'Location Copieurs (copieurs en location mensuelle…)',
-  mobile: 'Maintenance & Clics (contrats de maintenance, forfaits copies N&B / couleur…)',
+  mobile: 'Maintenance (contrats de maintenance, forfaits copies N&B / couleur…)',
   materiel: 'Copieurs & Options matérielles (multifonctions, finishers, bacs, accessoires…)',
   remises: 'Remises (toutes les remises regroupées)',
 };
@@ -827,7 +827,7 @@ export function SpCategoriesOrderManager({ templates, orgSecteur }: Props) {
           description={
             isBureautique ? (
               <>
-                Définit l&apos;ordre des catégories Logiciels &amp; Cloud, Location Copieurs, Maintenance &amp; Clics et
+                Définit l&apos;ordre des catégories Logiciels &amp; Cloud, Location Copieurs, Maintenance et
                 Copieurs &amp; Options dans les tableaux de la <strong>situation proposée Bureautique</strong> (Word et Excel)
                 qui mélangent plusieurs catégories, ainsi que la place des remises. Un tableau dont l&apos;ordre des
                 produits est réglé dans « Produits dans les tableaux SP » garde cet ordre-là.

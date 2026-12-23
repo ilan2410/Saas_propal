@@ -24,12 +24,17 @@ describe('Claude Sonnet model configuration', () => {
     expect(options).not.toHaveProperty('temperature');
   });
 
-  it('reprend les réglages de Sonnet 5 pour Sonnet 5.5 et en fait le défaut', () => {
+  it('reprend les réglages de Sonnet 5 pour Sonnet 5.5', () => {
     expect(buildClaudeModelOptions('claude-sonnet-5-5')).toEqual({ thinking: { type: 'adaptive' } });
     expect(supportsClaudeEffort('claude-sonnet-5-5')).toBe(true);
     expect(buildClaudeEffortConfig('claude-sonnet-5-5', undefined)).toEqual({ effort: 'medium' });
-    expect(DEFAULT_CLAUDE_MODEL).toBe('claude-sonnet-5-5');
+  });
+
+  it('fait de Sonnet 5.6 le défaut, sans température et avec effort', () => {
+    expect(DEFAULT_CLAUDE_MODEL).toBe('claude-sonnet-5-6');
     expect(CLAUDE_MODELS.some((model) => model.value === DEFAULT_CLAUDE_MODEL)).toBe(true);
+    expect(buildClaudeModelOptions(DEFAULT_CLAUDE_MODEL)).toEqual({ thinking: { type: 'adaptive' } });
+    expect(buildClaudeEffortConfig(DEFAULT_CLAUDE_MODEL, undefined)).toEqual({ effort: 'medium' });
   });
 
   it('ne propose que des modèles Sonnet', () => {

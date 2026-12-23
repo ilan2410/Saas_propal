@@ -3,6 +3,7 @@ import type { CatalogueCategorie, CatalogueProduit, SuggestionsSpCompletes } fro
 import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID } from './calculateCart';
 import { getEligibleDiscountProducts } from './evaluateDiscountRules';
 import { repairSpCompletesFromQuestionnaire } from './repairSpCompletes';
+import { buildSpWordData } from '@/lib/generators/sp-word-data';
 
 function product(
   id: string,
@@ -183,14 +184,16 @@ describe('repairSpCompletesFromQuestionnaire — édition directe et mode sans q
     expect(cart.lines[0].prixOriginalTotal).toBe(28);
   });
 
-  it('construit la SP Bureautique en Mode Direct (copieur financé + maintenance clics + logiciel GED)', () => {
+  it('construit la SP Bureautique en Mode Direct (copieur financé + option matérielle séparée + maintenance + logiciel GED)', () => {
     const copieurA3 = product('cop-ricoh', 'Ricoh IM C3010 A3 Couleur', 'copieur', 'unique', 2400, 'Ricoh');
+    const optionBac = product('opt-bac', 'Bac papier 2x550 feuilles', 'equipement', 'unique', 350, 'Ricoh');
     const forfaitClic = product('mnt-clic', 'Forfait Maintenance 2000 N&B + 500 Couleur', 'maintenance', 'mensuel', 45, 'Ricoh');
     const gedSolution = product('log-ged', 'Solution Zeendoc GED', 'logiciel', 'mensuel', 35, 'Zeendoc');
-    const bureautiqueCatalogue = [copieurA3, forfaitClic, gedSolution];
+    const bureautiqueCatalogue = [copieurA3, optionBac, forfaitClic, gedSolution];
 
     const reponses = [
       { question_id: 'manual_cop', valeur: copieurA3.id },
+      { question_id: 'manual_opt', valeur: optionBac.id },
       { question_id: 'manual_mnt', valeur: forfaitClic.id },
       { question_id: 'numero_manual_mnt', valeur: JSON.stringify({ [forfaitClic.id]: 'SN-RICOH-001' }) },
       { question_id: 'manual_ged', valeur: gedSolution.id },
@@ -220,6 +223,7 @@ describe('repairSpCompletesFromQuestionnaire — édition directe et mode sans q
 
     expect(repaired).not.toBeNull();
     expect(repaired?.sp_fournisseur_propose).toBe('Ricoh');
+    expect(repaired?.sp_materiel).toHaveLength(1);
     expect(repaired?.sp_materiels_bureautique).toHaveLength(1);
     expect(repaired?.sp_materiels_bureautique?.[0].sp_materiel_nom).toBe('Ricoh IM C3010 A3 Couleur');
     expect(repaired?.sp_maintenance_clics).toHaveLength(1);
@@ -227,8 +231,110 @@ describe('repairSpCompletesFromQuestionnaire — édition directe et mode sans q
       sp_sp_produit: 'Forfait Maintenance 2000 N&B + 500 Couleur',
       sp_sp_numero: 'SN-RICOH-001',
     });
-    expect(repaired?.sp_options_bureautique).toHaveLength(1);
-    expect(repaired?.sp_options_bureautique?.[0].sp_sp_produit).toBe('Solution Zeendoc GED');
+    expect(repaired?.sp_options_bureautique).toHaveLength(2);
+    expect(repaired?.sp_options_bureautique?.map((o) => o.sp_sp_produit)).toEqual([
+      'Bac papier 2x550 feuilles',
+      'Solution Zeendoc GED',
+    ]);
     expect(repaired?.sp_total_recurrent).toContain('80,00');
+    expect(repaired?.sp_remise_mois_offert).toBeUndefined();
+    expect(repaired?.sp_mois_offerts).toBeUndefined();
+  });
+
+  it('gère un dossier bureautique trimestriel type SOS AMBULANCES 76 (volumes copies incluses + coûts clics + économie annuelle)', () => {
+    const canonC331: CatalogueProduit = {
+      ...product('cop-c331', 'Canon ImageForce C331', 'copieur', 'unique', 3018.8, 'Canon'),
+      description: 'Vitesse 33 ppm\nMultifonction A4 N&B et couleur\nSocle simple S3',
+      caracteristiques: {
+        format: 'A4',
+        couleur: 'Couleur & N&B',
+        vitesse_ppm: '33 ppm',
+        prix_clic_nb: '0,006 €',
+        prix_clic_couleur: '0,06 €',
+      },
+    };
+    const canonMf752: CatalogueProduit = {
+      ...product('cop-mf752', 'Copieur Canon i-SENSYS MF752Cdw', 'copieur', 'unique', 84, 'Canon'),
+      description: 'Vitesse 33 ppm\nMultifonction A4 Couleur/N&B\nScanner 1 passage',
+      caracteristiques: {
+        format: 'A4',
+        couleur: 'Couleur/N&B',
+        vitesse_ppm: '33 ppm',
+        prix_clic_nb: '0,05 €',
+        prix_clic_couleur: '0,5 €',
+      },
+    };
+
+    const reponses = [
+      { question_id: 'manual_c331', valeur: canonC331.id },
+      {
+        question_id: 'bureautique_manual_c331',
+        valeur: JSON.stringify({
+          [canonC331.id]: { volume_inclus_nb: '20 200', volume_inclus_couleur: '6 000' },
+        }),
+      },
+      { question_id: 'manual_mf752', valeur: canonMf752.id },
+      {
+        question_id: 'bureautique_manual_mf752',
+        valeur: JSON.stringify({
+          [canonMf752.id]: { volume_inclus_nb: '8 320', volume_inclus_couleur: '2 600' },
+        }),
+      },
+      { question_id: 'sp_total_indemnites', valeur: '15500' },
+      { question_id: 'sp_marge_calculee', valeur: '2450' },
+    ];
+
+    const donneesSa = {
+      fournisseur: 'RICOH',
+      situation_actuelle: {
+        abonnements: [{ libelle: 'Forfait MultiServices', operateur: 'RICOH', tarif_net_mensuel: 486 }],
+        charges_variables: [{ libelle: 'Coûts copies supplémentaires', operateur: 'RICOH', montant: 42.33 }],
+      },
+    };
+
+    const repaired = repairSpCompletesFromQuestionnaire(
+      null,
+      reponses,
+      [],
+      [canonC331, canonMf752],
+      donneesSa,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { allowEmptyCart: true, modeDirect: true },
+    );
+
+    expect(repaired).not.toBeNull();
+    expect(repaired?.sp_loyer_mensuel).toContain('489,00');
+    expect(repaired?.sp_loyer_trimestriel).toContain('1\u202f467,00');
+    expect(repaired?.sp_trimestres).toBe(21);
+    expect(repaired?.sp_total_actuel_trimestriel).toContain('1\u202f585,00');
+    expect(repaired?.sp_economie_trimestrielle).toContain('118,00');
+    expect(repaired?.sp_economie_annuelle).toContain('472,00');
+    expect(repaired?.sp_materiels_bureautique).toHaveLength(2);
+    expect(repaired?.sp_materiels_bureautique?.[0]).toMatchObject({
+      sp_materiel_nom: 'Canon ImageForce C331',
+      sp_materiel_description: 'Vitesse 33 ppm\nMultifonction A4 N&B et couleur\nSocle simple S3',
+      sp_volume_inclus_nb: '20 200',
+      sp_volume_inclus_couleur: '6 000',
+      sp_prix_clic_nb: '0,006 €',
+      sp_prix_clic_couleur: '0,06 €',
+    });
+    expect(repaired?.sp_bdc_materiel_table?.[1]).toMatchObject({
+      sp_bdc_mat_nom: 'Copieur Canon i-SENSYS MF752Cdw',
+      sp_bdc_mat_description: 'Vitesse 33 ppm\nMultifonction A4 Couleur/N&B\nScanner 1 passage',
+      sp_volume_inclus_nb: '8 320',
+      sp_volume_inclus_couleur: '2 600',
+      sp_prix_clic_nb: '0,05 €',
+      sp_prix_clic_couleur: '0,5 €',
+    });
+
+    const wordData = buildSpWordData(repaired);
+    expect(wordData.sp_materiels_bureautique).toHaveLength(2);
+    expect(wordData.sp_total_actuel_trimestriel).toContain('1\u202f585,00');
+    expect(wordData.sp_economie_trimestrielle).toContain('118,00');
+    expect(wordData.sp_total_trimestriel_final).toContain('1\u202f467,00');
   });
 });

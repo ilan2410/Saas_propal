@@ -2973,7 +2973,9 @@ export default function SettingsPage({
                 <div>
                   <h3 className="text-base font-semibold text-gray-900">Barèmes de calcul de loyer</h3>
                   <p className="text-sm text-gray-500 mt-1">
-                    Le premier barème définit les taux et les trimestres du financement. Ajoutez des conditions pour choisir combien de mois d’abonnement sont offerts.
+                    {organization.secteur === 'bureautique' || templates.every((t) => t.secteur === 'bureautique')
+                      ? 'Configurez les taux, les durées et les trimestres du financement ainsi que la formule de loyer et de marge.'
+                      : 'Le premier barème définit les taux et les trimestres du financement. Ajoutez des conditions pour choisir combien de mois d’abonnement sont offerts.'}
                   </p>
                 </div>
                 <SpLoyerManager templates={templates} />

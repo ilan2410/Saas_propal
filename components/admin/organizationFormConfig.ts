@@ -792,6 +792,7 @@ const SA_PARC_BUREAUTIQUE_ARRAY_FIELD: ArrayFieldDefinition = {
     { id: 'sa_numero_serie', label: 'N° de série / Contrat', type: 'string' },
     { id: 'sa_site', label: 'Site', type: 'string' },
     { id: 'sa_prix_mensuel_ht', label: 'Montant mensuel HT', type: 'string' },
+    { id: 'sa_prix_trimestriel_ht', label: 'Montant trimestriel HT', type: 'string' },
     { id: 'sa_operateur', label: 'Prestataire / Leaser', type: 'string' },
     { id: 'sa_date_fin_engagement', label: 'Fin engagement', type: 'date' },
   ],
@@ -800,10 +801,11 @@ const SA_PARC_BUREAUTIQUE_ARRAY_FIELD: ArrayFieldDefinition = {
 const SA_SYNTHESE_CATEGORIES_ARRAY_FIELD: ArrayFieldDefinition = {
   id: 'sa_synthese_categories',
   label: 'Synthèse mensuelle par catégorie (SA)',
-  description: 'Une ligne par catégorie facturée, avec son total mensuel HT.',
+  description: 'Une ligne par catégorie facturée, avec son total mensuel HT (et trimestriel HT).',
   rowFields: [
     { id: 'designation', label: 'Désignation', type: 'string' },
     { id: 'prix_mensuel_ht', label: 'Total mensuel HT de la catégorie', type: 'number' },
+    { id: 'prix_trimestriel_ht', label: 'Total trimestriel HT de la catégorie', type: 'number' },
   ],
 };
 
@@ -1046,8 +1048,10 @@ export function getArrayFieldsForSecteur(secteur: string, mergedCategories: stri
         { id: 'site', label: 'Site', type: 'string' },
         { id: 'quantite', label: 'Quantité', type: 'number' },
         { id: 'loyer_mensuel', label: 'Loyer mensuel HT', type: 'number' },
+        { id: 'loyer_trimestriel', label: 'Loyer trimestriel HT', type: 'number' },
         { id: 'tarif_mensuel', label: 'Maintenance / Option mensuel HT', type: 'number' },
         { id: 'prix_mensuel_ht', label: 'Coût mensuel total HT', type: 'number' },
+        { id: 'prix_trimestriel_ht', label: 'Coût trimestriel total HT', type: 'number' },
         { id: 'volume_inclus_noir', label: 'Volume inclus N&B', type: 'number' },
         { id: 'volume_inclus_couleur', label: 'Volume inclus Couleur', type: 'number' },
         { id: 'prix_clic_noir', label: 'Prix clic N&B', type: 'number' },

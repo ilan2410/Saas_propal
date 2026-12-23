@@ -27,6 +27,7 @@ import type {
   CatalogueCategorie,
   CatalogueProduit,
   SpAdresse,
+  SpBureautiqueSpecs,
   SpLibelleKey,
   SpMandatSepa,
   SpQuestion,
@@ -39,6 +40,8 @@ import {
   calculateCartSummary,
   DIRECT_REMISE_PRODUITS_QUESTION_ID,
   DUREE_SP_QUESTION_ID,
+  extractCatalogueBureautiqueSpecs,
+  getBureautiqueSpecsOverride,
   MANUAL_PRODUCT_PREFIX,
   MOIS_OFFERTS_SP_QUESTION_ID,
   type CartLine,
@@ -54,6 +57,7 @@ import {
   DEFAULT_CONFIG_LOYER,
   LOYER_MANUEL_QUESTION_ID,
   REMISE_MOIS_OFFERTS_MANUELLE_QUESTION_ID,
+  sanitizeSpConfigLoyerForSecteur,
 } from '@/lib/sp/calculLoyer';
 import { synchroniserMargeAuto } from '@/lib/sp/calculMargeAuto';
 import {
@@ -76,7 +80,7 @@ import {
 } from '@/lib/sp/questionVariables';
 import { maskPhoneInput, normalizePhoneNumber } from '@/lib/utils/formatting';
 
-export const TELECOM_CATEGORIES = new Set<CatalogueCategorie>(['fixe', 'mobile', 'copieur', 'maintenance']);
+export const TELECOM_CATEGORIES = new Set<CatalogueCategorie>(['fixe', 'mobile']);
 
 export function genUid(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -414,9 +418,20 @@ function buildFallbackReponsesFromSp(
   return out;
 }
 
-export type FrameCategory = 'mobile' | 'fixe' | 'internet' | 'materiel' | 'cadeaux';
+export type FrameCategory = 'mobile' | 'fixe' | 'internet' | 'materiel' | 'options' | 'cadeaux';
 
-export function matchesFrameCategory(product: CatalogueProduit, frame: FrameCategory): boolean {
+export function matchesFrameCategory(
+  product: CatalogueProduit,
+  frame: FrameCategory,
+  secteur?: string,
+): boolean {
+  const isBureautique =
+    secteur === 'bureautique' ||
+    product.secteur_catalogue === 'bureautique' ||
+    product.categorie === 'copieur' ||
+    product.categorie === 'maintenance' ||
+    product.categorie === 'logiciel';
+
   switch (frame) {
     case 'mobile':
       return (product.categorie === 'mobile' || product.categorie === 'maintenance') && product.type_frequence === 'mensuel';
@@ -426,7 +441,16 @@ export function matchesFrameCategory(product: CatalogueProduit, frame: FrameCate
       return (product.categorie === 'internet' || product.categorie === 'logiciel' || (product.secteur_catalogue === 'bureautique' && product.categorie === 'cloud')) && product.type_frequence === 'mensuel';
     case 'cadeaux':
       return product.categorie === 'cadeau';
+    case 'options':
+      return (
+        product.type_frequence === 'unique' &&
+        product.categorie !== 'copieur' &&
+        product.categorie !== 'cadeau'
+      );
     case 'materiel':
+      if (isBureautique) {
+        return product.categorie === 'copieur' && product.type_frequence === 'unique';
+      }
       return (
         product.categorie === 'equipement' ||
         (product.categorie === 'copieur' && product.type_frequence === 'unique') ||
@@ -441,7 +465,7 @@ export function matchesFrameCategory(product: CatalogueProduit, frame: FrameCate
 export type SpChecklistStatus = 'complete' | 'warning' | 'zero' | 'partial';
 
 export interface SpChecklistItem {
-  id: 'mobile' | 'fixe' | 'internet' | 'materiel' | 'fas' | 'cadeaux' | 'remises' | 'marge_loyer' | 'client';
+  id: 'mobile' | 'fixe' | 'internet' | 'materiel' | 'options' | 'fas' | 'cadeaux' | 'remises' | 'marge_loyer' | 'client';
   label: string;
   shortBadge: string;
   status: SpChecklistStatus;
@@ -522,13 +546,18 @@ export function useEditableSpResumeController({
   const [discountOverrides, setDiscountOverrides] = useState<Record<string, string>>({});
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
+  const effectiveSpConfigLoyer = useMemo(
+    () => sanitizeSpConfigLoyerForSecteur(spConfigLoyer, effectiveSecteur),
+    [spConfigLoyer, effectiveSecteur],
+  );
+
   const lbl = useCallback(
     (key: SpLibelleKey) => resolveLibelle(spLibelles, key, effectiveSecteur),
     [spLibelles, effectiveSecteur],
   );
   const visible = useCallback(
-    (key: SpLibelleKey) => isLibelleVisible(spLibelles, key),
-    [spLibelles],
+    (key: SpLibelleKey) => isLibelleVisible(spLibelles, key, effectiveSecteur),
+    [spLibelles, effectiveSecteur],
   );
 
   const catalogueMap = useMemo(() => {
@@ -595,12 +624,12 @@ export function useEditableSpResumeController({
         questions,
         catalogue,
         donneesExtraites,
-        spConfigLoyer,
+        effectiveSpConfigLoyer,
         spConfigMoisOfferts,
         spPreferencesProduits,
         modeDirect,
       ),
-    [reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect],
+    [reponses, questions, catalogue, donneesExtraites, effectiveSpConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, modeDirect],
   );
 
   const saCart = useMemo(
@@ -633,7 +662,7 @@ export function useEditableSpResumeController({
       questions,
       catalogue,
       donneesExtraites,
-      spConfigLoyer,
+      effectiveSpConfigLoyer,
       spConfigMoisOfferts,
       spPreferencesProduits,
       spCategoriesOrder,
@@ -657,7 +686,7 @@ export function useEditableSpResumeController({
     questions,
     catalogue,
     donneesExtraites,
-    spConfigLoyer,
+    effectiveSpConfigLoyer,
     spConfigMoisOfferts,
     spPreferencesProduits,
     spCategoriesOrder,
@@ -700,7 +729,7 @@ export function useEditableSpResumeController({
             questions,
             catalogue,
             nextDonnees,
-            spConfigLoyer,
+            effectiveSpConfigLoyer,
             spConfigMoisOfferts,
             spPreferencesProduits,
             spCategoriesOrder,
@@ -752,7 +781,7 @@ export function useEditableSpResumeController({
       initialSp,
       questions,
       catalogue,
-      spConfigLoyer,
+      effectiveSpConfigLoyer,
       spConfigMoisOfferts,
       spPreferencesProduits,
       spCategoriesOrder,
@@ -816,13 +845,13 @@ export function useEditableSpResumeController({
         }
       }
 
-      if (spConfigLoyer?.widget_marge?.mode === 'automatique') {
+      if (effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique') {
         const nextCart = calculateCartSummary(
           nextReponses,
           questions,
           catalogue,
           donneesExtraites,
-          spConfigLoyer,
+          effectiveSpConfigLoyer,
           spConfigMoisOfferts,
           spPreferencesProduits,
           modeDirect,
@@ -848,7 +877,7 @@ export function useEditableSpResumeController({
       livraisonIdentique,
       adresseLivraisonEdit,
       mandatEdit,
-      spConfigLoyer,
+      effectiveSpConfigLoyer,
       questions,
       catalogue,
       spConfigMoisOfferts,
@@ -927,6 +956,7 @@ export function useEditableSpResumeController({
   };
 
   const saNumeros = useMemo(() => {
+    if (effectiveSecteur === 'bureautique') return [];
     const fromSa = getSaNumeros(donneesExtraites);
     const reponsesWithoutEdits = reponses.filter((r) => !r.question_id.startsWith('loop_label__'));
     const originalLabels = buildLoopLabelsByGroup(questions, reponsesWithoutEdits, donneesExtraites);
@@ -943,7 +973,7 @@ export function useEditableSpResumeController({
       }
     }
     return [...out].map(normalizePhoneNumber);
-  }, [donneesExtraites, questions, reponses]);
+  }, [effectiveSecteur, donneesExtraites, questions, reponses]);
 
   const usedNumeroDigits = useMemo(() => {
     const s = new Set<string>();
@@ -959,6 +989,7 @@ export function useEditableSpResumeController({
     const fixe: CartLine[] = [];
     const internet: CartLine[] = [];
     const materiel: CartLine[] = [];
+    const options: CartLine[] = [];
     const cadeaux: CartLine[] = [];
     const fas: CartLine[] = [];
 
@@ -975,13 +1006,41 @@ export function useEditableSpResumeController({
         internet.push(line);
       } else if (line.categorie === 'cadeau') {
         cadeaux.push(line);
+      } else if (effectiveSecteur === 'bureautique') {
+        const catProd = resolveCatalogueProduct(line);
+        const effCat = catProd?.categorie ?? line.categorie;
+        if (effCat === 'copieur') {
+          materiel.push(line);
+        } else {
+          options.push(line);
+        }
       } else {
         materiel.push(line);
       }
     }
 
-    return { mobile, fixe, internet, materiel, cadeaux, fas };
-  }, [cart.lines, effectiveSecteur]);
+    return { mobile, fixe, internet, materiel, options, cadeaux, fas };
+  }, [cart.lines, effectiveSecteur, resolveCatalogueProduct]);
+
+  const hasFrameCategory = useCallback(
+    (frame: FrameCategory): boolean => {
+      if (frame === 'options' && effectiveSecteur !== 'bureautique') return false;
+      const libelleKey: SpLibelleKey = frame === 'options' ? 'installations' : frame;
+      if (!visible(libelleKey)) return false;
+      const currentLines = grouped[frame] ?? [];
+      if (currentLines.length > 0) return true;
+      return catalogue.some(
+        (p) => p.actif !== false && matchesFrameCategory(p, frame, effectiveSecteur),
+      );
+    },
+    [effectiveSecteur, visible, grouped, catalogue],
+  );
+
+  const hasFasFrame = useMemo(() => {
+    if (!visible('fas')) return false;
+    if (grouped.fas.length > 0) return true;
+    return catalogue.some((p) => p.actif !== false && (p.prix_installation ?? 0) > 0);
+  }, [visible, grouped.fas.length, catalogue]);
 
   const handleUpdateLine = (
     line: CartLine,
@@ -1003,6 +1062,33 @@ export function useEditableSpResumeController({
       normalizePhoneNumber(numero),
     );
     applyReponsesUpdate(updated);
+  };
+
+  const handleUpdateBureautiqueSpecs = (line: CartLine, patch: Partial<SpBureautiqueSpecs>) => {
+    const qid = `bureautique_${line.instanceId}`;
+    const key = line.produitId ?? line.produitNom;
+    const currentOverride = getBureautiqueSpecsOverride(reponses, line.instanceId, line.produitNom, line.produitId) ?? {};
+    const catProd = resolveCatalogueProduct(line);
+    const baseSpecs = catProd ? extractCatalogueBureautiqueSpecs(catProd.caracteristiques) : {};
+    const nextSpecs: SpBureautiqueSpecs = { ...baseSpecs, ...currentOverride, ...patch };
+    const existingRep = reponses.find((r) => r.question_id === qid);
+    let rootMap: Record<string, unknown> = {};
+    if (existingRep && typeof existingRep.valeur === 'string') {
+      try {
+        const parsed = JSON.parse(existingRep.valeur);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          rootMap = { ...(parsed as Record<string, unknown>) };
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    rootMap[key] = nextSpecs;
+    const valStr = JSON.stringify(rootMap);
+    const nextReponses = existingRep
+      ? reponses.map((r) => (r.question_id === qid ? { ...r, valeur: valStr } : r))
+      : [...reponses, { question_id: qid, valeur: valStr }];
+    applyReponsesUpdate(nextReponses);
   };
 
   const excludeAutoLine = (instanceId: string): SpQuestionReponse[] => {
@@ -1038,6 +1124,7 @@ export function useEditableSpResumeController({
       `prix_panier_${iid}`,
       `fas_${iid}`,
       `numero_${iid}`,
+      `bureautique_${iid}`,
       `libre_${iid}`,
       `options_${iid}`,
       `quantite_options_${iid}`,
@@ -1162,8 +1249,8 @@ export function useEditableSpResumeController({
     applyReponsesUpdate(next);
   };
 
-  const autoMargeMode = spConfigLoyer?.widget_marge?.mode === 'automatique';
-  const loyerModifiable = autoMargeMode && !!spConfigLoyer?.widget_marge?.loyer_modifiable;
+  const autoMargeMode = effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique';
+  const loyerModifiable = autoMargeMode && !!effectiveSpConfigLoyer?.widget_marge?.loyer_modifiable;
 
   const handleUpdateMarge = (amount: number) => {
     const valStr = String(amount);
@@ -1224,8 +1311,8 @@ export function useEditableSpResumeController({
   );
 
   const baremeFinancement = useMemo(
-    () => resolveBaremeFinancement((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? []),
-    [spConfigLoyer],
+    () => resolveBaremeFinancement((effectiveSpConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? []),
+    [effectiveSpConfigLoyer],
   );
 
   // Durées proposées = combinaisons (durée, mois offerts) des barèmes (+ la combinaison courante si hors barème).
@@ -1235,14 +1322,19 @@ export function useEditableSpResumeController({
     const addEntry = (duree: number, moisOfferts = 0) => {
       if (!Number.isFinite(duree) || duree <= 0) return;
       const d = Math.round(duree);
-      const mo = Number.isFinite(moisOfferts) && moisOfferts >= 0 ? Math.round(moisOfferts) : 0;
+      const mo =
+        effectiveSecteur === 'bureautique'
+          ? 0
+          : Number.isFinite(moisOfferts) && moisOfferts >= 0
+            ? Math.round(moisOfferts)
+            : 0;
       const key = `${d}:${mo}`;
       if (seen.has(key)) return;
       seen.add(key);
       entries.push({ value: key, duree: d, moisOfferts: mo });
     };
 
-    const baremes = [...((spConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? [])].sort(
+    const baremes = [...((effectiveSpConfigLoyer ?? DEFAULT_CONFIG_LOYER).baremes ?? [])].sort(
       (a, b) => a.ordre - b.ordre,
     );
     const dureesFinancement = new Set(
@@ -1259,15 +1351,15 @@ export function useEditableSpResumeController({
     }
 
     const currentDuree = cart.loyer?.duree_mois ?? cart.dureeMois;
-    const currentMoisOfferts = cart.loyer?.mois_offerts ?? 0;
+    const currentMoisOfferts = effectiveSecteur === 'bureautique' ? 0 : (cart.loyer?.mois_offerts ?? 0);
     if (currentDuree > 0) {
       addEntry(currentDuree, currentMoisOfferts);
     }
 
     return entries.sort((a, b) => a.duree - b.duree || a.moisOfferts - b.moisOfferts);
-  }, [spConfigLoyer, baremeFinancement, cart.dureeMois, cart.loyer?.duree_mois, cart.loyer?.mois_offerts]);
+  }, [effectiveSecteur, effectiveSpConfigLoyer, baremeFinancement, cart.dureeMois, cart.loyer?.duree_mois, cart.loyer?.mois_offerts]);
 
-  const currentDureeOptionValue = `${cart.loyer?.duree_mois ?? cart.dureeMois}:${cart.loyer?.mois_offerts ?? 0}`;
+  const currentDureeOptionValue = `${cart.loyer?.duree_mois ?? cart.dureeMois}:${effectiveSecteur === 'bureautique' ? 0 : (cart.loyer?.mois_offerts ?? 0)}`;
 
   const handleClientFieldChange = (key: keyof ClientEdit, value: string) => {
     const nextClientEdit: ClientEdit = { ...clientEdit, [key]: value };
@@ -1425,9 +1517,9 @@ export function useEditableSpResumeController({
   const totalMensuelFinal = cart.totalMensuelFinal;
   const montantAnneeLissee =
     loyerMensuel != null
-      ? calculerMontantAnneeLissee(abosTotal, spConfigLoyer?.multiplicateur_annee_lissee)
+      ? calculerMontantAnneeLissee(abosTotal, effectiveSpConfigLoyer?.multiplicateur_annee_lissee)
       : undefined;
-  const montantFinance = calculerMontantFinance(cart.loyer, spConfigLoyer?.formule) ?? undefined;
+  const montantFinance = calculerMontantFinance(cart.loyer, effectiveSpConfigLoyer?.formule) ?? undefined;
 
   const breakdown = useMemo(
     () =>
@@ -1446,13 +1538,14 @@ export function useEditableSpResumeController({
           total_ponctuel: totalPonctuelFinal > 0 ? totalPonctuelFinal : undefined,
           loyer_total_ponctuel: loyerMensuel != null ? totalPonctuelFinal : undefined,
           remise_mois_offert:
-            spConfigLoyer?.mois_offerts_actifs !== false &&
-            spConfigLoyer?.composantes_base?.mois_offerts !== false
+            effectiveSecteur !== 'bureautique' &&
+            effectiveSpConfigLoyer?.mois_offerts_actifs !== false &&
+            effectiveSpConfigLoyer?.composantes_base?.mois_offerts !== false
               ? remiseMoisOffertFinal
               : undefined,
           indemnites: indemnitesTotalFinal,
           marge:
-            cart.marge !== 0 || spConfigLoyer?.widget_marge?.mode === 'automatique'
+            cart.marge !== 0 || effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique'
               ? cart.marge
               : undefined,
           montant_annee_lissee: montantAnneeLissee,
@@ -1461,9 +1554,12 @@ export function useEditableSpResumeController({
           montant_finance: montantFinance,
         },
         loyerMensuel,
-        spConfigLoyer?.mode_total_mensuel,
+        effectiveSpConfigLoyer?.mode_total_mensuel,
         spLibelles,
-        { afficherRemiseMoisOffertsNulle: modeDirect },
+        {
+          afficherRemiseMoisOffertsNulle: modeDirect && effectiveSecteur !== 'bureautique',
+          secteur: effectiveSecteur,
+        },
       ),
     [
       abosTotal,
@@ -1478,7 +1574,8 @@ export function useEditableSpResumeController({
       cart.autresPonctuels,
       totalPonctuelFinal,
       loyerMensuel,
-      spConfigLoyer,
+      effectiveSecteur,
+      effectiveSpConfigLoyer,
       remiseMoisOffertFinal,
       indemnitesTotalFinal,
       cart.marge,
@@ -1573,118 +1670,153 @@ export function useEditableSpResumeController({
     const saFixeCount = saCart.details.filter((d) => d.categorie === 'fixe').length;
     const saInternetCount = saCart.details.filter((d) => d.categorie === 'internet').length;
 
-    if (visible('mobile')) {
-      const count = grouped.mobile.length;
-      const hasSa = saCart.lignesMobiles > 0 || saMobileCount > 0;
-      items.push({
-        id: 'mobile',
-        label: lbl('mobile'),
-        shortBadge:
-          count > 0
-            ? `${count} (${formatEuroValue(abosMobile)}/m)`
-            : hasSa
-              ? `SA (${saMobileCount || 1}) → 0 SP`
+    const pushTelecomItems = () => {
+      if (hasFrameCategory('mobile')) {
+        const count = grouped.mobile.length;
+        const hasSa = saCart.lignesMobiles > 0 || saMobileCount > 0;
+        items.push({
+          id: 'mobile',
+          label: lbl('mobile'),
+          shortBadge:
+            count > 0
+              ? `${count} (${formatEuroValue(abosMobile)}/m)`
+              : hasSa
+                ? `SA (${saMobileCount || 1}) → 0 SP`
+                : 'À zéro (0)',
+          status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
+          hint:
+            count > 0
+              ? `${count} ligne${count > 1 ? 's' : ''} (${formatEuroValue(abosMobile)}/mois)`
+              : hasSa
+                ? `Disponible dans la SA (${saMobileCount || 1} ligne${saMobileCount > 1 ? 's' : ''} · ${formatEuroValue(saCart.lignesMobiles)}/m) mais à 0 dans la SP`
+                : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
+          sectionAnchor: 'sp-sec-mobile',
+          tabTarget: 'telecom',
+        });
+      }
+
+      if (hasFrameCategory('fixe')) {
+        const count = grouped.fixe.length;
+        const hasSa = saCart.lignesFixes > 0 || saFixeCount > 0;
+        items.push({
+          id: 'fixe',
+          label: lbl('fixe'),
+          shortBadge:
+            count > 0
+              ? `${count} (${formatEuroValue(abosFixe)}/m)`
+              : hasSa
+                ? `SA (${saFixeCount || 1}) → 0 SP`
+                : 'À zéro (0)',
+          status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
+          hint:
+            count > 0
+              ? `${count} ligne${count > 1 ? 's' : ''} (${formatEuroValue(abosFixe)}/mois)`
+              : hasSa
+                ? `Disponible dans la SA (${saFixeCount || 1} ligne${saFixeCount > 1 ? 's' : ''} · ${formatEuroValue(saCart.lignesFixes)}/m) mais à 0 dans la SP`
+                : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
+          sectionAnchor: 'sp-sec-fixe',
+          tabTarget: 'telecom',
+        });
+      }
+
+      if (hasFrameCategory('internet')) {
+        const count = grouped.internet.length;
+        const hasSa = saCart.lignesInternet > 0 || saInternetCount > 0;
+        items.push({
+          id: 'internet',
+          label: lbl('internet'),
+          shortBadge:
+            count > 0
+              ? `${count} (${formatEuroValue(abosInternet)}/m)`
+              : hasSa
+                ? `SA (${saInternetCount || 1}) → 0 SP`
+                : 'À zéro (0)',
+          status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
+          hint:
+            count > 0
+              ? `${count} accès (${formatEuroValue(abosInternet)}/mois)`
+              : hasSa
+                ? `Disponible dans la SA (${formatEuroValue(saCart.lignesInternet)}/m) mais à 0 dans la SP`
+                : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
+          sectionAnchor: 'sp-sec-internet',
+          tabTarget: 'telecom',
+        });
+      }
+    };
+
+    const pushMaterielItems = () => {
+      if (hasFrameCategory('materiel')) {
+        const count = grouped.materiel.length;
+        const hasSaLocations = saCart.locations > 0;
+        const totalMat =
+          effectiveSecteur === 'bureautique'
+            ? materielTotalFinal
+            : materielTotalFinal + installationsTotal;
+        items.push({
+          id: 'materiel',
+          label: lbl('materiel'),
+          shortBadge:
+            count > 0
+              ? `${count} (${formatEuroValue(totalMat)})`
+              : hasSaLocations
+                ? 'SA Locations → 0 SP'
+                : 'À zéro (0)',
+          status: count > 0 ? 'complete' : hasSaLocations ? 'warning' : 'zero',
+          hint:
+            count > 0
+              ? `${count} élément${count > 1 ? 's' : ''} (${formatEuroValue(totalMat)})`
+              : hasSaLocations
+                ? `Locations présentes dans la SA (${formatEuroValue(saCart.locations)}/m) mais aucun matériel en SP`
+                : `À 0 — Aucun élément dans ${lbl('materiel').toLowerCase()}`,
+          sectionAnchor: 'sp-sec-materiel',
+          tabTarget: 'materiel',
+        });
+      }
+
+      if (hasFrameCategory('options')) {
+        const count = grouped.options.length;
+        items.push({
+          id: 'options',
+          label: lbl('installations'),
+          shortBadge:
+            count > 0
+              ? `${count} (${formatEuroValue(installationsTotal)})`
               : 'À zéro (0)',
-        status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
-        hint:
-          count > 0
-            ? `${count} ligne${count > 1 ? 's' : ''} (${formatEuroValue(abosMobile)}/mois)`
-            : hasSa
-              ? `Disponible dans la SA (${saMobileCount || 1} ligne${saMobileCount > 1 ? 's' : ''} · ${formatEuroValue(saCart.lignesMobiles)}/m) mais à 0 dans la SP`
-              : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
-        sectionAnchor: 'sp-sec-mobile',
-        tabTarget: 'telecom',
-      });
+          status: count > 0 ? 'complete' : 'zero',
+          hint:
+            count > 0
+              ? `${count} option${count > 1 ? 's' : ''} (${formatEuroValue(installationsTotal)})`
+              : `À 0 — Aucune option ajoutée en SP`,
+          sectionAnchor: 'sp-sec-options',
+          tabTarget: 'materiel',
+        });
+      }
+
+      if (hasFasFrame) {
+        items.push({
+          id: 'fas',
+          label: lbl('fas'),
+          shortBadge: fasTotalFinal > 0 ? formatEuroValue(fasTotalFinal) : 'À zéro (0 €)',
+          status: fasTotalFinal > 0 ? 'complete' : 'zero',
+          hint:
+            fasTotalFinal > 0
+              ? `${grouped.fas.length} produit${grouped.fas.length > 1 ? 's' : ''} avec FAS (${formatEuroValue(fasTotalFinal)})`
+              : 'À 0,00 € — Aucun frais d’accès au service renseigné',
+          sectionAnchor: 'sp-sec-fas',
+          tabTarget: 'materiel',
+        });
+      }
+    };
+
+    if (effectiveSecteur === 'bureautique') {
+      pushMaterielItems();
+      pushTelecomItems();
+    } else {
+      pushTelecomItems();
+      pushMaterielItems();
     }
 
-    if (visible('fixe')) {
-      const count = grouped.fixe.length;
-      const hasSa = saCart.lignesFixes > 0 || saFixeCount > 0;
-      items.push({
-        id: 'fixe',
-        label: lbl('fixe'),
-        shortBadge:
-          count > 0
-            ? `${count} (${formatEuroValue(abosFixe)}/m)`
-            : hasSa
-              ? `SA (${saFixeCount || 1}) → 0 SP`
-              : 'À zéro (0)',
-        status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
-        hint:
-          count > 0
-            ? `${count} ligne${count > 1 ? 's' : ''} (${formatEuroValue(abosFixe)}/mois)`
-            : hasSa
-              ? `Disponible dans la SA (${saFixeCount || 1} ligne${saFixeCount > 1 ? 's' : ''} · ${formatEuroValue(saCart.lignesFixes)}/m) mais à 0 dans la SP`
-              : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
-        sectionAnchor: 'sp-sec-fixe',
-        tabTarget: 'telecom',
-      });
-    }
-
-    if (visible('internet')) {
-      const count = grouped.internet.length;
-      const hasSa = saCart.lignesInternet > 0 || saInternetCount > 0;
-      items.push({
-        id: 'internet',
-        label: lbl('internet'),
-        shortBadge:
-          count > 0
-            ? `${count} (${formatEuroValue(abosInternet)}/m)`
-            : hasSa
-              ? `SA (${saInternetCount || 1}) → 0 SP`
-              : 'À zéro (0)',
-        status: count > 0 ? 'complete' : hasSa ? 'warning' : 'zero',
-        hint:
-          count > 0
-            ? `${count} accès (${formatEuroValue(abosInternet)}/mois)`
-            : hasSa
-              ? `Disponible dans la SA (${formatEuroValue(saCart.lignesInternet)}/m) mais à 0 dans la SP`
-              : 'À 0 (absent de la SA) — Vérifiez si vous souhaitez en ajouter dans la SP',
-        sectionAnchor: 'sp-sec-internet',
-        tabTarget: 'telecom',
-      });
-    }
-
-    if (visible('materiel')) {
-      const count = grouped.materiel.length;
-      const hasSaLocations = saCart.locations > 0;
-      items.push({
-        id: 'materiel',
-        label: lbl('materiel'),
-        shortBadge:
-          count > 0
-            ? `${count} (${formatEuroValue(materielTotalFinal + installationsTotal)})`
-            : hasSaLocations
-              ? 'SA Locations → 0 SP'
-              : 'À zéro (0)',
-        status: count > 0 ? 'complete' : hasSaLocations ? 'warning' : 'zero',
-        hint:
-          count > 0
-            ? `${count} élément${count > 1 ? 's' : ''} (${formatEuroValue(materielTotalFinal + installationsTotal)})`
-            : hasSaLocations
-              ? `Locations présentes dans la SA (${formatEuroValue(saCart.locations)}/m) mais aucun matériel en SP`
-              : 'À 0 — Aucun matériel ou installation ajouté en SP',
-        sectionAnchor: 'sp-sec-materiel',
-        tabTarget: 'materiel',
-      });
-    }
-
-    if (visible('fas')) {
-      items.push({
-        id: 'fas',
-        label: lbl('fas'),
-        shortBadge: fasTotalFinal > 0 ? formatEuroValue(fasTotalFinal) : 'À zéro (0 €)',
-        status: fasTotalFinal > 0 ? 'complete' : 'zero',
-        hint:
-          fasTotalFinal > 0
-            ? `${grouped.fas.length} produit${grouped.fas.length > 1 ? 's' : ''} avec FAS (${formatEuroValue(fasTotalFinal)})`
-            : 'À 0,00 € — Aucun frais d’accès au service renseigné',
-        sectionAnchor: 'sp-sec-fas',
-        tabTarget: 'materiel',
-      });
-    }
-
-    if (visible('cadeaux')) {
+    if (hasFrameCategory('cadeaux')) {
       const count = grouped.cadeaux.length;
       items.push({
         id: 'cadeaux',
@@ -1756,7 +1888,7 @@ export function useEditableSpResumeController({
             : margeZero
               ? `${lbl('marge')} à 0,00 € — Vérifiez si la marge doit être renseignée`
               : `${lbl('marge')} : ${formatEuroValue(cart.marge)}${loyerMensuel != null ? ` · ${lbl('loyer_mensuel')} : ${formatEuroValue(loyerMensuel)}/mois` : ''}`),
-        sectionAnchor: 'sp-sec-indemnites',
+        sectionAnchor: 'sp-sec-financement',
         tabTarget: 'financement',
       });
     }
@@ -1785,6 +1917,9 @@ export function useEditableSpResumeController({
 
     return items;
   }, [
+    effectiveSecteur,
+    hasFrameCategory,
+    hasFasFrame,
     saCart,
     visible,
     lbl,
@@ -1863,8 +1998,11 @@ export function useEditableSpResumeController({
     saNumeros,
     usedNumeroDigits,
     grouped,
+    hasFrameCategory,
+    hasFasFrame,
     handleUpdateLine,
     handleUpdateNumero,
+    handleUpdateBureautiqueSpecs,
     handleDeleteLine,
     handleAddProduct,
     handleUpdateIndemnites,
@@ -1910,7 +2048,7 @@ export function useEditableSpResumeController({
     clientFieldsAudit,
     warningCount,
     attentionCount,
-    spConfigLoyer,
+    spConfigLoyer: effectiveSpConfigLoyer,
     spConfigResiliation,
     indemnitesReferenceDate,
     spLibelles,
@@ -2038,7 +2176,9 @@ export function CompactTopKpiBanner({
               }`}
             >
               Engagement <strong>{ctrl.cart.loyer.duree_mois} mois</strong>
-              {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+              {ctrl.secteur !== 'bureautique' && ctrl.cart.loyer.mois_offerts
+                ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts`
+                : ''}
               {ctrl.dureeOptions.length > 1 && (
                 <>
                   <ChevronDown className="absolute right-2 w-3 h-3 text-slate-500 pointer-events-none" />
@@ -2051,7 +2191,7 @@ export function CompactTopKpiBanner({
                   >
                     {ctrl.dureeOptions.map((o) => (
                       <option key={o.value} value={o.value} className="bg-white text-slate-900">
-                        {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                        {o.duree} mois{ctrl.secteur !== 'bureautique' && o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                       </option>
                     ))}
                   </select>
@@ -2151,6 +2291,7 @@ export function ProductLineRow({
   usedNumeroDigits,
   onUpdate,
   onUpdateNumero,
+  onUpdateBureautiqueSpecs,
   onDelete,
 }: {
   line: CartLine;
@@ -2160,6 +2301,7 @@ export function ProductLineRow({
   usedNumeroDigits: Set<string>;
   onUpdate: (field: 'prix' | 'quantite' | 'fas', value: number) => void;
   onUpdateNumero?: (numero: string) => void;
+  onUpdateBureautiqueSpecs?: (patch: Partial<SpBureautiqueSpecs>) => void;
   onDelete: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -2168,6 +2310,8 @@ export function ProductLineRow({
   const hasRemise = line.prixOriginalTotal != null && line.prixOriginalTotal > line.prixTotal + 0.005;
   const prixUnitaireOriginal = hasRemise && line.prixOriginalTotal != null ? line.prixOriginalTotal / qty : null;
   const isTelecom = TELECOM_CATEGORIES.has(line.categorie);
+  const isCopieurProduct = (catalogueProduct?.categorie ?? line.categorie) === 'copieur';
+  const specs = isCopieurProduct ? line.bureautiqueSpecs : undefined;
   const fournisseur = catalogueProduct?.fournisseur;
   const img = catalogueProduct?.image_url;
   const desc = catalogueProduct?.description;
@@ -2194,7 +2338,7 @@ export function ProductLineRow({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-sm font-medium text-slate-900 truncate">{line.produitNom}</p>
-              {line.numero && (
+              {isTelecom && line.numero && (
                 <span
                   className="text-[11px] px-2 py-0.5 bg-purple-50 text-purple-700 rounded-full font-medium"
                   title={`Numéro attribué : ${line.numero}`}
@@ -2234,14 +2378,46 @@ export function ProductLineRow({
                   FAS : {formatEuroValue(line.fasTotal)}
                 </span>
               )}
+              {specs?.volume_inclus_nb && (
+                <span className="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full">
+                  N&amp;B : {specs.volume_inclus_nb}
+                </span>
+              )}
+              {specs?.volume_inclus_couleur && (
+                <span className="text-[11px] px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full">
+                  Couleur : {specs.volume_inclus_couleur}
+                </span>
+              )}
+              {specs?.prix_clic_nb && (
+                <span className="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full">
+                  Clic N&amp;B : {specs.prix_clic_nb}
+                </span>
+              )}
+              {specs?.prix_clic_couleur && (
+                <span className="text-[11px] px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-full">
+                  Clic Coul. : {specs.prix_clic_couleur}
+                </span>
+              )}
+              {(line.copiesCost ?? 0) > 0 && (
+                <span className="text-[11px] px-2 py-0.5 bg-emerald-50 text-emerald-700 font-semibold rounded-full tabular-nums">
+                  + {formatEuroValue(line.copiesCost ?? 0)} copies
+                </span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <p className="text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">
-            {formatEuroValue(line.prixTotal)}
-          </p>
+          <div className="text-right">
+            <p className="text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+              {formatEuroValue(line.prixTotal + (line.copiesCost ?? 0))}
+            </p>
+            {(line.copiesCost ?? 0) > 0 && (
+              <p className="text-[10px] text-slate-400 whitespace-nowrap tabular-nums">
+                Mat. {formatEuroValue(line.prixTotal)}
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setIsEditing((v) => !v)}
@@ -2341,6 +2517,51 @@ export function ProductLineRow({
                 </datalist>
               )}
             </div>
+          )}
+
+          {isCopieurProduct && onUpdateBureautiqueSpecs && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-slate-600 font-medium">Copies N&amp;B incluses</label>
+                <input
+                  type="text"
+                  value={specs?.volume_inclus_nb ?? ''}
+                  placeholder="Ex: 20 200"
+                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_nb: e.target.value })}
+                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-slate-600 font-medium">Copies Couleur incl.</label>
+                <input
+                  type="text"
+                  value={specs?.volume_inclus_couleur ?? ''}
+                  placeholder="Ex: 6 000"
+                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: e.target.value })}
+                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-slate-600 font-medium">Coût copie N&amp;B</label>
+                <input
+                  type="text"
+                  value={specs?.prix_clic_nb ?? ''}
+                  placeholder="Ex: 0,006 €"
+                  onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_nb: e.target.value })}
+                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-slate-600 font-medium">Coût copie Couleur</label>
+                <input
+                  type="text"
+                  value={specs?.prix_clic_couleur ?? ''}
+                  placeholder="Ex: 0,06 €"
+                  onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_couleur: e.target.value })}
+                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </>
           )}
         </div>
       )}
@@ -2479,14 +2700,27 @@ export function IndemnitesEtRemisesBlock({
   const want = (s: IndemBlockSection) => !sections || sections.includes(s);
   const loyer = ctrl.cart.loyer;
   const showIndemnites = want('indemnites') && ctrl.visible('indemnites');
-  const showMoisOfferts = want('mois_offerts') && ctrl.visible('remise_mois_offert');
-  const showMarge = want('marge') && ctrl.visible('marge') && !ctrl.autoMargeMode;
-  const showLoyer =
-    want('loyer') && ctrl.visible('loyer_mensuel') && ctrl.loyerModifiable && loyer != null;
+  const showMoisOfferts =
+    want('mois_offerts') &&
+    ctrl.secteur !== 'bureautique' &&
+    ctrl.visible('remise_mois_offert') &&
+    ctrl.spConfigLoyer?.mois_offerts_actifs !== false &&
+    ctrl.spConfigLoyer?.composantes_base?.mois_offerts !== false;
+  const showMarge = want('marge') && ctrl.visible('marge');
+  const showLoyer = want('loyer') && ctrl.visible('loyer_mensuel') && loyer != null;
+  const showLoyerTrimestriel = want('loyer') && ctrl.visible('loyer_trimestriel') && loyer != null;
   const showDuree = want('loyer') && ctrl.dureeOptions.length > 0;
   const showRemises = want('remises_operateur') && ctrl.eligibleDiscountProducts.length > 0;
 
-  if (!showIndemnites && !showMoisOfferts && !showMarge && !showLoyer && !showDuree && !showRemises) {
+  if (
+    !showIndemnites &&
+    !showMoisOfferts &&
+    !showMarge &&
+    !showLoyer &&
+    !showLoyerTrimestriel &&
+    !showDuree &&
+    !showRemises
+  ) {
     return null;
   }
 
@@ -2555,20 +2789,39 @@ export function IndemnitesEtRemisesBlock({
 
         {showMarge && (
           <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
-            <span className="text-slate-600">{ctrl.lbl('marge')}</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                step={1}
-                value={Math.round(ctrl.cart.marge * 100) / 100}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  ctrl.handleUpdateMarge(Number.isFinite(v) ? v : 0);
-                }}
-                className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-              <span className="text-sm font-semibold text-slate-700">€</span>
+            <div className="min-w-0">
+              <span className="text-slate-600">{ctrl.lbl('marge')}</span>
+              {ctrl.autoMargeMode && (
+                <span className="ml-2 text-xs text-slate-400">(calcul automatique)</span>
+              )}
             </div>
+            {ctrl.autoMargeMode ? (
+              <span
+                className={`font-semibold tabular-nums ${
+                  ctrl.cart.marge > 0
+                    ? 'text-emerald-700'
+                    : ctrl.cart.marge < 0
+                      ? 'text-red-600'
+                      : 'text-slate-900'
+                }`}
+              >
+                {formatEuroValue(ctrl.cart.marge)}
+              </span>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  step={1}
+                  value={Math.round(ctrl.cart.marge * 100) / 100}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    ctrl.handleUpdateMarge(Number.isFinite(v) ? v : 0);
+                  }}
+                  className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <span className="text-sm font-semibold text-slate-700">€</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -2578,7 +2831,10 @@ export function IndemnitesEtRemisesBlock({
               <span className="text-slate-600">Durée d&apos;engagement</span>
               {loyer && (
                 <span className="ml-2 text-xs text-blue-600">
-                  ({loyer.trimestres} trim. · {loyer.mois_offerts} mois offerts)
+                  ({loyer.trimestres} trim.
+                  {ctrl.secteur !== 'bureautique' && loyer.mois_offerts
+                    ? ` · ${loyer.mois_offerts} mois offerts`
+                    : ''})
                 </span>
               )}
             </div>
@@ -2590,7 +2846,7 @@ export function IndemnitesEtRemisesBlock({
               >
                 {ctrl.dureeOptions.map((o) => (
                   <option key={o.value} value={o.value}>
-                    {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                    {o.duree} mois{ctrl.secteur !== 'bureautique' && o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                   </option>
                 ))}
               </select>
@@ -2617,29 +2873,44 @@ export function IndemnitesEtRemisesBlock({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={Math.round(loyer.loyer_mensuel * 100) / 100}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) ctrl.handleUpdateLoyerManuel(v);
-                }}
-                className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-              <span className="text-sm font-semibold text-slate-700">€/mois</span>
-              {loyer.loyer_calcule != null && (
-                <button
-                  type="button"
-                  onClick={() => ctrl.handleUpdateLoyerManuel(null)}
-                  className="text-xs text-blue-600 underline hover:text-blue-800"
-                >
-                  Rétablir
-                </button>
-              )}
-            </div>
+            {ctrl.loyerModifiable ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={Math.round(loyer.loyer_mensuel * 100) / 100}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) ctrl.handleUpdateLoyerManuel(v);
+                  }}
+                  className="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <span className="text-sm font-semibold text-slate-700">€/mois</span>
+                {loyer.loyer_calcule != null && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.handleUpdateLoyerManuel(null)}
+                    className="text-xs text-blue-600 underline hover:text-blue-800"
+                  >
+                    Rétablir
+                  </button>
+                )}
+              </div>
+            ) : (
+              <span className="font-semibold text-slate-900 tabular-nums">
+                {formatEuroValue(loyer.loyer_mensuel)}/mois
+              </span>
+            )}
+          </div>
+        )}
+
+        {showLoyerTrimestriel && loyer && (
+          <div className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+            <span className="text-slate-600">{ctrl.lbl('loyer_trimestriel')}</span>
+            <span className="font-semibold text-slate-900 tabular-nums">
+              {formatEuroValue(loyer.loyer_trimestriel)}/trim.
+            </span>
           </div>
         )}
 
@@ -3089,19 +3360,23 @@ function SepaMandatFields({ value, onChange, idPrefix }: {
 
 function CartEditableLineRow({
   line,
+  catalogueProduct,
   suffix,
   saNumeros,
   usedNumeroDigits,
   onUpdate,
   onUpdateNumero,
+  onUpdateBureautiqueSpecs,
   onDelete,
 }: {
   line: CartLine;
+  catalogueProduct?: CatalogueProduit;
   suffix?: string;
   saNumeros: string[];
   usedNumeroDigits: Set<string>;
   onUpdate: (field: 'prix' | 'quantite' | 'fas', value: number) => void;
   onUpdateNumero?: (numero: string) => void;
+  onUpdateBureautiqueSpecs?: (patch: Partial<SpBureautiqueSpecs>) => void;
   onDelete: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -3112,6 +3387,8 @@ function CartEditableLineRow({
   const prixUnitaireOriginal =
     hasRemise && line.prixOriginalTotal != null ? line.prixOriginalTotal / qty : null;
   const isTelecom = TELECOM_CATEGORIES.has(line.categorie);
+  const isCopieurProduct = (catalogueProduct?.categorie ?? line.categorie) === 'copieur';
+  const specs = isCopieurProduct ? line.bureautiqueSpecs : undefined;
   const numeroListId = `cart-sa-numeros-${line.instanceId}-${line.produitId ?? line.produitNom}`;
   const ownDigits = (line.numero ?? '').replace(/\D/g, '');
   const availableNumeros = saNumeros.filter((n) => {
@@ -3126,7 +3403,7 @@ function CartEditableLineRow({
           <span className="font-medium truncate" title={line.produitNom}>
             {line.produitNom}
           </span>
-          {line.numero && (
+          {isTelecom && line.numero && (
             <span
               className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.2 text-[9px] font-medium text-purple-700"
               title={`Numéro : ${line.numero}`}
@@ -3137,7 +3414,7 @@ function CartEditableLineRow({
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <span className="font-semibold tabular-nums text-slate-900">
-            {formatEuroValue(line.prixTotal)}
+            {formatEuroValue(line.prixTotal + (line.copiesCost ?? 0))}
             {suffix && <span className="ml-0.5 text-[9px] font-normal text-slate-400">{suffix}</span>}
           </span>
           <button
@@ -3248,6 +3525,55 @@ function CartEditableLineRow({
               )}
             </div>
           )}
+
+          {isCopieurProduct && onUpdateBureautiqueSpecs && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span>Copies N&amp;B incl.</span>
+                <input
+                  type="text"
+                  value={specs?.volume_inclus_nb ?? ''}
+                  placeholder="Ex: 20 200"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_nb: e.target.value })}
+                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Copies Couleur incl.</span>
+                <input
+                  type="text"
+                  value={specs?.volume_inclus_couleur ?? ''}
+                  placeholder="Ex: 6 000"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: e.target.value })}
+                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Coût copie N&amp;B</span>
+                <input
+                  type="text"
+                  value={specs?.prix_clic_nb ?? ''}
+                  placeholder="Ex: 0,006 €"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_nb: e.target.value })}
+                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Coût copie Couleur</span>
+                <input
+                  type="text"
+                  value={specs?.prix_clic_couleur ?? ''}
+                  placeholder="Ex: 0,06 €"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_couleur: e.target.value })}
+                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
@@ -3261,6 +3587,11 @@ function CartEditableLineRow({
             {suffix && <span className="ml-0.5">{suffix}</span>}
             <span className="mx-1">×</span>
             {qty}
+            {(line.copiesCost ?? 0) > 0 && (
+              <span className="ml-1 text-emerald-700 font-medium">
+                (+ {formatEuroValue(line.copiesCost ?? 0)} copies)
+              </span>
+            )}
           </span>
           {line.fasTotal > 0 && (
             <span className="tabular-nums">FAS&nbsp;{formatEuroValue(line.fasTotal)}</span>
@@ -3596,7 +3927,9 @@ export function SpInteractiveCartAndChecklist({
                 }`}
               >
                 Engagement {ctrl.cart.loyer.duree_mois} mois
-                {ctrl.cart.loyer.mois_offerts ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts` : ''}
+                {ctrl.secteur !== 'bureautique' && ctrl.cart.loyer.mois_offerts
+                  ? ` · ${ctrl.cart.loyer.mois_offerts} mois offerts`
+                  : ''}
                 {ctrl.dureeOptions.length > 1 && (
                   <>
                     <ChevronDown className="absolute right-0 w-3 h-3 pointer-events-none" />
@@ -3609,7 +3942,7 @@ export function SpInteractiveCartAndChecklist({
                     >
                       {ctrl.dureeOptions.map((o) => (
                         <option key={o.value} value={o.value} className="bg-white text-slate-900">
-                          {o.duree} mois{o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
+                          {o.duree} mois{ctrl.secteur !== 'bureautique' && o.moisOfferts ? ` · ${o.moisOfferts} offerts` : ''}
                         </option>
                       ))}
                     </select>
@@ -3757,13 +4090,22 @@ export function SpInteractiveCartAndChecklist({
                 Catégories du panier
               </p>
               {(
-                [
-                  { key: 'mobile', label: ctrl.lbl('mobile'), visible: ctrl.visible('mobile'), lines: ctrl.grouped.mobile, total: ctrl.abosMobile, suffix: '/mois' },
-                  { key: 'fixe', label: ctrl.lbl('fixe'), visible: ctrl.visible('fixe'), lines: ctrl.grouped.fixe, total: ctrl.abosFixe, suffix: '/mois' },
-                  { key: 'internet', label: ctrl.lbl('internet'), visible: ctrl.visible('internet'), lines: ctrl.grouped.internet, total: ctrl.abosInternet, suffix: '/mois' },
-                  { key: 'materiel', label: ctrl.lbl('materiel'), visible: ctrl.visible('materiel'), lines: ctrl.grouped.materiel, total: ctrl.materielTotalFinal + ctrl.installationsTotal, suffix: '' },
-                  { key: 'cadeaux', label: ctrl.lbl('cadeaux'), visible: ctrl.visible('cadeaux'), lines: ctrl.grouped.cadeaux, total: ctrl.cadeauxTotalFinal, suffix: '' },
-                ] as const
+                ctrl.secteur === 'bureautique'
+                  ? ([
+                      { key: 'materiel' as FrameCategory, label: ctrl.lbl('materiel'), visible: ctrl.hasFrameCategory('materiel'), lines: ctrl.grouped.materiel, total: ctrl.materielTotalFinal, suffix: '' },
+                      { key: 'options' as FrameCategory, label: ctrl.lbl('installations'), visible: ctrl.hasFrameCategory('options'), lines: ctrl.grouped.options, total: ctrl.installationsTotal, suffix: '' },
+                      { key: 'mobile' as FrameCategory, label: ctrl.lbl('mobile'), visible: ctrl.hasFrameCategory('mobile'), lines: ctrl.grouped.mobile, total: ctrl.abosMobile, suffix: '/mois' },
+                      { key: 'fixe' as FrameCategory, label: ctrl.lbl('fixe'), visible: ctrl.hasFrameCategory('fixe'), lines: ctrl.grouped.fixe, total: ctrl.abosFixe, suffix: '/mois' },
+                      { key: 'internet' as FrameCategory, label: ctrl.lbl('internet'), visible: ctrl.hasFrameCategory('internet'), lines: ctrl.grouped.internet, total: ctrl.abosInternet, suffix: '/mois' },
+                      { key: 'cadeaux' as FrameCategory, label: ctrl.lbl('cadeaux'), visible: ctrl.hasFrameCategory('cadeaux'), lines: ctrl.grouped.cadeaux, total: ctrl.cadeauxTotalFinal, suffix: '' },
+                    ] as const)
+                  : ([
+                      { key: 'mobile' as FrameCategory, label: ctrl.lbl('mobile'), visible: ctrl.hasFrameCategory('mobile'), lines: ctrl.grouped.mobile, total: ctrl.abosMobile, suffix: '/mois' },
+                      { key: 'fixe' as FrameCategory, label: ctrl.lbl('fixe'), visible: ctrl.hasFrameCategory('fixe'), lines: ctrl.grouped.fixe, total: ctrl.abosFixe, suffix: '/mois' },
+                      { key: 'internet' as FrameCategory, label: ctrl.lbl('internet'), visible: ctrl.hasFrameCategory('internet'), lines: ctrl.grouped.internet, total: ctrl.abosInternet, suffix: '/mois' },
+                      { key: 'materiel' as FrameCategory, label: ctrl.lbl('materiel'), visible: ctrl.hasFrameCategory('materiel'), lines: ctrl.grouped.materiel, total: ctrl.materielTotalFinal + ctrl.installationsTotal, suffix: '' },
+                      { key: 'cadeaux' as FrameCategory, label: ctrl.lbl('cadeaux'), visible: ctrl.hasFrameCategory('cadeaux'), lines: ctrl.grouped.cadeaux, total: ctrl.cadeauxTotalFinal, suffix: '' },
+                    ] as const)
               )
                 .filter((c) => c.visible)
                 .map((cat) => {
@@ -3812,15 +4154,17 @@ export function SpInteractiveCartAndChecklist({
                                 <CartEditableLineRow
                                   key={`${l.instanceId}-${l.produitId ?? l.produitNom}`}
                                   line={l}
+                                  catalogueProduct={ctrl.resolveCatalogueProduct(l)}
                                   suffix={cat.suffix || undefined}
                                   saNumeros={ctrl.saNumeros}
                                   usedNumeroDigits={ctrl.usedNumeroDigits}
                                   onUpdate={(field, value) => ctrl.handleUpdateLine(l, field, value)}
                                   onUpdateNumero={
-                                    TELECOM_CATEGORIES.has(l.categorie)
+                                    ctrl.secteur !== 'bureautique' && TELECOM_CATEGORIES.has(l.categorie)
                                       ? (num) => ctrl.handleUpdateNumero(l, num)
                                       : undefined
                                   }
+                                  onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(l, patch)}
                                   onDelete={() => ctrl.handleDeleteLine(l)}
                                 />
                               ))

@@ -266,7 +266,7 @@ const CATALOGUE_CATEGORIES_TELEPHONIE: { value: string; label: string }[] = [
 
 const CATALOGUE_CATEGORIES_BUREAUTIQUE: { value: string; label: string }[] = [
   { value: 'copieur', label: 'Copieur / Multifonction' },
-  { value: 'maintenance', label: 'Maintenance & Clics' },
+  { value: 'maintenance', label: 'Maintenance' },
   { value: 'logiciel', label: 'Logiciel / GED' },
   { value: 'equipement', label: 'Équipement / Option' },
   { value: 'cloud', label: 'Cloud' },

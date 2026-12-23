@@ -380,7 +380,26 @@ describe('buildSaWordData', () => {
       }),
     ]);
     expect(out.sa_synthese_categories).toEqual(expect.arrayContaining([
-      expect.objectContaining({ designation: 'Matériel et locations', prix_mensuel_ht: euro(220) }),
+      expect.objectContaining({
+        designation: 'Matériel et locations',
+        prix_mensuel_ht: euro(220),
+        prix_trimestriel_ht: euro(660),
+      }),
     ]));
+    expect(out.sa_total_mensuel_ht).toBe(euro(277));
+    expect(out.sa_total_trimestriel_ht).toBe(euro(831));
+  });
+
+  it('reconcilie les montants trimestriels SA issus d une facture trimestrielle divisee par 3', () => {
+    const out = buildSaWordData({
+      situation_actuelle: {
+        abonnements: [{ libelle: 'Forfait MultiServices', operateur: 'RICOH', tarif_net_mensuel: 486 }],
+        charges_variables: [{ libelle: 'Coûts copies supplémentaires', operateur: 'RICOH', montant: 42.33 }],
+      },
+    });
+    const lignes = out.lignes as UnknownRecord[];
+    expect(lignes[0].prix_trimestriel_ht).toBe(euro(1458));
+    expect(lignes[1].prix_trimestriel_ht).toBe(euro(127));
+    expect(out.sa_total_trimestriel_ht).toBe(euro(1585));
   });
 });

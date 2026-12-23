@@ -156,7 +156,6 @@ export function Step3ExtractData({
           documents_urls: propositionData.documents_urls,
           nom_client: propositionData.nom_client,
           proposition_id: propositionData.proposition_id,
-          copieurs_count: secteur === 'bureautique' ? Math.max(1, Number(propositionData.copieurs_count || 1)) : 1,
           accept_surcharge: acceptSurcharge,
         }),
       });

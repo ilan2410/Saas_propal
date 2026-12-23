@@ -74,6 +74,34 @@ export function calculerBaseLoyer(
     .reduce((total, key) => total + (inclusions[key] ? (composantes[key] ?? 0) : 0), 0);
 }
 
+/**
+ * En bureautique, il n'existe pas de mois offerts ni de remise mois offert :
+ * désactive systématiquement les mois offerts dans la configuration de loyer et les barèmes.
+ */
+export function sanitizeSpConfigLoyerForSecteur(
+  config: SpConfigLoyer | undefined,
+  secteur?: string,
+): SpConfigLoyer | undefined {
+  if (secteur !== 'bureautique') return config;
+  const base = config ?? DEFAULT_CONFIG_LOYER;
+  return {
+    ...base,
+    mois_offerts_actifs: false,
+    composantes_base: {
+      ...DEFAULT_COMPOSANTES_BASE_LOYER,
+      ...base.composantes_base,
+      mois_offerts: false,
+    },
+    baremes: (base.baremes ?? DEFAULT_CONFIG_LOYER.baremes).map((bareme) => ({
+      ...bareme,
+      taux_durees: (bareme.taux_durees ?? []).map((td) => ({
+        ...td,
+        mois_offerts: 0,
+      })),
+    })),
+  };
+}
+
 // ── Types résultat ───────────────────────────────────────────────────
 
 export interface ResultatLoyer {

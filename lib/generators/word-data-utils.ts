@@ -121,7 +121,32 @@ function formatEuro(value: unknown): string {
   return String(value ?? '');
 }
 
-function normalizeSaArrayItem(item: unknown, arrayKey: string): unknown {
+function parseAmountNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/\s/g, '').replace(',', '.').replace(/[^\d.\-]/g, '');
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+export function multiplyMonthlyForQuarter(monthly: number): number {
+  const raw = monthly * 3;
+  const nearestInt = Math.round(raw);
+  if (Math.abs(nearestInt - raw) <= 0.015) return nearestInt;
+  return Math.round(raw * 100) / 100;
+}
+
+function formatEuroMultiplied(value: unknown, factor: number): string {
+  const n = parseAmountNumber(value);
+  if (n === null) return '';
+  const result = factor === 3 ? multiplyMonthlyForQuarter(n) : n * factor;
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(result);
+}
+
+function normalizeSaArrayItem(item: unknown, arrayKey: string, includeQuarterly = false): unknown {
   if (!isPlainObject(item)) return item;
   if (!looksLikeSaCommercialRow(item, arrayKey)) return item;
 
@@ -142,6 +167,7 @@ function normalizeSaArrayItem(item: unknown, arrayKey: string): unknown {
     'montant',
   ]) ?? '';
   const tarifFormatted = formatEuro(tarif);
+  const tarifTrimestriel = includeQuarterly ? formatEuroMultiplied(tarif, 3) : undefined;
 
   return {
     ...item,
@@ -155,12 +181,18 @@ function normalizeSaArrayItem(item: unknown, arrayKey: string): unknown {
     quantite,
     prix_mensuel_ht: tarifFormatted,
     tarif: tarifFormatted,
+    ...(includeQuarterly
+      ? {
+          prix_trimestriel_ht: tarifTrimestriel,
+          tarif_trimestriel: tarifTrimestriel,
+        }
+      : {}),
   };
 }
 
-function normalizeSaArray(key: string, value: unknown): unknown {
+function normalizeSaArray(key: string, value: unknown, includeQuarterly = false): unknown {
   if (!Array.isArray(value)) return value;
-  return value.map((item) => normalizeSaArrayItem(item, key));
+  return value.map((item) => normalizeSaArrayItem(item, key, includeQuarterly));
 }
 
 function saTelecomOperators(baseData: UnknownRecord): string[] {
@@ -271,6 +303,7 @@ function buildSaParcMateriels(baseData: UnknownRecord): UnknownRecord[] {
       sa_numero_serie: ref,
       sa_site: site,
       sa_prix_mensuel_ht: formatEuro(prix ?? 0),
+      sa_prix_trimestriel_ht: formatEuroMultiplied(prix ?? 0, 3),
       sa_operateur: leaser,
       sa_date_fin_engagement: fin,
     });
@@ -293,6 +326,7 @@ function buildSaParcMateriels(baseData: UnknownRecord): UnknownRecord[] {
       sa_numero_serie: ref,
       sa_site: site,
       sa_prix_mensuel_ht: formatEuro(prix),
+      sa_prix_trimestriel_ht: formatEuroMultiplied(prix, 3),
       sa_operateur: op,
       sa_date_fin_engagement: fin,
     });
@@ -311,6 +345,7 @@ function buildSaParcMateriels(baseData: UnknownRecord): UnknownRecord[] {
         sa_numero_serie: ref,
         sa_site: site,
         sa_prix_mensuel_ht: '',
+        sa_prix_trimestriel_ht: '',
         sa_operateur: typeof baseData.fournisseur === 'string' ? baseData.fournisseur : '',
         sa_date_fin_engagement: '',
       });
@@ -393,9 +428,12 @@ function buildConsolidatedBureautiqueRows(baseData: UnknownRecord): UnknownRecor
       site: pickFirstString(mat, ['site']) ?? pickFirstString(loc, ['site']) ?? '',
       quantite: pickFirstDefined(mat, ['quantite']) ?? pickFirstDefined(loc, ['quantite']) ?? 1,
       loyer_mensuel: loyerNum ? formatEuro(loyerNum) : '',
+      loyer_trimestriel: loyerNum ? formatEuro(multiplyMonthlyForQuarter(loyerNum)) : '',
       tarif_mensuel: mntNum ? formatEuro(mntNum) : '',
       prix_mensuel_ht: totalMachine ? formatEuro(totalMachine) : '',
+      prix_trimestriel_ht: totalMachine ? formatEuro(multiplyMonthlyForQuarter(totalMachine)) : '',
       tarif: totalMachine ? formatEuro(totalMachine) : '',
+      tarif_trimestriel: totalMachine ? formatEuro(multiplyMonthlyForQuarter(totalMachine)) : '',
       date_fin_engagement:
         pickFirstString(eng, ['date_fin_engagement', 'date_fin_engagement_source']) ??
         pickFirstString(loc, ['date_fin', 'date_fin_engagement_source']) ??
@@ -502,6 +540,39 @@ export interface SaWordDataOptions {
    * `categorie` : chaque remise reste avec sa catégorie (dans la synthèse avec remises, juste après elle).
    */
   remisesMode?: SaRemisesMode | null;
+  secteur?: 'telephonie' | 'bureautique';
+}
+
+function detectBureautiqueSaContext(
+  baseData: UnknownRecord,
+  consolidatedBureautique: UnknownRecord[],
+  bureautiqueProviders: { prestataires: string[]; leasers: string[] },
+  secteurOption?: string,
+): boolean {
+  if (secteurOption === 'bureautique') return true;
+  if (consolidatedBureautique.length > 0) return true;
+  if (isPlainObject(baseData._sa_edit_context) && baseData._sa_edit_context.secteur === 'bureautique') return true;
+  const sa = isPlainObject(baseData.situation_actuelle) ? baseData.situation_actuelle : {};
+  const bureautiqueBrandOrKeyword = /\b(copieurs?|copies?|clics?|multiservices?|ricoh|konica|canon|xerox|kyocera|toshiba|sharp|lexmark|koesio)\b/i;
+  if (
+    [...bureautiqueProviders.prestataires, ...bureautiqueProviders.leasers].some((p) =>
+      bureautiqueBrandOrKeyword.test(p),
+    )
+  ) {
+    return true;
+  }
+  const candidateArrays = [sa.abonnements, sa.locations, sa.charges_variables, sa.lignes, baseData.lignes];
+  for (const arr of candidateArrays) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      if (!isPlainObject(item)) continue;
+      const text = [item.libelle, item.designation, item.materiel, item.operateur]
+        .filter((v): v is string => typeof v === 'string')
+        .join(' ');
+      if (bureautiqueBrandOrKeyword.test(text)) return true;
+    }
+  }
+  return false;
 }
 
 /** Montant affiché négatif (« -20,00 € », « −20 »…) : ligne de remise / avoir. */
@@ -517,6 +588,13 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
   const out: UnknownRecord = {};
   const operators = saTelecomOperators(baseData);
   const bureautiqueProviders = saBureautiqueProviders(baseData);
+  const consolidatedBureautique = buildConsolidatedBureautiqueRows(baseData);
+  const isBureautiqueContext = detectBureautiqueSaContext(
+    baseData,
+    consolidatedBureautique,
+    bureautiqueProviders,
+    options.secteur,
+  );
   out.sa_operateur_telephonique = operators.length > 0
     ? operators.join(', ')
     : [...bureautiqueProviders.prestataires, ...bureautiqueProviders.leasers].join(', ');
@@ -527,7 +605,7 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
     if (!isPlainObject(obj)) return;
     for (const [key, val] of Object.entries(obj)) {
       if (Array.isArray(val)) {
-        const normalized = normalizeSaArray(key, val);
+        const normalized = normalizeSaArray(key, val, isBureautiqueContext);
         if (!(key in out) || scoreSaArray(normalized) > scoreSaArray(out[key])) {
           out[key] = normalized;
         }
@@ -545,7 +623,6 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
     ? sortBySaCategory(telephoneLines, (line) => toSaCategorie(line.sa_type_ligne), categoriesOrder)
     : telephoneLines;
   out.sa_parc_materiels = buildSaParcMateriels(baseData);
-  const consolidatedBureautique = buildConsolidatedBureautiqueRows(baseData);
   if (consolidatedBureautique.length > 0) {
     out.parc_bureautique = consolidatedBureautique;
   }
@@ -596,6 +673,7 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
     const existing = isPlainObject(currentLines[index]) ? currentLines[index] : {};
     const numero = line.numero || pickFirstString(existing, ['numero', 'numero_ligne']) || '';
     const prixFormatted = formatEuro(line.prixHt);
+    const prixTrimFormatted = formatEuro(multiplyMonthlyForQuarter(line.prixHt));
     const row: UnknownRecord = {
       designation: line.offre,
       libelle: line.offre,
@@ -604,6 +682,12 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
       quantite: line.quantite,
       prix_mensuel_ht: prixFormatted,
       tarif: prixFormatted,
+      ...(isBureautiqueContext
+        ? {
+            prix_trimestriel_ht: prixTrimFormatted,
+            tarif_trimestriel: prixTrimFormatted,
+          }
+        : {}),
       type: typeForExportLine(line.offre, line.numero),
       ...(line.operateur ? { operateur: line.operateur } : {}),
     };
@@ -636,6 +720,7 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
       .filter((line) => line.categorie === 'variable')
       .map((line) => {
         const prixFormatted = formatEuro(line.montant);
+        const prixTrimFormatted = formatEuro(multiplyMonthlyForQuarter(line.montant));
         return {
           designation: line.libelle,
           libelle: line.libelle,
@@ -644,6 +729,12 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
           quantite: 1,
           prix_mensuel_ht: prixFormatted,
           tarif: prixFormatted,
+          ...(isBureautiqueContext
+            ? {
+                prix_trimestriel_ht: prixTrimFormatted,
+                tarif_trimestriel: prixTrimFormatted,
+              }
+            : {}),
           type: 'variable',
         };
       })
@@ -680,7 +771,6 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
   formatted.sa_operateur_telephonique = out.sa_operateur_telephonique;
   formatted.sa_prestataire_bureautique = out.sa_prestataire_bureautique;
   formatted.sa_leaser_actuel = out.sa_leaser_actuel;
-  const isBureautiqueContext = consolidatedBureautique.length > 0;
   const buckets = {
     fixe: { designation: isBureautiqueContext ? 'Locations copieurs' : 'Abonnements fixes', cents: 0, remiseCents: 0 },
     mobile: { designation: isBureautiqueContext ? 'Maintenance et copies incluses' : 'Abonnements mobiles', cents: 0, remiseCents: 0 },
@@ -704,9 +794,23 @@ export function buildSaWordData(baseData: UnknownRecord, options: SaWordDataOpti
   buckets.autre.cents += Math.round(cartSummary.totalMensuel * 100) - totalCents;
   const formatCategories = (rows: { designation: string; cents: number }[]) => rows
     .filter(({ cents }) => cents !== 0)
-    .map(({ designation, cents }) => ({ designation, prix_mensuel_ht: formatEuro(cents / 100) }));
+    .map(({ designation, cents }) => ({
+      designation,
+      prix_mensuel_ht: formatEuro(cents / 100),
+      ...(isBureautiqueContext
+        ? { prix_trimestriel_ht: formatEuro(multiplyMonthlyForQuarter(cents / 100)) }
+        : {}),
+    }));
   const categoryOrder = categoriesOrder.filter((item): item is SaCategorie => item !== 'remises');
   formatted.sa_synthese_categories = formatCategories(categoryOrder.map((category) => buckets[category]));
+  const totalTrimestrielSa = multiplyMonthlyForQuarter(cartSummary.totalMensuel);
+  formatted.sa_total_mensuel_ht = formatEuro(cartSummary.totalMensuel);
+  formatted.sa_total_trimestriel_ht = formatEuro(totalTrimestrielSa);
+  formatted.sa_total_annuel_ht = formatEuro(
+    Math.abs(totalTrimestrielSa - cartSummary.totalMensuel * 3) <= 0.015
+      ? totalTrimestrielSa * 4
+      : cartSummary.totalMensuel * 12,
+  );
   // Synthèse avec remises : montants avant remise, et remises soit regroupées en une
   // ligne « Remises » placée selon l'ordre, soit détaillées juste après leur catégorie.
   formatted.sa_synthese_categories_avec_remises = formatCategories(remisesMode === 'categorie'

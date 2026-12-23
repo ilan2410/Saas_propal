@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compacterLibelles, resolveLibelle, resolveWidgetLibelle } from './libelles';
+import { compacterLibelles, isLibelleVisible, resolveLibelle, resolveWidgetLibelle } from './libelles';
 
 describe('titres des widgets SP', () => {
   it('garde les titres existants pour les anciens modèles', () => {
@@ -25,5 +25,12 @@ describe('titres des widgets SP', () => {
     const config = { widgets: { marge: '   ', indemnite: 'Indemnité rés.' } };
     expect(resolveWidgetLibelle(config, 'marge')).toBe('Marge & Loyer');
     expect(compacterLibelles(config)).toEqual({});
+  });
+
+  it('utilise "Maintenance" en bureautique et masque toute remise mois offert', () => {
+    expect(resolveLibelle(undefined, 'mobile', 'bureautique')).toBe('Maintenance');
+    expect(resolveLibelle({ mobile: { label: 'Maintenance & Clics' } }, 'mobile', 'bureautique')).toBe('Maintenance');
+    expect(isLibelleVisible(undefined, 'remise_mois_offert', 'bureautique')).toBe(false);
+    expect(isLibelleVisible({ remise_mois_offert: { visible: true } }, 'remise_mois_offert', 'bureautique')).toBe(false);
   });
 });

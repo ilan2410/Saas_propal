@@ -22,6 +22,7 @@ export interface GenerateOptions {
     file_url: string;
     file_config: unknown;
     champs_actifs: string[];
+    secteur?: 'telephonie' | 'bureautique';
   };
   donnees: UnknownRecord;
   organization_id: string;
@@ -82,6 +83,7 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
   const saData = buildSaWordData(baseData, {
     categoriesOrder: options.sa_categories_order,
     remisesMode: options.sa_remises_mode,
+    secteur: template.secteur,
   });
   // Variables + tableaux SP (incluant les tableaux fusionnés configurés).
   const spCompletes = (options.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null;

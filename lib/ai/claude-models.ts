@@ -1,5 +1,6 @@
 export const CLAUDE_MODELS = [
-  { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Recommandé, thinking adaptatif)', legacy: false },
+  { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (Recommandé, thinking adaptatif)', legacy: false },
+  { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Thinking adaptatif)', legacy: false },
   { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', legacy: false },
   { value: 'claude-sonnet-5', label: 'Claude Sonnet 5 (Thinking adaptatif)', legacy: false },
   { value: 'claude-sonnet-4-5-20250929', label: 'Claude Sonnet 4.5 (Legacy)', legacy: true },
@@ -22,14 +23,15 @@ export function isSaExtractionEligible(secteur: string, fields: string[]): boole
     field === 'situation_actuelle' || field.startsWith('situation_actuelle.'))));
 }
 
-export const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-6';
 
 /**
  * Modèles à thinking adaptatif : ils rejettent toute `temperature` non-défaut
- * (400) et exposent `output_config.effort`. Sonnet 5.5 reprend les réglages de
- * Sonnet 5 à l'identique (pas de `budget_tokens`, pas de `tool_choice` forcé ici).
+ * (400) et exposent `output_config.effort`. Sonnet 5.5 et 5.6 reprennent les
+ * réglages de Sonnet 5 (pas de `budget_tokens`, pas de `tool_choice` forcé ici).
+ * Un modèle récent absent de cette liste recevrait `temperature: 0` et échouerait.
  */
-const ADAPTIVE_THINKING_MODELS: readonly string[] = ['claude-sonnet-5', 'claude-sonnet-5-5'];
+const ADAPTIVE_THINKING_MODELS: readonly string[] = ['claude-sonnet-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6'];
 
 export function buildClaudeModelOptions(model: string) {
   if (ADAPTIVE_THINKING_MODELS.includes(model)) {

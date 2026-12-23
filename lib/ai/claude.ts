@@ -1,6 +1,7 @@
 // Client Claude AI pour l'extraction de données
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import { assertAllowedFetchUrl } from '@/lib/security/validate-fetch-url';
 import { buildClaudeEffortConfig, buildClaudeModelOptions, DEFAULT_CLAUDE_MODEL, getClaudeMaxOutputTokens, isDeepSeekSaModel, STRUCTURING_CLAUDE_EFFORT } from '@/lib/ai/claude-models';
 import { callDeepSeekStructured, prepareDocumentsForDeepSeek } from '@/lib/ai/deepseek';
@@ -39,6 +40,38 @@ function readUsage(
     cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0,
     cacheReadInputTokens: usage.cache_read_input_tokens ?? 0,
   };
+}
+
+/**
+ * Attend la fin d'une réponse structurée. Une réponse terminée est facturée même
+ * si elle ne respecte pas le schéma (`schema_enforcement_failed`, troncature,
+ * refus) : l'erreur transporte alors sa consommation pour qu'elle soit
+ * enregistrée.
+ */
+async function readStructuredResult<T>(
+  stream: MessageStream<T>,
+  model: string,
+  failureMessage: string,
+): Promise<WithUsage<NonNullable<T>>> {
+  // Le SDK lève une erreur sans rendre le message quand le JSON est illisible.
+  let snapshot: Anthropic.Message | undefined;
+  stream.on('streamEvent', (_event, current) => { snapshot = current; });
+
+  let message;
+  try {
+    message = await stream.finalMessage();
+  } catch (error) {
+    if (!snapshot?.stop_reason) throw error;
+    console.error(`Réponse Claude illisible (stop_reason: ${snapshot.stop_reason}):`, error);
+    throw new ClaudeCallError(failureMessage, readUsage(snapshot.usage, model));
+  }
+
+  const usage = readUsage(message.usage, model);
+  // Valeur pas encore typée par le SDK installé.
+  if ((message.stop_reason as string) === 'schema_enforcement_failed' || !message.parsed_output) {
+    throw new ClaudeCallError(failureMessage, usage);
+  }
+  return { data: message.parsed_output, usage };
 }
 
 /**
@@ -279,7 +312,6 @@ export async function analyzeInvoicesForSa(options: {
   claude_model: string;
   claude_effort?: string | null;
   secteur?: string;
-  copieurs_count?: number;
 }): Promise<WithUsage<InvoiceAnalysisReport>> {
   const documentContents = isDeepSeekSaModel(options.claude_model)
     ? await prepareDocumentsForDeepSeek(options.documents_urls)
@@ -297,7 +329,8 @@ RÈGLES SPÉCIFIQUES BUREAUTIQUE (copieurs, imprimantes multifonctions, leasers,
 - MAINTENANCE & FORFAITS COPIES/CLICS INCLUS : les forfaits de maintenance, abonnements copies/clics inclus (noir et/ou couleur), logiciels GED/suivi d'impression (PaperCut, uniFLOW, etc.) sont récurrents -> catégorise-les en subscription, avec le billing_months correspondant à la période couverte (1 si mensuel, 3 si trimestriel, 12 si annuel).
 - DÉPASSEMENTS COPIES / CLICS HORS FORFAIT : les copies/pages facturées au-delà du forfait inclus (dépassement noir, dépassement couleur, régularisation de copies) sont des consommations variables -> catégorise-les TOUJOURS en variable, avec le billing_months correspondant à la période de régularisation (ex: 3 si décompte trimestriel, 1 si mensuel).
 - PRIX UNITAIRE AU CLIC & COMPTEURS DANS field_coverage : pour facturation_clics[].prix_clic_noir et prix_clic_couleur, conserve TOUTES les décimales exactes du tarif unitaire à la copie (ex: 0.0045 ou 0.042) sans JAMAIS les diviser par 3 ni les confondre avec le montant total facturé. Les compteurs (compteur_noir, compteur_couleur) sont des index cumulés de pages, jamais des montants en euros.
-- Dans chaque ligne de facture (lines[]), renseigne phone_number avec le numéro de série ou le modèle du copieur concerné s'il est identifiable, et operator avec le nom du leaser ou du mainteneur.${options.copieurs_count && options.copieurs_count > 1 ? `\n- L'utilisateur indique qu'il y a ${options.copieurs_count} copieur(s) dans le parc : assure-toi que les tableaux bureautique dans field_coverage (materiels, locations, maintenance, facturation_clics, releves_compteurs, options, engagements) contiennent au moins ${options.copieurs_count} élément(s).` : ''}` : '';
+- Dans chaque ligne de facture (lines[]), renseigne phone_number avec le numéro de série ou le modèle du copieur concerné s'il est identifiable, et operator avec le nom du leaser ou du mainteneur.
+- EXHAUSTIVITÉ DU PARC MATÉRIEL : parcours toutes les pages de tous les documents (factures leaser, factures maintenance/clics, contrats, bons de commande, échéanciers, annexes de parc et relevés compteurs) pour extraire ABSOLUMENT TOUS les matériels identifiés (chaque copieur, imprimante, multifonction, scanner ou équipement distinct par numéro de série ou par modèle + site) dans les champs bureautique de field_coverage (materiels, locations, maintenance, facturation_clics, releves_compteurs, options, engagements). N'omets aucune machine mentionnée dans les documents.` : '';
   const prompt = `Tu es un analyste expert des factures et contrats ${isBureautique ? 'de bureautique B2B (copieurs, imprimantes, location financière et maintenance à la page)' : 'télécom B2B'}. Ta priorité absolue est de déterminer exactement le TOTAL HT MENSUEL réellement payé par le client sur l'ensemble des documents.
 
 Lis chaque document intégralement. Sépare les montants HT et TTC, conserve le signe des remises, distingue les frais récurrents des frais ponctuels et détermine le nombre exact de mois couvert par chaque montant à partir des mentions et des dates. Une facture couvrant deux mois doit être divisée par 2, une facture trimestrielle par 3.
@@ -345,14 +378,10 @@ Le résumé (summary) tient en 3 à 5 phrases : le total HT mensuel de chaque fa
       ...buildClaudeEffortConfig(options.claude_model, options.claude_effort),
     },
   });
-  const message = await stream.finalMessage();
-  const usage = readUsage(message.usage, options.claude_model);
-  // L'appel a déjà été facturé en entier : l'erreur transporte sa consommation
-  // pour que la dépense soit enregistrée malgré l'échec.
-  if (!message.parsed_output) {
-    throw new ClaudeCallError("L'analyse comptable Claude n'a pas retourné de résultat structuré.", usage);
-  }
-  return { data: normalizeInvoiceAnalysisOutput(message.parsed_output), usage };
+  const { data, usage } = await readStructuredResult(
+    stream, options.claude_model, "L'analyse comptable Claude n'a pas retourné de résultat structuré.",
+  );
+  return { data: normalizeInvoiceAnalysisOutput(data), usage };
 }
 
 export async function structureSaAnalysis(options: {
@@ -423,10 +452,8 @@ ${JSON.stringify(options.canonical)}`;
       ...buildClaudeEffortConfig(options.claude_model, STRUCTURING_CLAUDE_EFFORT),
     },
   });
-  const message = await stream.finalMessage();
-  const usage = readUsage(message.usage, options.claude_model);
-  if (!message.parsed_output) {
-    throw new ClaudeCallError("La structuration Claude n'a pas retourné de résultat structuré.", usage);
-  }
-  return { data: normalizeStructuredSaOutput(message.parsed_output), usage };
+  const { data, usage } = await readStructuredResult(
+    stream, options.claude_model, "La structuration Claude n'a pas retourné de résultat structuré.",
+  );
+  return { data: normalizeStructuredSaOutput(data), usage };
 }

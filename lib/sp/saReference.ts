@@ -66,7 +66,8 @@ function normalizeLabel(value: string): string {
  */
 export function inferSaTelecomCategorie(line: Pick<SaCartLine, 'libelle' | 'numero'>): TelecomCategorie | null {
   const label = normalizeLabel(line.libelle);
-  if (/\b(mobiles?|cellulaire|4g|5g|sim|maintenance|clics?|copies?|toner)\b/.test(label)) return 'mobile';
+  if (/\b(mobiles?|cellulaire|4g|5g|sim|clics?|copies?|toner)\b/.test(label)) return 'mobile';
+  if (/\bmaintenance\b/.test(label) && /\b(copieurs?|imprimantes?|multifonctions?|bureautique|ricoh|konica|canon|xerox|kyocera|toshiba|sharp|lexmark)\b/.test(label)) return 'mobile';
   if (/\b(internet|fibre|adsl|sdsl|vdsl|ftth|ftto|box|ip|logiciels?|ged|zeendoc|papercut|uniflow|cloud)\b/.test(label)) return 'internet';
   if (/\b(fixe|rtc|sda|trunk|sip|voip|pbx|ipbx|centrex|standard|numeris|t0|t2|copieurs?|multifonctions?|imprimantes?)\b/.test(label)) return 'fixe';
   const numero = (line.numero ?? '').replace(/\D/g, '');

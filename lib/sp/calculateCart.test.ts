@@ -828,3 +828,71 @@ describe('remises produits par template', () => {
     expect(eligibles[0]?.id).toBe(produit.id);
   });
 });
+
+describe('calculateCartSummary — secteur bureautique', () => {
+  it('désactive toute notion de mois offerts et attache les specs copies uniquement aux copieurs', () => {
+    const copieur: CatalogueProduit = {
+      ...product('cop-1', 'Ricoh IM C3010', 'copieur', 'unique', 3490),
+      secteur_catalogue: 'bureautique',
+      caracteristiques: {
+        format: 'A3',
+        prix_clic_nb: '0,006 €',
+        prix_clic_couleur: '0,06 €',
+        volume_inclus_nb: '99 999', // doit être ignoré côté catalogue
+      },
+    };
+    const optionMat: CatalogueProduit = {
+      ...product('opt-1', 'Bac papier supplémentaire', 'equipement', 'unique', 400),
+      secteur_catalogue: 'bureautique',
+      caracteristiques: {
+        prix_clic_nb: '0,006 €',
+      },
+    };
+    const maintenance: CatalogueProduit = {
+      ...product('mnt-1', 'Forfait Maintenance', 'maintenance', 'mensuel', 24),
+      secteur_catalogue: 'bureautique',
+    };
+
+    const reponses = [
+      { question_id: 'manual_1', valeur: copieur.id },
+      {
+        question_id: 'bureautique_manual_1',
+        valeur: JSON.stringify({ [copieur.id]: { volume_inclus_nb: '20 200' } }),
+      },
+      { question_id: 'manual_2', valeur: optionMat.id },
+      { question_id: 'manual_3', valeur: maintenance.id },
+    ];
+
+    const summary = calculateCartSummary(
+      reponses,
+      [],
+      [copieur, optionMat, maintenance],
+      {},
+      DEFAULT_CONFIG_LOYER,
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(summary.remiseMoisOffert).toBe(0);
+    expect(summary.loyer?.mois_offerts).toBe(0);
+    expect(summary.materiel).toBeCloseTo(3490 + 121.2);
+    expect(summary.installations).toBe(400);
+    expect(summary.baseLoyer).toBeCloseTo(3490 + 121.2 + 400);
+
+    const copLine = summary.lines.find((l) => l.produitId === copieur.id);
+    const optLine = summary.lines.find((l) => l.produitId === optionMat.id);
+    const mntLine = summary.lines.find((l) => l.produitId === maintenance.id);
+
+    expect(copLine?.copiesCost).toBeCloseTo(121.2);
+    expect(copLine?.bureautiqueSpecs).toEqual({
+      format: 'A3',
+      prix_clic_nb: '0,006 €',
+      prix_clic_couleur: '0,06 €',
+      volume_inclus_nb: '20 200',
+    });
+    expect(optLine?.bureautiqueSpecs).toBeUndefined();
+    expect(optLine?.copiesCost).toBeUndefined();
+    expect(mntLine?.bureautiqueSpecs).toBeUndefined();
+  });
+});
