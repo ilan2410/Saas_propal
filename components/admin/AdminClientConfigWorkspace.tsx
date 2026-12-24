@@ -34,6 +34,7 @@ import {
 } from '@/lib/security/client-data';
 import { SpQuestionsManager } from '@/components/settings/SpQuestionsManager';
 import { SpModeDirectManager } from '@/components/settings/SpModeDirectManager';
+import { tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 import { SpObjectifsManager } from '@/components/settings/SpObjectifsManager';
 import { SpReferenceManager } from '@/components/settings/SpReferenceManager';
 import { SpModeClientManager } from '@/components/settings/SpModeClientManager';
@@ -125,6 +126,8 @@ export function AdminClientConfigWorkspace({
   templates,
 }: AdminClientConfigWorkspaceProps) {
   const router = useRouter();
+  // Sans template lié aux questions SP, les onglets qui ne servent qu'à elles sont masqués.
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [configPerms, setConfigPerms] = useState<ClientConfigPermissions>(() =>
     resolveClientConfigPermissions(organization.preferences),
   );
@@ -136,7 +139,9 @@ export function AdminClientConfigWorkspace({
   const anyConfigEnabled = enabledCount > 0;
 
   const [activeTab, setActiveTab] = useState<AdminConfigTabId>('sp-questions');
-  const [questionsSpSubTab, setQuestionsSpSubTab] = useState<QuestionsSpSubTabId>('questions');
+  const [questionsSpSubTab, setQuestionsSpSubTab] = useState<QuestionsSpSubTabId>(
+    sansQuestions ? 'mode_direct' : 'questions',
+  );
   const [calculsSubTab, setCalculsSubTab] = useState<CalculsSubTabId>('loyer');
   const [remisesSubTab, setRemisesSubTab] = useState<RemisesSubTabId>('regles_remise');
 
@@ -535,17 +540,19 @@ export function AdminClientConfigWorkspace({
           {activeTab === 'sp-questions' && (
             <div className="p-6 space-y-6">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setQuestionsSpSubTab('questions')}
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
-                    questionsSpSubTab === 'questions'
-                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  Questions
-                </button>
+                {!sansQuestions && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionsSpSubTab('questions')}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
+                      questionsSpSubTab === 'questions'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    Questions
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setQuestionsSpSubTab('mode_direct')}
@@ -558,17 +565,19 @@ export function AdminClientConfigWorkspace({
                   <Zap className="w-3.5 h-3.5" />
                   Mode direct
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setQuestionsSpSubTab('objectifs')}
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
-                    questionsSpSubTab === 'objectifs'
-                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  Objectifs
-                </button>
+                {!sansQuestions && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionsSpSubTab('objectifs')}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
+                      questionsSpSubTab === 'objectifs'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    Objectifs
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setQuestionsSpSubTab('reference')}
@@ -580,30 +589,34 @@ export function AdminClientConfigWorkspace({
                 >
                   Référence
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setQuestionsSpSubTab('mode_client')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
-                    questionsSpSubTab === 'mode_client'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                  Mode Client
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuestionsSpSubTab('apparence')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
-                    questionsSpSubTab === 'apparence'
-                      ? 'bg-purple-50 text-purple-700 border-purple-200'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  Apparence
-                </button>
+                {!sansQuestions && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionsSpSubTab('mode_client')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
+                      questionsSpSubTab === 'mode_client'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    Mode Client
+                  </button>
+                )}
+                {!sansQuestions && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionsSpSubTab('apparence')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
+                      questionsSpSubTab === 'apparence'
+                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    Apparence
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setQuestionsSpSubTab('preferences_produits')}
@@ -656,10 +669,10 @@ export function AdminClientConfigWorkspace({
                 <SpProduitPreferencesManager templates={templates} adminOrgId={organization.id} />
               )}
               {questionsSpSubTab === 'ordre_categories' && (
-                <SpCategoriesOrderManager templates={templates} />
+                <SpCategoriesOrderManager templates={templates} orgSecteur={organization.secteur} />
               )}
               {questionsSpSubTab === 'libelles' && <SpLibellesManager templates={templates} />}
-              {questionsSpSubTab === 'apparence' && (
+              {questionsSpSubTab === 'apparence' && !sansQuestions && (
                 <div className="space-y-6">
                   <div className="border border-gray-100 rounded-xl p-5 space-y-4">
                     <div>
@@ -849,17 +862,19 @@ export function AdminClientConfigWorkspace({
                 >
                   Remises opérateurs
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setRemisesSubTab('codes_promo')}
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
-                    remisesSubTab === 'codes_promo'
-                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  Codes promo
-                </button>
+                {!sansQuestions && (
+                  <button
+                    type="button"
+                    onClick={() => setRemisesSubTab('codes_promo')}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
+                      remisesSubTab === 'codes_promo'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    Codes promo
+                  </button>
+                )}
               </div>
 
               {remisesSubTab === 'regles_remise' && (

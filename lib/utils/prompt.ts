@@ -1,17 +1,29 @@
-import { MERGEABLE_CATEGORIES, getMergeLabel } from '@/components/admin/organizationFormConfig';
+import { MERGEABLE_CATEGORIES, BUREAUTIQUE_MERGEABLE_CATEGORIES, getMergeLabel } from '@/components/admin/organizationFormConfig';
 
 export function generateMergedPrompt(
   basePrompt: string,
   mergedCategories: string[]
 ): string {
   const promptWithoutPreviousMergeRule = basePrompt
-    .replace(/\n{0,2}RÈGLE DE FUSION TÉLÉCOM:\n(?:- .*\n?)+/g, '')
+    .replace(/\n{0,2}RÈGLE DE FUSION (?:TÉLÉCOM|BUREAUTIQUE):\n(?:- .*\n?)+/g, '')
     .trim();
 
+  const isBureautiqueMerge = mergedCategories.some((cat) =>
+    BUREAUTIQUE_MERGEABLE_CATEGORIES.some((b) => b.id === cat)
+  );
   const includesMateriel = mergedCategories.includes('location_materiel');
   const mergedTypes = mergedCategories
     .map((cat) => MERGEABLE_CATEGORIES.find((m) => m.id === cat)?.type)
     .filter((t): t is string => Boolean(t));
+
+  if (isBureautiqueMerge) {
+    return `${promptWithoutPreviousMergeRule}
+
+RÈGLE DE FUSION BUREAUTIQUE:
+- Les catégories fusionnées (${getMergeLabel(mergedCategories)}) doivent être consolidées par machine/copieur dans situation_actuelle.lignes (et/ou dans le tableau unifié lignes).
+- Chaque entrée correspond à un matériel identifié par son numéro de série ou modèle + site, regroupant ses informations de location, maintenance, facturation clics, compteurs, options et engagements.
+`;
+  }
 
   if (promptWithoutPreviousMergeRule.includes('"situation_actuelle"')) {
     return `${promptWithoutPreviousMergeRule}
@@ -113,15 +125,73 @@ export function renderPromptTemplate(options: {
     .replace('{secteur}', secteur);
 }
 
-function getExampleValueForKey(key: string): string {
+const BUREAUTIQUE_KEY_EXAMPLES: Record<string, unknown> = {
+  fournisseur: 'Prestataire, distributeur ou constructeur actuel',
+  raison_sociale: 'Entreprise cliente',
+  nom: 'Nom',
+  prenom: 'Prénom',
+  fonction: 'Fonction',
+  adresse: 'Adresse',
+  code_postal: '75001',
+  ville: 'Paris',
+  siret: 'SIRET ou SIREN indiqué',
+  ape: 'Code APE',
+  capital: 'Capital social',
+  forme_juridique: 'SAS/SARL/etc.',
+  rcs: 'RCS',
+  fax: '01 XX XX XX XX',
+  marque: 'Marque',
+  modele: 'Modèle',
+  format: 'A3|A4|autre',
+  couleur: 'couleur|noir et blanc',
+  quantite: 1,
+  numero_serie: 'Numéro de série',
+  site: 'Site',
+  materiel: 'Modèle ou numéro de série',
+  loyer_mensuel: 0,
+  duree_engagement_mois: 0,
+  valeur_residuelle: 0,
+  toner_inclus: true,
+  pieces_incluses: true,
+  main_oeuvre_incluse: true,
+  sla: "Délai d'intervention",
+  tarif_mensuel: 0,
+  volume_inclus_noir: 0,
+  volume_inclus_couleur: 0,
+  prix_clic_noir: 0,
+  prix_clic_couleur: 0,
+  depassement_noir: 0,
+  depassement_couleur: 0,
+  compteur_noir: 0,
+  compteur_couleur: 0,
+  volume_mensuel_noir: 0,
+  volume_mensuel_couleur: 0,
+  description: 'Description',
+  duree_mois: 0,
+  reconduction_tacite: true,
+  preavis_resiliation: 'Délai et unité',
+};
+
+function getExampleValueForKey(key: string, parentKey?: string, isBureautique = false): unknown {
   const k = key.toLowerCase();
+  if (isBureautique) {
+    if (k === 'type') {
+      if (parentKey === 'materiels') return 'copieur|imprimante|scanner|multifonction';
+      if (parentKey === 'options') return 'Option';
+      if (parentKey === 'lignes') return 'materiel|maintenance|option';
+    }
+    if (k === 'numero_ligne') return 'Numéro de série ou contrat';
+    if (k in BUREAUTIQUE_KEY_EXAMPLES) return BUREAUTIQUE_KEY_EXAMPLES[k];
+  }
+  if (k === 'numero_serie') return 'Numéro de série';
+  if (k === 'numero_document') return 'FAC-2026-001';
   if (k.includes('email')) return 'email@exemple.com';
   if (k.includes('mobile')) return '06 XX XX XX XX';
   if (k.includes('fixe') || k.includes('telephone') || k.includes('téléphone')) return '01 XX XX XX XX';
   if (k.includes('date')) return 'JJ/MM/AAAA';
-  if (k.includes('tarif') || k.includes('prix') || k.includes('montant')) return 'XX.XX';
+  if (k.includes('tarif') || k.includes('prix') || k.includes('montant') || k.includes('loyer')) return 'XX.XX';
   if (k.includes('quantite') || k.includes('quantité') || k.includes('qty')) return '1';
-  if (k.includes('numero') || k.includes('numéro')) return '0XXXXXXXXX';
+  if (k.includes('numero') || k.includes('numéro')) return isBureautique ? 'Numéro de série ou contrat' : '0XXXXXXXXX';
   return '...';
 }
 
@@ -273,21 +343,245 @@ const SITUATION_ACTUELLE_STRUCTURE = {
   },
 };
 
-function ensureSituationActuelleStructure(root: Record<string, unknown>): void {
+const BUREAUTIQUE_SITUATION_ACTUELLE_STRUCTURE = {
+  documents: [
+    {
+      type_document: 'facture|echeancier|contrat|autre',
+      numero_document: 'FAC-2026-001',
+      date_document: 'JJ/MM/AAAA',
+      periode_facturation: {
+        date_debut: 'JJ/MM/AAAA',
+        date_fin: 'JJ/MM/AAAA',
+      },
+    },
+  ],
+  operateurs: [
+    {
+      nom: 'Nom mainteneur / distributeur',
+      type: 'mainteneur_bureautique',
+    },
+  ],
+  leasers: [
+    {
+      nom: 'Nom leaser',
+      type: 'organisme_financement',
+    },
+  ],
+  sites: [
+    {
+      nom: 'Site principal',
+      adresse: 'Adresse complète',
+      code_postal: '75001',
+      ville: 'Paris',
+    },
+  ],
+  abonnements: [
+    {
+      libelle: 'Forfait maintenance & copies',
+      reference_contrat: 'CTR-MNT-001',
+      libelle_contrat: 'Contrat de maintenance copieurs',
+      engagement_ref: 'ENG-MNT-001',
+      operateur: 'Nom mainteneur',
+      site: 'Site concerné',
+      quantite: 1,
+      tarif_brut_mensuel: 'XX.XX',
+      remise_mensuelle: 'XX.XX',
+      tarif_net_mensuel: 'XX.XX',
+      precision_montant: 'HT',
+      periode_facturation: 'mensuelle|trimestrielle|annuelle|autre',
+    },
+  ],
+  locations: [
+    {
+      libelle: 'Location copieur / multifonction',
+      reference_contrat: 'CTR-LOC-001',
+      libelle_contrat: 'Contrat location financière copieurs',
+      engagement_ref: 'ENG-LOC-001',
+      leaser: 'Nom leaser',
+      site: 'Site concerné',
+      materiel: 'Modèle ou numéro de série',
+      quantite: 1,
+      loyer_brut_mensuel: 'XX.XX',
+      remise_mensuelle: 'XX.XX',
+      loyer_net_mensuel: 'XX.XX',
+      precision_montant: 'HT',
+    },
+  ],
+  lignes: [
+    {
+      numero_ligne: 'Numéro de série ou contrat',
+      type: 'materiel|maintenance|option',
+      libelle: 'Copieur, contrat de maintenance ou option',
+      reference_contrat: 'CTR-001',
+      libelle_contrat: 'Contrat bureautique',
+      engagement_ref: 'ENG-001',
+      operateur: 'Nom mainteneur ou leaser',
+      leaser: 'Nom leaser si location',
+      site: 'Site concerné',
+      materiel: 'Marque et modèle du copieur',
+      quantite: 1,
+      tarif_brut_mensuel: 'XX.XX',
+      remise_mensuelle: 'XX.XX',
+      tarif_net_mensuel: 'XX.XX',
+      precision_montant: 'HT',
+      date_fin_engagement_source: 'JJ/MM/AAAA',
+      date_limite_resiliation_calculee: 'JJ/MM/AAAA',
+    },
+  ],
+  periodes_facturation: [
+    {
+      date_debut: 'JJ/MM/AAAA',
+      date_fin: 'JJ/MM/AAAA',
+      periodicite: 'mensuelle|trimestrielle|annuelle|autre',
+    },
+  ],
+  engagements: [
+    {
+      reference_contrat: 'CTR-001',
+      libelle_contrat: 'Contrat location ou maintenance copieurs',
+      engagement_ref: 'ENG-001',
+      libelle: 'Copieur ou contrat concerné',
+      operateur: 'Nom leaser ou mainteneur',
+      site: 'Site concerné',
+      elements_rattaches: ['Numéro de série ou modèle copieur'],
+      date_fin_engagement_source: 'JJ/MM/AAAA',
+      date_limite_resiliation_calculee: 'JJ/MM/AAAA',
+      preavis_mois: 3,
+    },
+  ],
+  total_abonnements: 'XX.XX',
+  total_loyer_mensuel: 'XX.XX',
+  total_materiel: 'XX.XX',
+  totaux: {
+    total_abonnements_source: 'XX.XX',
+    total_abonnements_calcule: 'XX.XX',
+    total_locations_source: 'XX.XX',
+    total_locations_calcule: 'XX.XX',
+    total_solution_actuelle_source: 'XX.XX',
+    total_solution_actuelle_calcule: 'XX.XX',
+    devise: 'EUR',
+    precision: 'HT',
+  },
+  indemnites: {
+    montant_source: 'XX.XX',
+    montant_calcule: 'XX.XX',
+    montant_estime: 'XX.XX',
+    mois_restants_source: 'X',
+    preavis_mois_source: 'X',
+    base_mensuelle_source: 'XX.XX',
+    mensualites_restantes: 'XX.XX',
+    frais_resiliation_fixes: 'XX.XX',
+    penalites: 'XX.XX',
+    frais_materiel: 'XX.XX',
+    services_annexes: 'XX.XX',
+    source_retenue: 'source|estimation|aucune',
+    fiabilite: 'forte|moyenne|faible|insuffisante',
+    details_calcul: ['...'],
+    motifs_manquants: ['...'],
+    methode_calcul: '...',
+  },
+  ligne_bon_commande_materiel: {
+    libelle: 'Remboursement de XX.XX € HT au titre du solde de rachat de vos contrats bureautique.',
+    montant: 'XX.XX',
+  },
+};
+
+const BUREAUTIQUE_SA_EXTRA_STRUCTURE = {
+  materiels: [
+    {
+      type: 'copieur|imprimante|scanner|multifonction',
+      marque: 'Marque',
+      modele: 'Modèle',
+      format: 'A3|A4|autre',
+      couleur: 'couleur|noir et blanc',
+      quantite: 1,
+      numero_serie: 'Numéro de série',
+      site: 'Site',
+    },
+  ],
+  maintenance: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      toner_inclus: true,
+      pieces_incluses: true,
+      main_oeuvre_incluse: true,
+      sla: "Délai d'intervention",
+      tarif_mensuel: 0,
+    },
+  ],
+  facturation_clics: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      volume_inclus_noir: 0,
+      volume_inclus_couleur: 0,
+      prix_clic_noir: 0,
+      prix_clic_couleur: 0,
+      depassement_noir: 0,
+      depassement_couleur: 0,
+    },
+  ],
+  releves_compteurs: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      date_releve: 'JJ/MM/AAAA',
+      compteur_noir: 0,
+      compteur_couleur: 0,
+      volume_mensuel_noir: 0,
+      volume_mensuel_couleur: 0,
+    },
+  ],
+  options: [
+    {
+      materiel: 'Modèle ou numéro de série',
+      type: 'Option',
+      description: 'Description',
+      tarif_mensuel: 0,
+    },
+  ],
+};
+
+function ensureSituationActuelleStructure(root: Record<string, unknown>, isBureautique = false): void {
   if (!isPlainObject(root.situation_actuelle)) {
     root.situation_actuelle = {};
   }
+  const baseSaStructure = isBureautique
+    ? BUREAUTIQUE_SITUATION_ACTUELLE_STRUCTURE
+    : SITUATION_ACTUELLE_STRUCTURE;
+  // En bureautique, n'injecte dans situation_actuelle que les blocs qui ne sont
+  // pas déjà déclarés à la racine (évite les doublons racine + SA).
+  const extraBureautique: Record<string, unknown> = {};
+  if (isBureautique) {
+    for (const [k, v] of Object.entries(BUREAUTIQUE_SA_EXTRA_STRUCTURE)) {
+      if (!(k in root)) extraBureautique[k] = v;
+    }
+  }
   root.situation_actuelle = {
     ...(root.situation_actuelle as Record<string, unknown>),
-    ...SITUATION_ACTUELLE_STRUCTURE,
+    ...baseSaStructure,
+    ...extraBureautique,
   };
+  if (isBureautique) {
+    const sa = root.situation_actuelle as Record<string, unknown>;
+    for (const k of Object.keys(BUREAUTIQUE_SA_EXTRA_STRUCTURE)) {
+      if (k in root) delete sa[k];
+    }
+  }
   delete root.location_materiel;
   delete root.lignes_mobiles;
   delete root.lignes_fixes;
   delete root.lignes_internet;
 }
 
-function applyFieldPathToStructure(root: unknown, fieldPath: string): void {
+function isGenericPlaceholder(val: unknown, isBureautique: boolean): boolean {
+  if (val === undefined || val === '...') return true;
+  if (isBureautique && typeof val === 'string') {
+    if (val === '0XXXXXXXXX' || val === 'fixe|mobile|internet|materiel') return true;
+    if (/contrats téléphoniques|flotte mobile|operateur_telecom/i.test(val)) return true;
+  }
+  return false;
+}
+
+function applyFieldPathToStructure(root: unknown, fieldPath: string, isBureautique = false): void {
   if (!isPlainObject(root)) return;
   if (!fieldPath || typeof fieldPath !== 'string') return;
 
@@ -295,6 +589,7 @@ function applyFieldPathToStructure(root: unknown, fieldPath: string): void {
   if (segments.length === 0) return;
 
   let cursor: Record<string, unknown> = root;
+  let parentKey: string | undefined;
 
   for (let i = 0; i < segments.length; i += 1) {
     const rawSeg = segments[i];
@@ -304,8 +599,8 @@ function applyFieldPathToStructure(root: unknown, fieldPath: string): void {
 
     if (isLeaf) {
       if (!isArray) {
-        if (cursor[key] === undefined) {
-          cursor[key] = getExampleValueForKey(key);
+        if (isGenericPlaceholder(cursor[key], isBureautique)) {
+          cursor[key] = getExampleValueForKey(key, parentKey, isBureautique);
         }
       } else {
         if (!Array.isArray(cursor[key])) {
@@ -330,6 +625,7 @@ function applyFieldPathToStructure(root: unknown, fieldPath: string): void {
       }
       cursor = cursor[key] as Record<string, unknown>;
     }
+    parentKey = key;
   }
 }
 
@@ -462,16 +758,16 @@ export function updateExpectedJsonStructureFromFields(
 
   if (!isPlainObject(parsed)) return prompt;
 
+  const isBureautiquePrompt =
+    /bureautique|copieur|facturation_clics/i.test(prompt) ||
+    Boolean(parsed.facturation_clics || parsed.materiels);
+
   if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    ensureSituationActuelleStructure(parsed, isBureautiquePrompt);
   }
 
   for (const f of fields) {
-    applyFieldPathToStructure(parsed, f);
-  }
-
-  if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    applyFieldPathToStructure(parsed, f, isBureautiquePrompt);
   }
 
   if (options?.prune) {
@@ -480,7 +776,22 @@ export function updateExpectedJsonStructureFromFields(
   }
 
   if (fields.some((f) => f === 'situation_actuelle' || f.startsWith('situation_actuelle.'))) {
-    ensureSituationActuelleStructure(parsed);
+    if (!options?.prune || fields.includes('situation_actuelle')) {
+      ensureSituationActuelleStructure(parsed, isBureautiquePrompt);
+    } else if (isPlainObject(parsed.situation_actuelle)) {
+      const baseSa = isBureautiquePrompt
+        ? BUREAUTIQUE_SITUATION_ACTUELLE_STRUCTURE
+        : SITUATION_ACTUELLE_STRUCTURE;
+      const sa = parsed.situation_actuelle as Record<string, unknown>;
+      sa.totaux = baseSa.totaux;
+      sa.indemnites = baseSa.indemnites;
+      sa.ligne_bon_commande_materiel = baseSa.ligne_bon_commande_materiel;
+      if (isBureautiquePrompt) {
+        for (const k of Object.keys(BUREAUTIQUE_SA_EXTRA_STRUCTURE)) {
+          if (k in parsed) delete sa[k];
+        }
+      }
+    }
   }
 
   const updatedJson = JSON.stringify(parsed, null, 2);

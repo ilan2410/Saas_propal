@@ -105,9 +105,15 @@ const ENTREPRISE_VARS = [
 
 const SP_SIMPLE_VARS = [
   { key: 'sp_economie_mensuelle', label: 'Économie mensuelle (ex: "45,00 €")' },
+  { key: 'sp_economie_trimestrielle', label: 'Économie trimestrielle' },
   { key: 'sp_economie_annuelle', label: 'Économie annuelle' },
-  { key: 'sp_total_actuel', label: 'Total situation actuelle HT' },
-  { key: 'sp_total_propose', label: 'Total situation proposée HT' },
+  { key: 'sp_total_actuel', label: 'Total situation actuelle mensuel HT' },
+  { key: 'sp_total_actuel_trimestriel', label: 'Total situation actuelle trimestriel HT' },
+  { key: 'sp_total_propose', label: 'Total situation proposée mensuel HT' },
+  { key: 'sp_total_propose_trimestriel', label: 'Total situation proposée trimestriel HT' },
+  { key: 'sa_total_mensuel_ht', label: 'Total mensuel SA HT' },
+  { key: 'sa_total_trimestriel_ht', label: 'Total trimestriel SA HT' },
+  { key: 'sa_total_annuel_ht', label: 'Total annuel SA HT' },
   { key: 'sp_ameliorations', label: "Points clés de l'offre proposée" },
   { key: 'sp_fournisseur_propose', label: 'Fournisseur retenu' },
   { key: 'sp_nb_lignes', label: 'Nombre de lignes analysées' },
@@ -151,9 +157,12 @@ const SP_SIMPLE_VARS = [
   { key: 'Adresse_livraison_SP_email', label: 'Email (livraison)' },
   { key: 'Adresse_livraison_SP_siret', label: 'SIRET (livraison)' },
   { key: 'sp_fas_total', label: 'Total FAS (Frais d\'installation/mise en service)' },
-  { key: 'sp_total_recurrent', label: 'Total récurrent HT' },
+  { key: 'sp_total_recurrent', label: 'Total récurrent mensuel HT' },
+  { key: 'sp_total_recurrent_trimestriel', label: 'Total récurrent trimestriel HT' },
   { key: 'sp_total_ponctuel', label: 'Total ponctuel HT' },
   { key: 'sp_total_mensuel_final', label: 'Total mensuel final HT (abonnements et/ou loyer selon le réglage "Total mensuel affiché")' },
+  { key: 'sp_total_mensuel_final_trimestriel', label: 'Total trimestriel final HT (abonnements et/ou loyer × 3)' },
+  { key: 'sp_total_trimestriel_final', label: 'Total trimestriel final HT (alias de sp_total_mensuel_final_trimestriel)' },
   { key: 'sp_total_indemnites', label: 'Total des indemnités HT' },
   { key: 'sp_remise_mois_offert', label: 'Remise mois offert HT' },
   { key: 'sp_total_remise', label: 'Total des remises produits HT' },
@@ -232,7 +241,7 @@ const SP_TABLE_BLOCKS = [
   {
     arrayId: 'sp_materiel_detail',
     label: 'Tableau matériel proposé',
-    fullBlock: `{{#sp_materiel_detail}}\n{{%sp_matd_image_url}}\n{{sp_matd_nom}}  {{sp_matd_ref}}  {{sp_matd_fournisseur}}  {{sp_matd_quantite}}  {{sp_matd_prix_ht}}  {{sp_matd_frequence}}  {{sp_matd_description}}\n{{/sp_materiel_detail}}`,
+    fullBlock: `{{#sp_materiel_detail}}\n{{%sp_matd_image_url}}\n{{sp_matd_nom}}  {{sp_matd_ref}}  {{sp_matd_fournisseur}}  {{sp_matd_quantite}}  {{sp_matd_prix_ht}}  {{sp_matd_prix_trimestriel_ht}}  {{sp_matd_frequence}}  {{sp_matd_description}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiel_detail}}`,
     hint: 'Dans Word, placez {{%sp_matd_image_url}} seul dans sa cellule ou son paragraphe, et ne mettez pas {{#sp_materiel_detail}} dans cette cellule ni {{/sp_materiel_detail}} dans une autre cellule de la meme ligne.',
   },
   {
@@ -254,12 +263,30 @@ const SP_TABLE_BLOCKS = [
   {
     arrayId: 'sp_bdc_materiel_table',
     label: 'Tableau matériel BDC',
-    fullBlock: `{{#sp_bdc_materiel_table}}\n{{sp_bdc_mat_nom}}  {{sp_bdc_mat_ref}}  {{sp_bdc_mat_fournisseur}}  {{sp_bdc_mat_quantite}}  {{sp_bdc_mat_prix_ht}}  {{sp_bdc_mat_frequence}}\n{{/sp_bdc_materiel_table}}`,
+    fullBlock: `{{#sp_bdc_materiel_table}}\n{{sp_bdc_mat_nom}}  {{sp_bdc_mat_ref}}  {{sp_bdc_mat_description}}  {{sp_bdc_mat_fournisseur}}  {{sp_bdc_mat_quantite}}  {{sp_bdc_mat_prix_ht}}  {{sp_bdc_mat_prix_trimestriel_ht}}  {{sp_bdc_mat_frequence}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_bdc_materiel_table}}`,
   },
   {
     arrayId: 'sp_cadeaux_table',
     label: 'Tableau cadeaux',
     fullBlock: `{{#sp_cadeaux_table}}\n{{sp_cadeau_nom}}  {{sp_cadeau_ref}}  {{sp_cadeau_quantite}}  {{sp_cadeau_valeur_ht}}\n{{/sp_cadeaux_table}}`,
+  },
+  {
+    arrayId: 'sp_materiels_bureautique',
+    label: 'Tableau copieurs / matériels bureautique proposés (SP)',
+    fullBlock: `{{#sp_materiels_bureautique}}\n{{sp_materiel_nom}}  {{sp_materiel_ref}}  {{sp_materiel_description}}  {{sp_materiel_fournisseur}}  {{sp_materiel_quantite}}  {{sp_materiel_prix_mensuel}}  {{sp_materiel_prix_trimestriel}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiels_bureautique}}`,
+    hint: 'Contient uniquement les copieurs/multifonctions proposés en bureautique (sans les options), avec description, volumes copies inclus et coûts clic.',
+  },
+  {
+    arrayId: 'sp_maintenance_clics',
+    label: 'Tableau maintenance proposée (SP)',
+    fullBlock: `{{#sp_maintenance_clics}}\n{{sp_sp_produit}}  {{sp_sp_description}}  {{sp_sp_numero}}  {{sp_sp_quantite}}  {{sp_sp_fournisseur}}  {{sp_sp_prix_propose}}  {{sp_sp_prix_propose_trimestriel}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_maintenance_clics}}`,
+    hint: 'Contient les contrats de maintenance proposés.',
+  },
+  {
+    arrayId: 'sp_options_bureautique',
+    label: 'Tableau options & logiciels proposés (SP)',
+    fullBlock: `{{#sp_options_bureautique}}\n{{sp_sp_produit}}  {{sp_sp_description}}  {{sp_sp_quantite}}  {{sp_sp_fournisseur}}  {{sp_sp_prix_propose}}  {{sp_sp_prix_propose_trimestriel}}\n{{/sp_options_bureautique}}`,
+    hint: 'Contient les options matérielles (équipements, finitions, installations) et logicielles/GED proposées.',
   },
 ].map(block => (tableTotalSource(spBlockColumns(block.fullBlock).map(field => field.id))
     || ['sp_lignes_mobiles', 'sp_lignes_fixes', 'sp_internet'].includes(block.arrayId))
@@ -280,17 +307,28 @@ function spBlockColumns(fullBlock: string): ArrayFieldDefinition['rowFields'] {
   return ids.map((id) => {
     if (id === 'designation') return { id, label: 'Désignation', type: 'string' as const };
     if (id === 'prix_mensuel_ht') return { id, label: 'Prix mensuel HT', type: 'number' as const };
+    if (id === 'prix_trimestriel_ht') return { id, label: 'Prix trimestriel HT', type: 'number' as const };
     return { id, label: id, type: 'string' as const };
   });
 }
 
+// Les synthèses par catégorie n'exposent le montant trimestriel qu'en bureautique.
+function spTableBlocks(secteur: string) {
+  if (secteur !== 'bureautique') return SP_TABLE_BLOCKS;
+  return SP_TABLE_BLOCKS.map((block) => block.arrayId.startsWith('sp_synthese_categories')
+    ? { ...block, fullBlock: block.fullBlock.replace('{{prix_mensuel_ht}}', '{{prix_mensuel_ht}}  {{prix_trimestriel_ht}}') }
+    : block);
+}
+
 // Tableaux SP standard exposés au mapping de cellules Excel.
-const SP_TABLE_DEFS: ArrayFieldDefinition[] = SP_TABLE_BLOCKS.map((b) => ({
-  id: b.arrayId,
-  label: b.label,
-  description: 'hint' in b && b.hint ? (b.hint as string) : '',
-  rowFields: spBlockColumns(b.fullBlock),
-}));
+function spTableDefs(secteur: string): ArrayFieldDefinition[] {
+  return spTableBlocks(secteur).map((b) => ({
+    id: b.arrayId,
+    label: b.label,
+    description: 'hint' in b && b.hint ? (b.hint as string) : '',
+    rowFields: spBlockColumns(b.fullBlock),
+  }));
+}
 
 // Colonnes télécom communes pour les tableaux fusionnés (mobiles/fixes/internet).
 const SP_MERGED_TABLE_ROWFIELDS: ArrayFieldDefinition['rowFields'] = [
@@ -305,9 +343,19 @@ const SP_MERGED_TABLE_ROWFIELDS: ArrayFieldDefinition['rowFields'] = [
 
 const VARIABLE_HELP: Record<string, { label: string; description: string; example: string }> = {
   sa_operateur_telephonique: {
-    label: 'Opérateur téléphonique actuel (SA)',
-    description: 'Noms distincts des opérateurs télécom de la situation actuelle, séparés par des virgules.',
+    label: 'Opérateur / Prestataire actuel (SA)',
+    description: 'Noms distincts des opérateurs télécom ou prestataires/leasers bureautique de la situation actuelle, séparés par des virgules.',
     example: 'Orange Business, SFR Business',
+  },
+  sa_prestataire_bureautique: {
+    label: 'Prestataire / Mainteneur bureautique actuel (SA)',
+    description: 'Noms des distributeurs ou mainteneurs bureautique identifiés dans la situation actuelle.',
+    example: 'Ricoh France, Koesio',
+  },
+  sa_leaser_actuel: {
+    label: 'Leaser / Loueur financier actuel (SA)',
+    description: 'Noms des organismes de financement (leasers) identifiés dans la situation actuelle.',
+    example: 'Locam, Grenke',
   },
   fournisseur: {
     label: 'Fournisseur actuel',
@@ -542,7 +590,7 @@ export function Step2UploadTemplate({
   ];
 
   const spArrayDefs: ArrayFieldDefinition[] = [
-    ...SP_TABLE_DEFS,
+    ...spTableDefs(secteur),
     ...spMergedTables.map((t) => ({
       id: t.id,
       label: `Tableau fusionné — ${t.label}`,
@@ -2496,7 +2544,7 @@ export function Step2UploadTemplate({
 
               <div className="space-y-4">
                 <p className="text-sm text-gray-600 font-medium">Tableaux dynamiques</p>
-                {SP_TABLE_BLOCKS.map((block) => (
+                {spTableBlocks(secteur).map((block) => (
                   <div key={block.arrayId} className="border border-gray-200 rounded-lg p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-medium text-gray-800">{block.label}</p>

@@ -29,6 +29,7 @@ import { PropositionRowMenu } from '@/components/propositions/PropositionRowMenu
 import { PropositionStatusBadge } from '@/components/propositions/PropositionStatusBadge';
 import { StatutCommercialSelect } from '@/components/propositions/StatutCommercialSelect';
 import { ExportSaSpButtons } from '@/components/propositions/ExportSaSpButtons';
+import { HeaderTotal } from '@/components/propositions/HeaderTotals';
 import { SaResumeRenderer } from '@/components/propositions/SaResumeRenderer';
 import { EditableSpResumePanel } from '@/components/propositions/EditableSpResumePanel';
 import type {
@@ -276,7 +277,10 @@ export default async function PropositionDetailPage({
     ? (templateFileCfg.sp_preferences_produits as unknown as SpPreferencesProduits)
     : undefined;
   const spConfigMoisOfferts = isRecord(prefs.sp_config_mois_offerts) ? prefs.sp_config_mois_offerts : undefined;
-  const spCategoriesOrder = Array.isArray(prefs.sp_categories_order) ? (prefs.sp_categories_order as SpCategorie[]) : undefined;
+  const rawSpCategoriesOrder = template?.secteur === 'bureautique'
+    ? (prefs.sp_categories_order_bureautique ?? prefs.sp_categories_order)
+    : prefs.sp_categories_order;
+  const spCategoriesOrder = Array.isArray(rawSpCategoriesOrder) ? (rawSpCategoriesOrder as SpCategorie[]) : undefined;
   const spTableProductOrders = isRecord(templateFileCfg.sp_table_product_orders)
     ? (templateFileCfg.sp_table_product_orders as SpTableProductOrders)
     : undefined;
@@ -382,8 +386,9 @@ export default async function PropositionDetailPage({
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+            {/* Actions + totaux */}
+            <div className="flex flex-col gap-3 lg:shrink-0 lg:items-end">
+            <div className="flex flex-wrap items-center gap-2">
               {['draft', 'ready', 'extracted'].includes(proposition.statut) && !isModeDirect && (
                 <Link
                   href={`/propositions/${proposition.id}/resume`}
@@ -429,6 +434,16 @@ export default async function PropositionDetailPage({
                 afterDeleteHref="/propositions"
               />
             </div>
+            <div className="flex flex-wrap gap-2 lg:flex-col lg:items-end">
+              <HeaderTotal
+                label="Total SA"
+                mensuel={saTotalMensuel}
+                secteur={typeof template?.secteur === 'string' ? template.secteur : undefined}
+              />
+              {/* Rempli par EditableSpResumePanel (cf. HEADER_SP_TOTAL_SLOT_ID) */}
+              <div id="proposition-header-sp-total" className="empty:hidden" />
+            </div>
+            </div>
           </div>
         </div>
       </div>
@@ -473,13 +488,25 @@ export default async function PropositionDetailPage({
                       {new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(saTotalMensuel)}
                     </span>
                     <span className="text-[11px] text-slate-400">/mois</span>
+                    {template?.secteur === 'bureautique' && (
+                      <>
+                        <span className="ml-1.5 border-l border-slate-200 pl-3 text-sm font-bold text-slate-900 tabular-nums">
+                          {new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(saTotalMensuel * 3)}
+                        </span>
+                        <span className="text-[11px] text-slate-400">/trimestre</span>
+                      </>
+                    )}
                   </div>
                 )}
                 <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
               </div>
             </summary>
             <div className="border-t border-slate-100 p-5">
-              <SaResumeRenderer text={resume} donneesExtraites={donneesExtraitesForCalc} />
+              <SaResumeRenderer
+                text={resume}
+                donneesExtraites={donneesExtraitesForCalc}
+                secteur={typeof template?.secteur === 'string' ? template.secteur : undefined}
+              />
             </div>
           </details>
         )}
@@ -554,6 +581,7 @@ export default async function PropositionDetailPage({
                 spObjectifsConfig={spObjectifsConfig}
                 templateId={templateId ?? ''}
                 sepaMandatActif={sepaMandatActif}
+                secteur={(template?.secteur as 'telephonie' | 'bureautique' | undefined) ?? 'telephonie'}
               />
             </div>
           </details>

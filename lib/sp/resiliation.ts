@@ -341,18 +341,40 @@ function pickDateFromRecord(record: UnknownRecord): { date: Date | null; label?:
   const raw =
     record.date_fin_engagement_source
     ?? record.date_fin_engagement
-    ?? record.fin_engagement;
+    ?? record.fin_engagement
+    ?? record.date_fin;
   const parsed = parseDateInput(raw);
   if (!parsed) return { date: null };
   const label = typeof raw === 'string' && raw.trim() ? raw.trim() : formatFrenchDate(parsed);
   return { date: parsed, label };
 }
 
+export function parsePreavisMois(value: unknown): number | null {
+  const asInt = normalizeInteger(value);
+  if (asInt !== null && asInt > 0) return asInt;
+  if (typeof value !== 'string') return null;
+  const text = value.trim().toLowerCase();
+  const trimMatch = text.match(/(\d+(?:[.,]\d+)?)\s*trimestre/);
+  if (trimMatch) return Math.max(0, Math.round(Number(trimMatch[1].replace(',', '.')) * 3));
+  const jourMatch = text.match(/(\d+(?:[.,]\d+)?)\s*jour/);
+  if (jourMatch) return Math.max(0, Math.round(Number(jourMatch[1].replace(',', '.')) / 30));
+  const moisMatch = text.match(/(\d+(?:[.,]\d+)?)\s*mois/);
+  if (moisMatch) return Math.max(0, Math.round(Number(moisMatch[1].replace(',', '.'))));
+  return null;
+}
+
+export function buildIndemnitesBdcLabel(montant: number, secteur?: string | null): string {
+  const contratLabel = secteur === 'bureautique' ? 'contrats bureautiques' : 'contrats téléphoniques';
+  return `Remboursement de ${montant.toFixed(2)} € au titre du solde définitif de vos ${contratLabel}.`;
+}
+
 function pickPreavisMois(engagements: unknown, defaultPreavis: number): number {
   if (!Array.isArray(engagements)) return defaultPreavis;
   for (const engagement of engagements) {
     if (!isRecord(engagement)) continue;
-    const value = normalizeInteger(engagement.preavis_mois);
+    const value =
+      parsePreavisMois(engagement.preavis_mois)
+      ?? parsePreavisMois(engagement.preavis_resiliation);
     if (value !== null) return value;
   }
   return defaultPreavis;
@@ -732,30 +754,58 @@ export function estimateResiliationFromSA(
   const root = isRecord(rawData) ? rawData : {};
   const situation = isRecord(root.situation_actuelle) ? root.situation_actuelle : root;
   const indemnites = isRecord(situation.indemnites) ? situation.indemnites : {};
+  const isBureautiqueData = Boolean(
+    Array.isArray(root.materiels) ||
+    Array.isArray(situation.materiels) ||
+    Array.isArray(root.facturation_clics) ||
+    Array.isArray(situation.facturation_clics)
+  );
   const elements = buildElementsConfig(config);
+  if (isBureautiqueData && config?.elements_pris_en_compte?.locations_mensuelles === undefined) {
+    elements.locations_mensuelles = true;
+  }
   const referenceDate = resolveReferenceDate(indemnites, referenceDateInput);
   const referenceDateLabel = formatFrenchDate(referenceDate);
+  const rawEngagementsList = [
+    ...(Array.isArray(situation.engagements) ? situation.engagements : []),
+    ...(Array.isArray(root.engagements) ? root.engagements : []),
+    ...(Array.isArray(root.locations) ? root.locations : []),
+  ];
   const preavisMois = Math.max(
     0,
     normalizeInteger(indemnites.preavis_mois_source)
-      ?? pickPreavisMois(situation.engagements, config?.preavis_mois_defaut ?? DEFAULT_SP_CONFIG_RESILIATION.preavis_mois_defaut ?? 3),
+      ?? pickPreavisMois(rawEngagementsList, config?.preavis_mois_defaut ?? DEFAULT_SP_CONFIG_RESILIATION.preavis_mois_defaut ?? 3),
   );
 
   const montantSource = normalizeMoney(indemnites.montant_source);
-  const engagementEvidences = buildEngagementEvidences(situation.engagements, referenceDate, preavisMois);
+  const engagementEvidences = buildEngagementEvidences(
+    Array.isArray(situation.engagements) && situation.engagements.length > 0 ? situation.engagements : rawEngagementsList,
+    referenceDate,
+    preavisMois,
+  );
   const moisRestantsSource = normalizeInteger(indemnites.mois_restants_source);
-  const moisDerives = deriveMoisRestants(situation.engagements, preavisMois, referenceDate);
+  const moisDerives = deriveMoisRestants(
+    Array.isArray(situation.engagements) && situation.engagements.length > 0 ? situation.engagements : rawEngagementsList,
+    preavisMois,
+    referenceDate,
+  );
   const moisRestants = moisDerives.mois ?? moisRestantsSource;
   const moisRestantsAvantPreavis = moisDerives.moisAvantPreavis ?? (moisRestants !== null ? moisRestants + preavisMois : null);
 
   const lineItems = elements.lignes_mensuelles
     ? collectMonthlyItems(situation.lignes, 'ligne', ['tarif_net_mensuel', 'tarif_brut_mensuel', 'tarif'])
     : [];
+  const rawAbosForResiliation = Array.isArray(situation.abonnements) && situation.abonnements.length > 0
+    ? situation.abonnements
+    : Array.isArray(root.maintenance) ? root.maintenance : [];
   const abonnementItems = elements.abonnements_mensuels
-    ? collectMonthlyItems(situation.abonnements, 'abonnement', ['tarif_net_mensuel', 'tarif_brut_mensuel', 'tarif'])
+    ? collectMonthlyItems(rawAbosForResiliation, 'abonnement', ['tarif_net_mensuel', 'tarif_brut_mensuel', 'tarif_mensuel', 'tarif'])
     : [];
+  const rawLocsForResiliation = Array.isArray(situation.locations) && situation.locations.length > 0
+    ? situation.locations
+    : Array.isArray(root.locations) ? root.locations : [];
   const locationItems = elements.locations_mensuelles
-    ? collectMonthlyItems(situation.locations, 'location', ['loyer_net_mensuel', 'loyer_brut_mensuel', 'tarif'])
+    ? collectMonthlyItems(rawLocsForResiliation, 'location', ['loyer_net_mensuel', 'loyer_brut_mensuel', 'loyer_mensuel', 'tarif'])
     : [];
   const monthlyItems = selectMonthlyItemsForResiliation(lineItems, abonnementItems, locationItems);
   const saCart = calculateSaCartSummary({ situation_actuelle: situation });
@@ -777,7 +827,14 @@ export function estimateResiliationFromSA(
 
   const fraisResiliationFixesSource = normalizeMoney(indemnites.frais_resiliation_fixes);
   const penalitesSource = normalizeMoney(indemnites.penalites);
-  const fraisMaterielSource = normalizeMoney(indemnites.frais_materiel);
+  const sumVrFrom = (locs: unknown) =>
+    (Array.isArray(locs) ? locs : []).reduce<number>((sum, loc) => {
+      if (!isRecord(loc)) return sum;
+      const vr = normalizeMoney(loc.valeur_residuelle);
+      return vr !== null && vr > 0 ? roundMoney(sum + vr) : sum;
+    }, 0);
+  const vrSum = sumVrFrom(situation.locations) || sumVrFrom(root.locations);
+  const fraisMaterielSource = normalizeMoney(indemnites.frais_materiel) ?? (vrSum > 0 ? vrSum : null);
   const servicesAnnexesSource = normalizeMoney(indemnites.services_annexes);
 
   const fraisResiliationFixes = elements.frais_resiliation_fixes ? fraisResiliationFixesSource ?? 0 : 0;

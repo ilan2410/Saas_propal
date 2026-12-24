@@ -21,7 +21,6 @@ interface Props {
   updatePropositionData: (data: Partial<PropositionData>) => void;
   onNext: () => void;
   onPrev?: () => void;
-  showCopieursCount?: boolean;
   canUseSansSa?: boolean;
   onSkipSa?: (sansSaData: Record<string, unknown>, nomClient: string, propositionId?: string) => void;
 }
@@ -31,7 +30,6 @@ export function Step2UploadDocuments({
   updatePropositionData,
   onNext,
   onPrev,
-  showCopieursCount = false,
   canUseSansSa = false,
   onSkipSa,
 }: Props) {
@@ -435,31 +433,6 @@ export function Step2UploadDocuments({
           {"Ajoutez les factures et contrats actuels : les données seront extraites pour construire la situation actuelle."}
         </p>
       </div>
-
-      {showCopieursCount && (
-        <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <label htmlFor="copieurs-count" className="text-sm font-semibold text-gray-900">
-              Nombre de copieurs
-            </label>
-            <p className="mt-1 text-sm text-gray-500">
-              Détermine le nombre de matériels inclus dans la proposition.
-            </p>
-          </div>
-          <input
-            id="copieurs-count"
-            type="number"
-            min={1}
-            step={1}
-            value={Math.max(1, Number(propositionData.copieurs_count || 1))}
-            onChange={(e) => {
-              const n = Math.max(1, Number(e.target.value || 1));
-              updatePropositionData({ copieurs_count: n });
-            }}
-            className="w-24 shrink-0 rounded-md border border-gray-300 bg-white px-3 py-2 text-right text-sm font-medium tabular-nums text-gray-900 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
-          />
-        </div>
-      )}
 
       {/* Option Proposition sans SA (réservée aux abonnés) */}
       {canUseSansSa && (

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { ensureChampsActifsPlaceholder, updateExpectedJsonStructureFromFields } from '@/lib/utils/prompt';
 import { BUREAUTIQUE_DEFAULT_PROMPT } from '@/lib/templates/bureautique-prompt';
 import { withRequiredTemplateFields } from '@/lib/templates/required-fields';
+import { avecModeDirectParDefaut } from '@/lib/templates/modeDirect';
 import { defaultSecteur, isAllowedSecteur } from '@/lib/sectors';
 import type { Secteur } from '@/types';
 
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
       file_name: body.file_name || body.nom || 'template',
       file_size_mb: body.file_size_mb || null,
       champs_actifs: withRequiredTemplateFields(secteur, Array.isArray(body.champs_actifs) ? body.champs_actifs : []),
-      file_config: body.file_config || {},
+      file_config: avecModeDirectParDefaut(body.file_config || {}),
       statut: 'brouillon',
     };
     

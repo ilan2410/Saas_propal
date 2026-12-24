@@ -345,4 +345,61 @@ describe('buildSaWordData', () => {
     }).lignes as UnknownRecord[];
     expect(lines.map(({ type }) => type)).toEqual(['Internet', 'Mobile']);
   });
+
+  it('construit les variables et tableaux Word pour un dossier SA bureautique', () => {
+    const out = buildSaWordData({
+      fournisseur: 'Koesio',
+      materiels: [{ type: 'copieur', marque: 'Ricoh', modele: 'IM C3000', format: 'A3', couleur: 'couleur', numero_serie: 'SN-RICOH-001', site: 'Siège' }],
+      locations: [{ materiel: 'Ricoh IM C3000', loyer_mensuel: 220, date_fin: '31/12/2027', valeur_residuelle: 150 }],
+      maintenance: [{ materiel: 'Ricoh IM C3000', tarif_mensuel: 45, sla: '4h' }],
+      facturation_clics: [{ materiel: 'Ricoh IM C3000', prix_clic_noir: 0.0045, prix_clic_couleur: 0.045, depassement_couleur: 12 }],
+      situation_actuelle: {
+        leasers: [{ nom: 'Locam', type: 'organisme_financement' }],
+        locations: [{ libelle: 'Location Ricoh IM C3000', leaser: 'Locam', loyer_net_mensuel: 220, numero_ligne: 'SN-RICOH-001' }],
+        abonnements: [{ libelle: 'Maintenance Ricoh IM C3000', operateur: 'Koesio', tarif_net_mensuel: 45 }],
+        charges_variables: [{ libelle: 'Dépassement copies couleur', montant: 12 }],
+      },
+    });
+
+    expect(out.sa_prestataire_bureautique).toBe('Koesio');
+    expect(out.sa_leaser_actuel).toBe('Locam');
+    expect(out.sa_operateur_telephonique).toContain('Koesio');
+    expect(out.sa_parc_materiels).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        sa_type_ligne: 'Location',
+        sa_materiel: 'Location Ricoh Im C3000',
+        sa_prix_mensuel_ht: euro(220),
+      }),
+    ]));
+    expect(out.parc_bureautique).toEqual([
+      expect.objectContaining({
+        marque: 'Ricoh',
+        modele: 'Im C3000',
+        prix_clic_noir: 0.0045,
+        prix_clic_couleur: 0.045,
+      }),
+    ]);
+    expect(out.sa_synthese_categories).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        designation: 'Matériel et locations',
+        prix_mensuel_ht: euro(220),
+        prix_trimestriel_ht: euro(660),
+      }),
+    ]));
+    expect(out.sa_total_mensuel_ht).toBe(euro(277));
+    expect(out.sa_total_trimestriel_ht).toBe(euro(831));
+  });
+
+  it('reconcilie les montants trimestriels SA issus d une facture trimestrielle divisee par 3', () => {
+    const out = buildSaWordData({
+      situation_actuelle: {
+        abonnements: [{ libelle: 'Forfait MultiServices', operateur: 'RICOH', tarif_net_mensuel: 486 }],
+        charges_variables: [{ libelle: 'Coûts copies supplémentaires', operateur: 'RICOH', montant: 42.33 }],
+      },
+    });
+    const lignes = out.lignes as UnknownRecord[];
+    expect(lignes[0].prix_trimestriel_ht).toBe(euro(1458));
+    expect(lignes[1].prix_trimestriel_ht).toBe(euro(127));
+    expect(out.sa_total_trimestriel_ht).toBe(euro(1585));
+  });
 });

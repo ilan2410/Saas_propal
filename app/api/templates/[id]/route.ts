@@ -6,6 +6,7 @@ import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { updateExpectedJsonStructureFromFields, generateMergedPrompt } from '@/lib/utils/prompt';
 import { allowedSecteurs, resolveOrgContext } from '@/lib/auth/org-context';
 import { withRequiredTemplateFields } from '@/lib/templates/required-fields';
+import { conserverModeDirect } from '@/lib/templates/modeDirect';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -204,7 +205,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (typeof currentConfig.claude_effort === 'string') {
         sanitizedConfig.claude_effort = currentConfig.claude_effort;
       }
-      body.file_config = sanitizedConfig;
+      body.file_config = conserverModeDirect(sanitizedConfig, currentConfig);
     }
     if (body.champs_actifs !== undefined) {
       if (!Array.isArray(body.champs_actifs) || body.champs_actifs.some((field) => typeof field !== 'string')) return NextResponse.json({ error: 'Champs invalides' }, { status: 400 });

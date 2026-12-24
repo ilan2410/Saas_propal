@@ -52,7 +52,7 @@ export default async function Settings() {
 
   const { data: templates } = await supabase
     .from('proposition_templates')
-    .select('id, nom, file_type, statut, file_config')
+    .select('id, nom, file_type, statut, file_config, secteur')
     .eq('organization_id', ctx.organizationId)
     .order('created_at', { ascending: false });
 

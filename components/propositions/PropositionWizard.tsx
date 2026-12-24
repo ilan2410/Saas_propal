@@ -26,7 +26,6 @@ export interface PropositionData {
   documents_urls: string[];
   donnees_extraites: Record<string, unknown>;
   proposition_id?: string;
-  copieurs_count?: number;
   suggestions_generees?: SuggestionsGenerees | null;
   suggestions_editees?: SuggestionsGenerees | null;
   sp_reponses?: SpQuestionReponse[];
@@ -77,7 +76,6 @@ export function PropositionWizard({
     return {
       documents_urls: [],
       donnees_extraites: {},
-      copieurs_count: 1,
       ...initial,
       template_id: initial.template_id || singleTemplateId,
     };
@@ -228,7 +226,6 @@ export function PropositionWizard({
               updatePropositionData={updatePropositionData}
               onNext={nextStep}
               onPrev={templates.length > 1 ? prevStep : undefined}
-              showCopieursCount={Boolean(singleTemplateId) && selectedSecteur === 'bureautique'}
               canUseSansSa={canUseSansSa}
               onSkipSa={handleSkipSa}
             />
@@ -265,7 +262,7 @@ export function PropositionWizard({
               if (propositionData.suggestions_sp_completes) {
                 return <Step5EditSp propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} canDownloadComparatifSaSp={canDownloadComparatifForTemplate} />;
               }
-              return <Step5SpQuestions propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
+              return <Step5SpQuestions secteur={selectedSecteur} propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
             })()}
           </div>
         )}

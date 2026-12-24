@@ -51,17 +51,33 @@ export function CatalogueView({ initialProducts, showHeader = true, isAdmin = fa
     return Array.from(s).sort();
   }, [initialProducts]);
 
-  const categories: { value: CatalogueCategorie | 'all'; label: string }[] = [
-    { value: 'all', label: 'Toutes catégories' },
-    { value: 'mobile', label: 'Mobile' },
-    { value: 'internet', label: 'Internet' },
-    { value: 'fixe', label: 'Fixe' },
-    { value: 'cloud', label: 'Cloud' },
-    { value: 'equipement', label: 'Équipement' },
-    { value: 'cadeau', label: 'Cadeau' },
-    { value: 'installation', label: 'Installation' },
-    { value: 'autre', label: 'Autre' },
-  ];
+  const categories: { value: CatalogueCategorie | 'all'; label: string }[] =
+    secteur === 'bureautique'
+      ? [
+          { value: 'all', label: 'Toutes catégories' },
+          { value: 'copieur', label: 'Copieur / Multifonction' },
+          { value: 'maintenance', label: 'Maintenance' },
+          { value: 'logiciel', label: 'Logiciel / GED' },
+          { value: 'equipement', label: 'Équipement / Option' },
+          { value: 'cloud', label: 'Cloud' },
+          { value: 'installation', label: 'Installation' },
+          { value: 'cadeau', label: 'Cadeau' },
+          { value: 'autre', label: 'Autre' },
+        ]
+      : [
+          { value: 'all', label: 'Toutes catégories' },
+          { value: 'mobile', label: 'Mobile' },
+          { value: 'internet', label: 'Internet' },
+          { value: 'fixe', label: 'Fixe' },
+          { value: 'cloud', label: 'Cloud' },
+          { value: 'equipement', label: 'Équipement' },
+          { value: 'copieur', label: 'Copieur' },
+          { value: 'maintenance', label: 'Maintenance' },
+          { value: 'logiciel', label: 'Logiciel' },
+          { value: 'cadeau', label: 'Cadeau' },
+          { value: 'installation', label: 'Installation' },
+          { value: 'autre', label: 'Autre' },
+        ];
 
   // Filter and Search Logic
   const filteredProducts = useMemo(() => {

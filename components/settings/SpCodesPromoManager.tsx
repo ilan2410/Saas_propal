@@ -5,6 +5,8 @@ import { Plus, Trash2, Pencil, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { estEnModeDirect } from '@/lib/templates/modeDirect';
+import { ModeDirectNotice } from '@/components/settings/ModeDirectNotice';
 import type { PropositionTemplate, SpCibleCodePromo, SpCodePromo, SpConfigCodesPromo, WordConfig } from '@/types';
 
 interface EditorProps {
@@ -392,21 +394,25 @@ export function SpCodesPromoManager({ templates, fallbackConfig }: Props) {
         </select>
       </div>
 
-      <SpCodesPromoEditor
-        key={templateId}
-        codes={config.codes}
-        onChange={(codes) => setConfig((prev) => ({ ...prev, codes }))}
-        mode={config.mode}
-        onModeChange={(mode) => setConfig((prev) => ({ ...prev, mode }))}
-        cible={config.cible ?? 'totalite'}
-        onCibleChange={(cible) => setConfig((prev) => ({ ...prev, cible }))}
-        masquerSaisie={config.masquer_saisie}
-        onMasquerSaisieChange={(masquer_saisie) => setConfig((prev) => ({ ...prev, masquer_saisie }))}
-      />
+      {estEnModeDirect(selectedTemplate) ? <ModeDirectNotice /> : (
+      <>
+        <SpCodesPromoEditor
+          key={templateId}
+          codes={config.codes}
+          onChange={(codes) => setConfig((prev) => ({ ...prev, codes }))}
+          mode={config.mode}
+          onModeChange={(mode) => setConfig((prev) => ({ ...prev, mode }))}
+          cible={config.cible ?? 'totalite'}
+          onCibleChange={(cible) => setConfig((prev) => ({ ...prev, cible }))}
+          masquerSaisie={config.masquer_saisie}
+          onMasquerSaisieChange={(masquer_saisie) => setConfig((prev) => ({ ...prev, masquer_saisie }))}
+        />
 
-      <div className="flex justify-end pt-2 border-t border-gray-100">
-        <Button onClick={handleSave} disabled={isSaving}>{isSaving ? 'Sauvegarde...' : 'Enregistrer les codes promo du template'}</Button>
-      </div>
+        <div className="flex justify-end pt-2 border-t border-gray-100">
+          <Button onClick={handleSave} disabled={isSaving}>{isSaving ? 'Sauvegarde...' : 'Enregistrer les codes promo du template'}</Button>
+        </div>
+      </>
+      )}
     </div>
   );
 }

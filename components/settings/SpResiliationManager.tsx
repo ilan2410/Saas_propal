@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import type { PropositionTemplate, SpConfigResiliation, WordConfig } from '@/types';
 import { DEFAULT_SP_CONFIG_RESILIATION } from '@/lib/sp/resiliation';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 
 interface Props {
   templates: PropositionTemplate[];
@@ -16,34 +17,53 @@ function getWordTemplates(templates: PropositionTemplate[]) {
 }
 
 function getResiliationConfig(template: PropositionTemplate | undefined): SpConfigResiliation {
-  if (!template) return DEFAULT_SP_CONFIG_RESILIATION;
+  const isBureautique = template?.secteur === 'bureautique';
+  const defaultElements = {
+    ...DEFAULT_SP_CONFIG_RESILIATION.elements_pris_en_compte,
+    ...(isBureautique ? { locations_mensuelles: true } : {}),
+  };
+  if (!template) return { ...DEFAULT_SP_CONFIG_RESILIATION, elements_pris_en_compte: defaultElements };
   const config = (template.file_config as WordConfig | undefined)?.sp_config_resiliation;
   return {
     ...DEFAULT_SP_CONFIG_RESILIATION,
     ...config,
     elements_pris_en_compte: {
-      ...DEFAULT_SP_CONFIG_RESILIATION.elements_pris_en_compte,
+      ...defaultElements,
       ...config?.elements_pris_en_compte,
     },
   };
 }
 
-const ELEMENT_OPTIONS: Array<{
+function getElementOptions(secteur?: string): Array<{
   key: keyof NonNullable<SpConfigResiliation['elements_pris_en_compte']>;
   label: string;
   description: string;
-}> = [
-  { key: 'lignes_mensuelles', label: 'Lignes mensuelles', description: 'Additionne les montants mensuels issus des lignes de la SA.' },
-  { key: 'abonnements_mensuels', label: 'Abonnements mensuels', description: 'Ajoute les abonnements mensuels détectés dans la SA.' },
-  { key: 'locations_mensuelles', label: 'Locations mensuelles', description: 'Ajoute les loyers mensuels de location si le client les inclut.' },
-  { key: 'frais_resiliation_fixes', label: 'Frais fixes de résiliation', description: 'Ajoute les frais fixes de clôture ou de désactivation.' },
-  { key: 'penalites', label: 'Pénalités', description: 'Ajoute les pénalités contractuelles spécifiques.' },
-  { key: 'frais_materiel', label: 'Frais matériel', description: 'Ajoute les frais liés au matériel non restitué ou subventionné.' },
-  { key: 'services_annexes', label: 'Services annexes', description: 'Ajoute les services additionnels inclus dans le calcul.' },
-];
+}> {
+  if (secteur === 'bureautique') {
+    return [
+      { key: 'locations_mensuelles', label: 'Locations mensuelles (Leasers copieurs)', description: 'Ajoute les loyers mensuels des contrats de location matériel (leasers) détectés dans la SA.' },
+      { key: 'abonnements_mensuels', label: 'Contrats de maintenance & forfaits copies', description: 'Ajoute les forfaits mensuels de maintenance et de copies détectés dans la SA.' },
+      { key: 'lignes_mensuelles', label: 'Lignes / équipements mensuels détaillés', description: 'Additionne les montants mensuels issus des lignes de parc de la SA.' },
+      { key: 'frais_materiel', label: 'Valeur résiduelle / Frais matériel', description: 'Ajoute la valeur résiduelle du copieur ou les frais de restitution matériel.' },
+      { key: 'frais_resiliation_fixes', label: 'Frais fixes de résiliation', description: 'Ajoute les frais fixes de clôture ou de résiliation anticipée.' },
+      { key: 'penalites', label: 'Pénalités contractuelles', description: 'Ajoute les pénalités contractuelles spécifiques (leaser / mainteneur).' },
+      { key: 'services_annexes', label: 'Options & services annexes', description: 'Ajoute les logiciels et services additionnels inclus dans le calcul.' },
+    ];
+  }
+  return [
+    { key: 'lignes_mensuelles', label: 'Lignes mensuelles', description: 'Additionne les montants mensuels issus des lignes de la SA.' },
+    { key: 'abonnements_mensuels', label: 'Abonnements mensuels', description: 'Ajoute les abonnements mensuels détectés dans la SA.' },
+    { key: 'locations_mensuelles', label: 'Locations mensuelles', description: 'Ajoute les loyers mensuels de location si le client les inclut.' },
+    { key: 'frais_resiliation_fixes', label: 'Frais fixes de résiliation', description: 'Ajoute les frais fixes de clôture ou de désactivation.' },
+    { key: 'penalites', label: 'Pénalités', description: 'Ajoute les pénalités contractuelles spécifiques.' },
+    { key: 'frais_materiel', label: 'Frais matériel', description: 'Ajoute les frais liés au matériel non restitué ou subventionné.' },
+    { key: 'services_annexes', label: 'Services annexes', description: 'Ajoute les services additionnels inclus dans le calcul.' },
+  ];
+}
 
 export function SpResiliationManager({ templates }: Props) {
   const wordTemplates = useMemo(() => getWordTemplates(templates), [templates]);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -116,10 +136,11 @@ export function SpResiliationManager({ templates }: Props) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
-          {ELEMENT_OPTIONS.map((element) => {
-            const checked = config.elements_pris_en_compte?.[element.key]
-              ?? DEFAULT_SP_CONFIG_RESILIATION.elements_pris_en_compte?.[element.key]
-              ?? false;
+          {getElementOptions(selectedTemplate?.secteur).map((element) => {
+            const defaultChecked = element.key === 'locations_mensuelles' && selectedTemplate?.secteur === 'bureautique'
+              ? true
+              : (DEFAULT_SP_CONFIG_RESILIATION.elements_pris_en_compte?.[element.key] ?? false);
+            const checked = config.elements_pris_en_compte?.[element.key] ?? defaultChecked;
             return (
               <label
                 key={element.key}
@@ -177,7 +198,8 @@ export function SpResiliationManager({ templates }: Props) {
           <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
             <p className="text-xs font-semibold text-blue-800">Rappel produit</p>
             <p className="text-xs text-blue-700 mt-1">
-              La question SP d&apos;indemnité reste manuelle. Cette configuration sert uniquement à calculer l&apos;estimation affichable depuis la SA.
+              {!sansQuestions && 'La question SP d’indemnité reste manuelle. '}
+              Cette configuration sert uniquement à calculer l&apos;estimation affichable depuis la SA.
             </p>
           </div>
         </div>

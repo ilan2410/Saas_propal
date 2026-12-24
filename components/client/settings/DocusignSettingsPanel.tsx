@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Copy, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DOCUSIGN_AUTH_HOSTS, UUID_PATTERN, type DocusignEnvironment } from '@/lib/signature-providers';
+import { DocusignFieldGuide } from './DocusignFieldGuide';
 
 const INPUT = 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+const PRIVATE_KEY_LABEL = 'Clé privée RSA (PEM)';
+const REDIRECT_LABEL = 'URL de redirection';
 const SETTINGS_FIELDS = [
   { name: 'integration_key', label: 'Clé d’intégration (Integration Key)' },
   { name: 'user_id', label: 'Identifiant utilisateur (User ID)' },
@@ -33,6 +36,7 @@ async function settingsRequest(adminOrgId?: string, method = 'GET', body?: objec
 }
 
 export function DocusignSettingsPanel({ adminOrgId }: { adminOrgId?: string }) {
+  const fieldId = useId();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [form, setForm] = useState<Credentials>({ integration_key: '', user_id: '', account_id: '' });
   const [environment, setEnvironment] = useState<DocusignEnvironment>('demo');
@@ -108,37 +112,48 @@ export function DocusignSettingsPanel({ adminOrgId }: { adminOrgId?: string }) {
         event.preventDefault();
         void update('PUT', 'Connexion DocuSign vérifiée et enregistrée', { ...form, environment, private_key: privateKey });
       }}>
-        <label className="block space-y-1.5 text-sm font-medium text-gray-700">
-          <span>Environnement</span>
-          <select value={environment} onChange={(e) => setEnvironment(e.target.value as DocusignEnvironment)} className={INPUT} disabled={busy}>
+        <div className="space-y-1.5">
+          <label htmlFor={`${fieldId}-environment`} className="text-sm font-medium text-gray-700">Environnement</label>
+          <select id={`${fieldId}-environment`} aria-describedby={`${fieldId}-environment-help`} value={environment} onChange={(e) => setEnvironment(e.target.value as DocusignEnvironment)} className={INPUT} disabled={busy}>
             <option value="demo">Démo (sandbox)</option>
             <option value="production">Production</option>
           </select>
-        </label>
-        <p className="text-sm text-gray-600">Récupérez ces identifiants et générez une clé RSA dans{' '}
+          <p id={`${fieldId}-environment-help`} className="text-sm text-gray-600">Choisissez Démo pour faire un essai avec un compte de test, ou Production pour envoyer des propositions à signer depuis votre compte réel.</p>
+        </div>
+        <p className="text-sm text-gray-600">Ouvrez{' '}
           <a href={appSettingsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline">
-            Apps and Keys <ExternalLink className="h-3 w-3" />
-          </a>.
+            Apps and Keys <ExternalLink aria-hidden="true" className="h-3 w-3" />
+          </a> dans DocuSign, puis utilisez le bouton Aide à côté de chaque champ.
         </p>
         {environment === 'production' && <p className="text-sm text-gray-600">La clé d’intégration doit être active en production. <a href="https://developers.docusign.com/platform/go-live" target="_blank" rel="noreferrer" className="font-medium text-blue-700 hover:underline">Procédure Go-Live</a></p>}
         {SETTINGS_FIELDS.map(({ name, label }) => (
-          <label key={name} className="block space-y-1.5 text-sm font-medium text-gray-700">
-            <span>{label}</span>
-            <input required value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+          <div key={name} className="space-y-1.5">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <label htmlFor={`${fieldId}-${name}`} className="text-sm font-medium text-gray-700">{label}</label>
+              <DocusignFieldGuide field={name} label={label} appSettingsUrl={appSettingsUrl} />
+            </div>
+            <input id={`${fieldId}-${name}`} required value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })}
               maxLength={80} autoComplete="off" spellCheck={false} className={INPUT} disabled={busy} />
-          </label>
+          </div>
         ))}
-        <label className="block space-y-1.5 text-sm font-medium text-gray-700">
-          <span>Clé privée RSA (PEM)</span>
-          <textarea required={!settings.configured} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)}
+        <div className="space-y-1.5">
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <label htmlFor={`${fieldId}-private-key`} className="text-sm font-medium text-gray-700">{PRIVATE_KEY_LABEL}</label>
+            <DocusignFieldGuide field="private_key" label={PRIVATE_KEY_LABEL} appSettingsUrl={appSettingsUrl} />
+          </div>
+          <textarea id={`${fieldId}-private-key`} required={!settings.configured} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)}
             maxLength={16_384} rows={3} autoComplete="off" spellCheck={false} disabled={busy} className={`${INPUT} font-mono`}
             placeholder={settings.configured ? 'Laissez vide pour conserver la clé enregistrée' : '-----BEGIN RSA PRIVATE KEY-----'} />
-        </label>
+        </div>
 
         <div className="space-y-2 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          <p>Ajoutez cette URL de redirection dans <strong>Apps and Keys</strong>, puis autorisez PropoBoost avec l’utilisateur DocuSign configuré ci-dessus.</p>
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <label htmlFor={`${fieldId}-redirect`} className="font-medium text-gray-700">{REDIRECT_LABEL}</label>
+            <DocusignFieldGuide field="redirect_uri" label={REDIRECT_LABEL} appSettingsUrl={appSettingsUrl} />
+          </div>
+          <p>Ajoutez cette URL dans DocuSign, puis autorisez PropoBoost avec l’utilisateur indiqué dans le formulaire.</p>
           <div className="flex flex-wrap items-center gap-2">
-            <input readOnly aria-label="URL de redirection DocuSign" value={settings.consent_redirect_uri} onFocus={(e) => e.currentTarget.select()} className={`${INPUT} min-w-0 flex-1 font-mono`} />
+            <input id={`${fieldId}-redirect`} readOnly value={settings.consent_redirect_uri} onFocus={(e) => e.currentTarget.select()} className={`${INPUT} min-w-0 flex-1 font-mono`} />
             <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(settings.consent_redirect_uri).then(() => toast.success('URL copiée'), () => toast.error('Copie impossible'))}>
               <Copy className="h-4 w-4" /> Copier
             </Button>

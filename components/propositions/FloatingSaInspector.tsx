@@ -10,6 +10,7 @@ interface Props {
   donneesExtraites: Record<string, unknown>;
   text: string;
   title?: string;
+  secteur?: string;
 }
 
 type DragState =
@@ -47,6 +48,7 @@ export function FloatingSaInspector({
   donneesExtraites,
   text,
   title = 'Resume SA',
+  secteur,
 }: Props) {
   const [left, setLeft] = useState(0);
   const [top, setTop] = useState(88);
@@ -172,7 +174,7 @@ export function FloatingSaInspector({
       </div>
 
       <div className="h-[calc(100%-45px)] overflow-auto p-3 bg-green-50/30">
-        <SaResumeRenderer text={text} variant="compact" donneesExtraites={donneesExtraites} />
+        <SaResumeRenderer text={text} variant="compact" donneesExtraites={donneesExtraites} secteur={secteur} />
       </div>
 
       <button

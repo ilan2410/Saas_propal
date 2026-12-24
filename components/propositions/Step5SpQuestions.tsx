@@ -20,6 +20,7 @@ import { FloatingClientCoordonnees } from '@/components/propositions/FloatingCli
 import { buildQuestionnaireBgBackdrop } from '@/lib/sp/buildQuestionnaireBg';
 
 interface Props {
+  secteur?: string;
   propositionData: Partial<PropositionData>;
   updatePropositionData: (data: Partial<PropositionData>) => void;
   onNext: () => void;
@@ -28,7 +29,7 @@ interface Props {
 
 type ExitIntent = 'close-modal' | 'browser-back';
 
-export function Step5SpQuestions({ propositionData, updatePropositionData, onNext, onPrev }: Props) {
+export function Step5SpQuestions({ secteur, propositionData, updatePropositionData, onNext, onPrev }: Props) {
   const [questions, setQuestions] = useState<SpQuestion[]>([]);
   const [catalogue, setCatalogue] = useState<CatalogueProduit[]>([]);
   const [preferences, setPreferences] = useState<OrganizationPreferences>({});
@@ -520,6 +521,7 @@ export function Step5SpQuestions({ propositionData, updatePropositionData, onNex
               donneesExtraites={saResume}
               text={saResumeText}
               title="Resume SA"
+              secteur={secteur}
             />
           )}
 

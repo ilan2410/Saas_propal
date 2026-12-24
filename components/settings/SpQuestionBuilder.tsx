@@ -89,6 +89,33 @@ const SA_DEFAULT_SCHEMA: Record<string, string[]> = {
     'frais_resiliation_fixes', 'penalites', 'frais_materiel', 'services_annexes',
     'source_retenue', 'fiabilite', 'methode_calcul',
   ],
+  'situation_actuelle.materiels': [
+    'type', 'marque', 'modele', 'numero_serie', 'quantite', 'format_a3', 'couleur', 'vitesse_ppm', 'site',
+  ],
+  'situation_actuelle.maintenance': [
+    'materiel', 'prestataire', 'tarif_mensuel', 'engagement_mois', 'date_fin', 'toner_inclus', 'pieces_main_oeuvre', 'delai_intervention_heures',
+  ],
+  'situation_actuelle.facturation_clics': [
+    'materiel', 'volume_inclus_noir', 'volume_inclus_couleur', 'prix_clic_noir', 'prix_clic_couleur', 'depassement_noir', 'depassement_couleur',
+  ],
+  'situation_actuelle.releves_compteurs': [
+    'materiel', 'date_releve', 'compteur_noir', 'compteur_couleur', 'volume_mensuel_noir', 'volume_mensuel_couleur',
+  ],
+  'situation_actuelle.options': [
+    'materiel', 'type_option', 'tarif_mensuel',
+  ],
+  'materiels': [
+    'type', 'marque', 'modele', 'numero_serie', 'quantite', 'format_a3', 'couleur', 'vitesse_ppm', 'site',
+  ],
+  'locations': [
+    'materiel', 'organisme_leasing', 'loyer_mensuel', 'duree_engagement_mois', 'date_debut', 'date_fin', 'valeur_residuelle',
+  ],
+  'maintenance': [
+    'materiel', 'prestataire', 'tarif_mensuel', 'engagement_mois', 'date_fin', 'toner_inclus', 'pieces_main_oeuvre', 'delai_intervention_heures',
+  ],
+  'facturation_clics': [
+    'materiel', 'volume_inclus_noir', 'volume_inclus_couleur', 'prix_clic_noir', 'prix_clic_couleur', 'depassement_noir', 'depassement_couleur',
+  ],
 };
 
 function findArrayPathsInJson(obj: unknown, prefix = '', depth = 0): Record<string, string[]> {
@@ -226,7 +253,7 @@ const CONSEQUENCE_TYPES: { value: SpConsequence['type']; label: string; desc: st
 ];
 
 // ── Catalogue filter ──────────────────────────────────────────────────────────
-const CATALOGUE_CATEGORIES: { value: string; label: string }[] = [
+const CATALOGUE_CATEGORIES_TELEPHONIE: { value: string; label: string }[] = [
   { value: 'mobile', label: 'Mobile' },
   { value: 'internet', label: 'Internet' },
   { value: 'fixe', label: 'Fixe' },
@@ -236,6 +263,22 @@ const CATALOGUE_CATEGORIES: { value: string; label: string }[] = [
   { value: 'installation', label: 'Installation' },
   { value: 'autre', label: 'Autre' },
 ];
+
+const CATALOGUE_CATEGORIES_BUREAUTIQUE: { value: string; label: string }[] = [
+  { value: 'copieur', label: 'Copieur / Multifonction' },
+  { value: 'maintenance', label: 'Maintenance' },
+  { value: 'logiciel', label: 'Logiciel / GED' },
+  { value: 'equipement', label: 'Équipement / Option' },
+  { value: 'cloud', label: 'Cloud' },
+  { value: 'installation', label: 'Installation' },
+  { value: 'cadeau', label: 'Cadeau' },
+  { value: 'autre', label: 'Autre' },
+];
+
+function getCatalogueCategoriesForProducts(allProduits: CatalogueProduit[]): { value: string; label: string }[] {
+  const isBureautique = allProduits.some((p) => p.secteur_catalogue === 'bureautique' || ['copieur', 'maintenance', 'logiciel'].includes(p.categorie));
+  return isBureautique ? CATALOGUE_CATEGORIES_BUREAUTIQUE : CATALOGUE_CATEGORIES_TELEPHONIE;
+}
 
 function formatEuro(value: number): string {
   return `${value.toFixed(2).replace('.', ',')} €`;
@@ -286,7 +329,7 @@ function FiltreCatalogueUI({
           <div className="space-y-1">
             <p className="text-xs text-gray-500">Catégories <span className="text-gray-400">(laisser vide = toutes)</span></p>
             <div className="flex flex-wrap gap-1.5">
-              {CATALOGUE_CATEGORIES.map((cat) => {
+              {getCatalogueCategoriesForProducts(allProduits).map((cat) => {
                 const isSelected = filtre.categories?.includes(cat.value) ?? false;
                 return (
                   <button key={cat.value} type="button"

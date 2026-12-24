@@ -32,7 +32,15 @@ describe('estimateExtractionCost', () => {
     expect(surchargeForCost(large.costEur)).toBe(SURCHARGE_EUR);
   });
 
-  it("n'applique rien aux modèles autres que Sonnet 5.5", () => {
+  it('estime Sonnet 5.6 comme Sonnet 5.5 pour conserver le supplément', () => {
+    const input = { documentTokens: 400_000, pipeline: 'sa' as const, usdToEurRate: RATE };
+    const previous = estimateExtractionCost({ ...input, model: 'claude-sonnet-5-5' });
+    const current = estimateExtractionCost({ ...input, model: 'claude-sonnet-5-6' });
+    expect(current).toEqual(previous);
+    expect(surchargeForCost(current.costEur)).toBe(SURCHARGE_EUR);
+  });
+
+  it("n'applique rien aux modèles autres que Sonnet 5.5 et 5.6", () => {
     for (const model of ['claude-sonnet-4-6', 'claude-sonnet-5', 'deepseek-flash']) {
       const result = estimateExtractionCost({ documentTokens: 1_000_000, model, pipeline: 'sa', usdToEurRate: RATE });
       expect(result).toEqual({ costUsd: null, costEur: null });

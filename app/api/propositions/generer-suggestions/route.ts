@@ -5,11 +5,21 @@ import type { SuggestionsSpCompletes, SpLigneMobile, SpLigneFixe, SpInternet, Sp
 import { orderProductBuckets } from '@/lib/sp/categoryOrder';
 import { getTableProductOrder, orderProductsByPreference } from '@/lib/sp/productTableOrder';
 import { formatBdcOperatorNameWithNumber } from '@/lib/sp/bdcOperator';
-import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, DEFAULT_CONFIG_LOYER, lireLoyerManuel, lireRemiseMoisOffertsManuelle, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
+import { appliquerLoyerManuel, calculerBaseLoyer, calculerMontantAnneeLissee, calculerLoyer, DEFAULT_CONFIG_LOYER, lireLoyerManuel, lireRemiseMoisOffertsManuelle, resolveTotalMensuelFinal, sanitizeSpConfigLoyerForSecteur } from '@/lib/sp/calculLoyer';
 import { resolveBaremeFinancement, resolveMoisOfferts } from '@/lib/sp/evaluateBareme';
 import { collectQuestionVariableValues } from '@/lib/sp/questionVariables';
 import { estimateResiliationFromSA } from '@/lib/sp/resiliation';
-import { calculateCartSummary, DUREE_SP_QUESTION_ID, MANUAL_PRODUCT_PREFIX, type CartLine } from '@/lib/sp/calculateCart';
+import {
+  calculateBureautiqueCopiesCost,
+  calculateCartSummary,
+  DUREE_SP_QUESTION_ID,
+  extractCatalogueBureautiqueSpecs,
+  isBureautiqueCartContext,
+  MANUAL_PRODUCT_PREFIX,
+  mergeBureautiqueSpecs,
+  toWordBureautiqueFields,
+  type CartLine,
+} from '@/lib/sp/calculateCart';
 import { calculerMargeAuto } from '@/lib/sp/calculMargeAuto';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
 import { resolveOrgContext, SECTEUR_FORBIDDEN_MESSAGE } from '@/lib/auth/org-context';
@@ -420,8 +430,13 @@ function rebuildTelecomLinesFromQuestionnaire<T extends SpLigneMobile | SpLigneF
     const prixActuel = existing?._prix_actuel_raw ?? 0;
     const prixPropose = cartLine.prixTotal;
     const economie = prixActuel - prixPropose;
+    const specs = mergeBureautiqueSpecs(
+      catalogueItem ? extractCatalogueBureautiqueSpecs(catalogueItem.caracteristiques) : undefined,
+      cartLine.bureautiqueSpecs,
+    );
 
     return {
+      ...toWordBureautiqueFields(specs),
       sp_nom_ligne: existing?.sp_nom_ligne ?? cartLine.produitNom,
       sp_numero: cartLine.numero || existing?.sp_numero,
       sp_quantite: String(cartLine.quantite),
@@ -429,8 +444,11 @@ function rebuildTelecomLinesFromQuestionnaire<T extends SpLigneMobile | SpLigneF
       sp_produit_id: cartLine.produitId ?? existing?.sp_produit_id,
       sp_produit_fournisseur: catalogueItem?.fournisseur ?? existing?.sp_produit_fournisseur,
       sp_prix_actuel: formatEuro(prixActuel),
+      sp_prix_actuel_trimestriel: formatEuro(prixActuel * 3),
       sp_prix_propose: formatEuro(prixPropose),
+      sp_prix_propose_trimestriel: formatEuro(prixPropose * 3),
       sp_economie: formatEuro(economie),
+      sp_economie_trimestrielle: formatEuro(economie * 3),
       sp_analyse: existing?.sp_analyse ?? '',
       sp_justification: existing?.sp_justification ?? '',
       sp_type_ligne: lineType,
@@ -541,9 +559,9 @@ function buildSpCompletes(
     ? calculateCartSummary(reponses, templateQuestions, catalogueProduits, donneesCart, undefined, undefined, wordCfg.sp_preferences_produits, modeDirect)
     : undefined;
   if (questionnaireCart && (modeDirect || templateQuestions.length > 0)) {
-    const mobileCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');
-    const fixeCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'fixe');
-    const internetCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'internet');
+    const mobileCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'mobile' || line.categorie === 'maintenance'));
+    const fixeCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'fixe' || line.categorie === 'copieur'));
+    const internetCartLines = questionnaireCart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'internet' || line.categorie === 'logiciel' || line.categorie === 'cloud'));
     const hasTelecomSelections = mobileCartLines.length > 0 || fixeCartLines.length > 0 || internetCartLines.length > 0;
 
     if (hasTelecomSelections) {
@@ -552,21 +570,28 @@ function buildSpCompletes(
       sp_internet.splice(0, sp_internet.length, ...(internetCartLines.length > 0 ? rebuildTelecomLinesFromQuestionnaire(sp_internet, internetCartLines, 'Internet', catalogueMap) : []));
     }
 
-    // Produits non-télécom ajoutés manuellement depuis le panier (matériel / cadeau / installation)
+    // Produits non-télécom ajoutés manuellement depuis le panier (matériel / copieur / cadeau / installation)
     // → injectés dans sp_materiel pour qu'ils apparaissent aussi dans la proposition Word.
     const manualMaterielLines = questionnaireCart.lines.filter(
       (line) =>
         line.instanceId.startsWith(MANUAL_PRODUCT_PREFIX) &&
         line.type_frequence === 'unique' &&
-        (line.categorie === 'equipement' || line.categorie === 'cadeau' || line.categorie === 'installation'),
+        (line.categorie === 'equipement' || line.categorie === 'copieur' || line.categorie === 'cadeau' || line.categorie === 'installation'),
     );
     for (const line of manualMaterielLines) {
       const catItem = line.produitId ? catalogueMap.get(line.produitId) : undefined;
+      const specs = mergeBureautiqueSpecs(
+        catItem ? extractCatalogueBureautiqueSpecs(catItem.caracteristiques) : undefined,
+        line.bureautiqueSpecs,
+      );
       sp_materiel.push({
+        ...toWordBureautiqueFields(specs),
         sp_materiel_nom: line.produitNom,
         sp_materiel_ref: line.numero || undefined,
+        sp_materiel_description: typeof catItem?.description === 'string' ? catItem.description : '',
         sp_materiel_quantite: String(line.quantite),
         sp_materiel_prix_mensuel: formatEuro(line.prixTotal),
+        sp_materiel_prix_trimestriel: formatEuro(line.prixTotal * 3),
         sp_materiel_duree_engagement: catItem?.engagement_mois ? `${catItem.engagement_mois} mois` : '',
         sp_materiel_commentaire: '',
         sp_materiel_produit_id: line.produitId,
@@ -607,17 +632,33 @@ function buildSpCompletes(
   let totalCadeauxPonctuel = 0;
   let totalInstallationsPonctuel = 0;
   let totalAutresPonctuel = 0;
+  const isBureautiqueCtx = isBureautiqueCartContext(catalogueProduits, donneesCart, questionnaireCart?.lines);
   for (const m of sp_materiel) {
     const isLibre = m.sp_materiel_produit_id === FREE_ENTRY_MARKER;
     const catalogueItem = !isLibre && m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
     const freq = isLibre ? 'unique' : (catalogueItem?.type_frequence ?? 'mensuel');
+    const copiesCost =
+      catalogueItem?.categorie === 'copieur'
+        ? calculateBureautiqueCopiesCost(
+            {
+              volume_inclus_nb: m.sp_volume_inclus_nb,
+              volume_inclus_couleur: m.sp_volume_inclus_couleur,
+              prix_clic_nb: m.sp_prix_clic_nb,
+              prix_clic_couleur: m.sp_prix_clic_couleur,
+            },
+            Number(m.sp_materiel_quantite) || 1,
+          )
+        : 0;
     if (freq === 'unique') {
       if (catalogueItem?.categorie === 'cadeau') totalCadeauxPonctuel += m._prix_mensuel_raw;
-      else if (catalogueItem?.categorie === 'installation') totalInstallationsPonctuel += m._prix_mensuel_raw;
-      else if (isLibre || catalogueItem?.categorie === 'equipement') totalMaterielPonctuel += m._prix_mensuel_raw;
+      else if (isBureautiqueCtx) {
+        if (catalogueItem?.categorie === 'copieur') totalMaterielPonctuel += m._prix_mensuel_raw + copiesCost;
+        else totalInstallationsPonctuel += m._prix_mensuel_raw;
+      } else if (catalogueItem?.categorie === 'installation') totalInstallationsPonctuel += m._prix_mensuel_raw;
+      else if (isLibre || catalogueItem?.categorie === 'equipement' || catalogueItem?.categorie === 'copieur') totalMaterielPonctuel += m._prix_mensuel_raw + copiesCost;
       else totalAutresPonctuel += m._prix_mensuel_raw;
     } else {
-      totalMaterielRecurrent += m._prix_mensuel_raw;
+      totalMaterielRecurrent += m._prix_mensuel_raw + copiesCost;
     }
   }
 
@@ -655,24 +696,30 @@ function buildSpCompletes(
     const v = Number(dureeSpRep.valeur);
     if (Number.isFinite(v) && v > 0) dureeMois = v;
   }
-  const baremes = spConfigLoyer?.baremes ?? DEFAULT_CONFIG_LOYER.baremes;
+  const isBureautique = isBureautiqueCartContext(catalogueProduits, donneesCart, questionnaireCart?.lines);
+  const effectiveSpConfigLoyer = isBureautique
+    ? sanitizeSpConfigLoyerForSecteur(spConfigLoyer, 'bureautique')
+    : spConfigLoyer;
+  const baremes = effectiveSpConfigLoyer?.baremes ?? DEFAULT_CONFIG_LOYER.baremes;
   const baremeFinancement = resolveBaremeFinancement(baremes);
-  const moisOfferts = resolveMoisOfferts(
-    baremes,
-    dureeMois,
-    spConfigLoyer?.widget_marge?.mode === 'automatique'
-      ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
-          !templateQuestions.some((q) => q.affichage === 'marge' &&
-            (r.question_id === q.id || r.question_id.startsWith(`${q.id}__iter_`))))
-      : reponses,
-    donneesCart,
-    catalogueProduits,
-    { modeDirect, panier: questionnaireCart?.lines },
-  );
+  const moisOfferts = isBureautique
+    ? 0
+    : resolveMoisOfferts(
+        baremes,
+        dureeMois,
+        effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique'
+          ? reponses.filter((r) => r.question_id !== 'sp_marge_calculee' &&
+              !templateQuestions.some((q) => q.affichage === 'marge' &&
+                (r.question_id === q.id || r.question_id.startsWith(`${q.id}__iter_`))))
+          : reponses,
+        donneesCart,
+        catalogueProduits,
+        { modeDirect, panier: questionnaireCart?.lines },
+      );
   const margeRep = reponses.find((r) => r.question_id === 'sp_marge_calculee');
   let marge = margeRep ? (Number(margeRep.valeur) || 0) : 0;
-  const remiseMoisOffertManuelle = lireRemiseMoisOffertsManuelle(reponses, spConfigLoyer);
-  const remiseMoisOffert = remiseMoisOffertManuelle ?? totalRecurrent * moisOfferts;
+  const remiseMoisOffertManuelle = isBureautique ? null : lireRemiseMoisOffertsManuelle(reponses, effectiveSpConfigLoyer);
+  const remiseMoisOffert = isBureautique ? 0 : (remiseMoisOffertManuelle ?? totalRecurrent * moisOfferts);
   // Indemnités : prioriser réponse SP, sinon raw.sp_total_indemnites
   let indemnitesNum = 0;
   const indemRep = reponses.find((r) => r.question_id === 'sp_total_indemnites');
@@ -694,16 +741,16 @@ function buildSpCompletes(
     mois_offerts: remiseMoisOffert,
     indemnites: indemnitesNum,
     marge,
-    annee_lissee: calculerMontantAnneeLissee(totalRecurrent, spConfigLoyer?.multiplicateur_annee_lissee),
+    annee_lissee: calculerMontantAnneeLissee(totalRecurrent, effectiveSpConfigLoyer?.multiplicateur_annee_lissee),
   };
-  let baseCalculLoyer = calculerBaseLoyer({ ...composantesLoyer, marge: spConfigLoyer?.widget_marge?.mode === 'automatique' ? 0 : marge }, spConfigLoyer);
-  const loyerManuel = spConfigLoyer?.widget_marge?.mode === 'automatique' && spConfigLoyer.widget_marge.loyer_modifiable
+  let baseCalculLoyer = calculerBaseLoyer({ ...composantesLoyer, marge: effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique' ? 0 : marge }, effectiveSpConfigLoyer);
+  const loyerManuel = effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique' && effectiveSpConfigLoyer.widget_marge.loyer_modifiable
     ? lireLoyerManuel(reponses)
     : null;
   let loyer = baremeFinancement && dureeMois > 0
-    ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, spConfigLoyer?.formule, moisOfferts), loyerManuel)
+    ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, effectiveSpConfigLoyer?.formule, moisOfferts), loyerManuel)
     : null;
-  if (spConfigLoyer?.widget_marge?.mode === 'automatique') {
+  if (effectiveSpConfigLoyer?.widget_marge?.mode === 'automatique') {
     const auto = calculerMargeAuto({
       totalPonctuel,
       remiseMoisOffert,
@@ -711,18 +758,18 @@ function buildSpCompletes(
       baseLoyer: baseCalculLoyer,
       loyer,
       abonnements: { fixe: 0, mobile: 0, internet: 0, totalMensuel: totalRecurrent },
-    }, spConfigLoyer);
+    }, effectiveSpConfigLoyer);
     if (auto.erreur) throw new MargeAutoError(auto.erreur);
     marge = auto.valeur!;
-    if (spConfigLoyer.composantes_base?.marge !== false) {
-      baseCalculLoyer = calculerBaseLoyer({ ...composantesLoyer, marge }, spConfigLoyer);
+    if (effectiveSpConfigLoyer.composantes_base?.marge !== false) {
+      baseCalculLoyer = calculerBaseLoyer({ ...composantesLoyer, marge }, effectiveSpConfigLoyer);
       loyer = baremeFinancement && dureeMois > 0
-        ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, spConfigLoyer.formule, moisOfferts), loyerManuel)
+        ? appliquerLoyerManuel(calculerLoyer(baremeFinancement, baseCalculLoyer, dureeMois, undefined, effectiveSpConfigLoyer.formule, moisOfferts), loyerManuel)
         : null;
     }
   }
   // Montant SP mensuel effectif : loyer et/ou abonnements selon `mode_total_mensuel`.
-  const totalProposeEffectif = resolveTotalMensuelFinal(totalPropose, loyer?.loyer_mensuel, spConfigLoyer?.mode_total_mensuel);
+  const totalProposeEffectif = resolveTotalMensuelFinal(totalPropose, loyer?.loyer_mensuel, effectiveSpConfigLoyer?.mode_total_mensuel);
   const economieTotaleEffectif = totalActuel > 0 ? economieTotale : totalActuelEffectif - totalProposeEffectif;
 
   const remiseBreakdown = buildRemiseBreakdown(toutes, catalogueMap);
@@ -745,17 +792,26 @@ function buildSpCompletes(
     sp_toutes_lignes: toutes,
     sp_tout: [...toutes, ...sp_materiel],
     sp_economie_mensuelle: economieTotaleEffectif > 0 ? formatEuro(economieTotaleEffectif) : '',
+    sp_economie_trimestrielle: economieTotaleEffectif > 0 ? formatEuro(economieTotaleEffectif * 3) : '',
     sp_economie_annuelle: economieTotaleEffectif > 0 ? formatEuro(economieTotaleEffectif * 12) : '',
     sp_total_actuel: formatEuro(totalActuelEffectif),
+    sp_total_actuel_trimestriel: formatEuro(totalActuelEffectif * 3),
     sp_total_propose: formatEuro(totalPropose),
+    sp_total_propose_trimestriel: formatEuro(totalPropose * 3),
     sp_ameliorations: typeof raw.sp_ameliorations === 'string' ? raw.sp_ameliorations : '',
     sp_nb_lignes: String(toutes.length),
     sp_est_economie: economieTotaleEffectif > 0 ? 'Oui' : 'Non',
     sp_taux_economie_pct: totalActuelEffectif > 0 ? Math.round((economieTotaleEffectif / totalActuelEffectif) * 100 * 10) / 10 : 0,
     // Récurrent / Ponctuel
     sp_total_recurrent: formatEuro(totalRecurrent),
+    sp_total_recurrent_trimestriel: formatEuro(totalRecurrent * 3),
     sp_total_ponctuel: formatEuro(totalPonctuel),
-    sp_remise_mois_offert: remiseMoisOffert > 0 || remiseMoisOffertManuelle != null ? formatEuro(remiseMoisOffert) : undefined,
+    sp_total_mensuel_final: formatEuro(totalProposeEffectif),
+    sp_total_mensuel_final_trimestriel: formatEuro(totalProposeEffectif * 3),
+    sp_total_trimestriel_final: formatEuro(totalProposeEffectif * 3),
+    sp_remise_mois_offert: isBureautique
+      ? undefined
+      : (remiseMoisOffert > 0 || remiseMoisOffertManuelle != null ? formatEuro(remiseMoisOffert) : undefined),
     // Remises produits par catégorie (issues des tarifs remisés du catalogue)
     sp_total_remise: remiseBreakdown.total > 0.005 ? formatEuro(-remiseBreakdown.total) : undefined,
     sp_remise_fixe: remiseBreakdown.fixe > 0.005 ? formatEuro(-remiseBreakdown.fixe) : undefined,
@@ -770,7 +826,7 @@ function buildSpCompletes(
       sp_marge: formatEuro(loyer.marge_appliquee),
       sp_duree_mois: loyer.duree_mois,
       sp_trimestres: loyer.trimestres,
-      sp_mois_offerts: loyer.mois_offerts,
+      sp_mois_offerts: isBureautique ? undefined : loyer.mois_offerts,
     } : {}),
   };
 
@@ -807,37 +863,65 @@ function buildSpCompletes(
     prixTotalAvantRemise(l) / parsePositiveQuantity(l.sp_quantite);
 
   // Helper: convert a ligne (mobile/fixe/internet) to SpSituationProposeeLigne
-  const toSituationLigne = (l: SpLigneMobile | SpLigneFixe | SpInternet): SpSituationProposeeLigne => ({
-    sp_sp_type: l.sp_type_ligne,
-    sp_sp_nom: l.sp_nom_ligne,
-    sp_sp_numero: l.sp_numero,
-    sp_sp_quantite: l.sp_quantite,
-    sp_sp_produit: l.sp_produit,
-    sp_sp_description: findCatalogueMensuelProduit(catalogueMap, l.sp_produit_id, l.sp_produit)?.description ?? '',
-    sp_sp_fournisseur: l.sp_produit_fournisseur,
-    sp_sp_prix_actuel: l.sp_prix_actuel,
-    sp_sp_prix_propose: l.sp_prix_propose,
-    sp_sp_prix_avant_remise_operateur: formatEuro(prixUnitaireAvantRemise(l)),
-    sp_sp_prix_total_avant_remise_operateur: formatEuro(prixTotalAvantRemise(l)),
-    prix_total: formatEuro(l._prix_propose_raw),
-    sp_sp_economie: l.sp_economie,
-    sp_sp_analyse: l.sp_analyse,
-    _prix_raw: l._prix_propose_raw,
-  });
+  const toSituationLigne = (l: SpLigneMobile | SpLigneFixe | SpInternet): SpSituationProposeeLigne => {
+    const catItem = findCatalogueMensuelProduit(catalogueMap, l.sp_produit_id, l.sp_produit);
+    const catSpecs = catItem ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(catItem.caracteristiques)) : {};
+    return {
+      ...catSpecs,
+      sp_format: l.sp_format ?? catSpecs.sp_format ?? '',
+      sp_couleur: l.sp_couleur ?? catSpecs.sp_couleur ?? '',
+      sp_vitesse_ppm: l.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+      sp_volume_inclus_nb: l.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+      sp_volume_inclus_couleur: l.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+      sp_prix_clic_nb: l.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+      sp_prix_clic_couleur: l.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+      sp_sp_type: l.sp_type_ligne,
+      sp_sp_nom: l.sp_nom_ligne,
+      sp_sp_numero: l.sp_numero,
+      sp_sp_quantite: l.sp_quantite,
+      sp_sp_produit: l.sp_produit,
+      sp_sp_description: catItem?.description ?? '',
+      sp_sp_fournisseur: l.sp_produit_fournisseur,
+      sp_sp_prix_actuel: l.sp_prix_actuel,
+      sp_sp_prix_actuel_trimestriel: l.sp_prix_actuel_trimestriel ?? formatEuro(l._prix_actuel_raw * 3),
+      sp_sp_prix_propose: l.sp_prix_propose,
+      sp_sp_prix_propose_trimestriel: l.sp_prix_propose_trimestriel ?? formatEuro(l._prix_propose_raw * 3),
+      sp_sp_prix_avant_remise_operateur: formatEuro(prixUnitaireAvantRemise(l)),
+      sp_sp_prix_total_avant_remise_operateur: formatEuro(prixTotalAvantRemise(l)),
+      prix_total: formatEuro(l._prix_propose_raw),
+      sp_sp_economie: l.sp_economie,
+      sp_sp_economie_trimestrielle: l.sp_economie_trimestrielle ?? formatEuro(l._economie_raw * 3),
+      sp_sp_analyse: l.sp_analyse,
+      _prix_raw: l._prix_propose_raw,
+    };
+  };
 
-  const toSituationMateriel = (m: SpMateriel): SpSituationProposeeLigne => ({
-    sp_sp_type: 'Materiel',
-    sp_sp_nom: m.sp_materiel_nom,
-    sp_sp_quantite: m.sp_materiel_quantite ?? '1',
-    sp_sp_produit: m.sp_materiel_nom,
-    sp_sp_description: catalogueMap.get(m.sp_materiel_produit_id ?? '')?.description ?? '',
-    sp_sp_fournisseur: m.sp_materiel_fournisseur,
-    sp_sp_prix_actuel: undefined,
-    sp_sp_prix_propose: m.sp_materiel_prix_mensuel,
-    sp_sp_economie: undefined,
-    sp_sp_analyse: m.sp_materiel_commentaire,
-    _prix_raw: m._prix_mensuel_raw,
-  });
+  const toSituationMateriel = (m: SpMateriel): SpSituationProposeeLigne => {
+    const catItem = m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
+    const catSpecs = catItem ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(catItem.caracteristiques)) : {};
+    return {
+      ...catSpecs,
+      sp_format: m.sp_format ?? catSpecs.sp_format ?? '',
+      sp_couleur: m.sp_couleur ?? catSpecs.sp_couleur ?? '',
+      sp_vitesse_ppm: m.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+      sp_volume_inclus_nb: m.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+      sp_volume_inclus_couleur: m.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+      sp_prix_clic_nb: m.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+      sp_prix_clic_couleur: m.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+      sp_sp_type: 'Materiel',
+      sp_sp_nom: m.sp_materiel_nom,
+      sp_sp_quantite: m.sp_materiel_quantite ?? '1',
+      sp_sp_produit: m.sp_materiel_nom,
+      sp_sp_description: m.sp_materiel_description ?? catItem?.description ?? '',
+      sp_sp_fournisseur: m.sp_materiel_fournisseur,
+      sp_sp_prix_actuel: undefined,
+      sp_sp_prix_propose: m.sp_materiel_prix_mensuel,
+      sp_sp_prix_propose_trimestriel: m.sp_materiel_prix_trimestriel ?? formatEuro(m._prix_mensuel_raw * 3),
+      sp_sp_economie: undefined,
+      sp_sp_analyse: m.sp_materiel_commentaire,
+      _prix_raw: m._prix_mensuel_raw,
+    };
+  };
 
   // sp_situation_proposee_forfaits: mobiles + fixes + internet
   const situationForfaitsLines = orderProductsByPreference(
@@ -847,6 +931,76 @@ function buildSpCompletes(
   );
   result.sp_situation_proposee_forfaits = situationForfaitsLines.map(toSituationLigne);
   result.sp_situation_proposee_forfaits_sans_remise = buildForfaitsSansRemiseTable(toutes, catalogueMap);
+  const isCopieurMateriel = (m: SpMateriel): boolean => {
+    const cat = m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
+    return cat?.categorie === 'copieur';
+  };
+  const sp_materiel_copieurs_only = isBureautique
+    ? sp_materiel.filter(isCopieurMateriel)
+    : sp_materiel;
+  const sp_options_materiel = isBureautique
+    ? sp_materiel.filter((m) => {
+        const cat = m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
+        return cat?.categorie !== 'copieur' && cat?.categorie !== 'cadeau';
+      })
+    : [];
+  if (isBureautique) {
+    result.sp_materiel = sp_materiel_copieurs_only;
+  }
+  result.sp_materiels_bureautique = orderProductsByPreference(
+    [
+      ...sp_materiel_copieurs_only,
+      ...sp_lignes_fixes
+        .filter((l) => l.sp_produit_id && catalogueMap.get(l.sp_produit_id)?.categorie === 'copieur')
+        .map((l): SpMateriel => {
+          const cat = l.sp_produit_id ? catalogueMap.get(l.sp_produit_id) : undefined;
+          const catSpecs = cat ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(cat.caracteristiques)) : {};
+          return {
+            ...catSpecs,
+            sp_format: l.sp_format ?? catSpecs.sp_format ?? '',
+            sp_couleur: l.sp_couleur ?? catSpecs.sp_couleur ?? '',
+            sp_vitesse_ppm: l.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+            sp_volume_inclus_nb: l.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+            sp_volume_inclus_couleur: l.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+            sp_prix_clic_nb: l.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+            sp_prix_clic_couleur: l.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+            sp_materiel_nom: l.sp_produit,
+            sp_materiel_ref: l.sp_numero,
+            sp_materiel_description: cat?.description ?? '',
+            sp_materiel_quantite: l.sp_quantite ?? '1',
+            sp_materiel_fournisseur: l.sp_produit_fournisseur,
+            sp_materiel_prix_mensuel: l.sp_prix_propose,
+            sp_materiel_prix_trimestriel: l.sp_prix_propose_trimestriel ?? formatEuro(l._prix_propose_raw * 3),
+            sp_materiel_duree_engagement: cat?.engagement_mois ? `${cat.engagement_mois} mois` : '',
+            sp_materiel_commentaire: l.sp_analyse ?? '',
+            sp_materiel_produit_id: l.sp_produit_id,
+            sp_type_ligne: 'Materiel',
+            _prix_mensuel_raw: l._prix_propose_raw,
+          };
+        }),
+    ],
+    getTableProductOrder(spTableProductOrders, 'sp_materiels_bureautique'),
+    (line) => line.sp_materiel_produit_id,
+  );
+  result.sp_maintenance_clics = orderProductsByPreference(
+    sp_lignes_mobiles,
+    getTableProductOrder(spTableProductOrders, 'sp_maintenance_clics'),
+    (line) => line.sp_produit_id,
+  ).map(toSituationLigne);
+  result.sp_options_bureautique = orderProductsByPreference(
+    [
+      ...sp_options_materiel.map((m) => ({
+        ...toSituationMateriel(m),
+        _order_id: m.sp_materiel_produit_id,
+      })),
+      ...sp_internet.map((l) => ({
+        ...toSituationLigne(l),
+        _order_id: l.sp_produit_id,
+      })),
+    ],
+    getTableProductOrder(spTableProductOrders, 'sp_options_bureautique'),
+    (line) => line._order_id,
+  ).map(({ _order_id: _unused, ...rest }) => rest);
 
   // sp_situation_proposee_complet: tout (forfaits + matériel)
   const situationCompletLines = orderProductsByPreference(
@@ -875,13 +1029,23 @@ function buildSpCompletes(
     const freq = isLibre ? 'unique' : (cat?.type_frequence ?? 'mensuel');
     const imageUrl = !isLibre && typeof cat?.image_url === 'string' ? cat.image_url : undefined;
     const description = !isLibre && typeof cat?.description === 'string' ? cat.description : '';
+    const catSpecs = cat ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(cat.caracteristiques)) : {};
     return {
+      ...catSpecs,
+      sp_format: m.sp_format ?? catSpecs.sp_format ?? '',
+      sp_couleur: m.sp_couleur ?? catSpecs.sp_couleur ?? '',
+      sp_vitesse_ppm: m.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+      sp_volume_inclus_nb: m.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+      sp_volume_inclus_couleur: m.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+      sp_prix_clic_nb: m.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+      sp_prix_clic_couleur: m.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
       sp_matd_nom: m.sp_materiel_nom,
       sp_matd_ref: m.sp_materiel_ref,
       sp_matd_fournisseur: m.sp_materiel_fournisseur,
       sp_matd_quantite: m.sp_materiel_quantite ?? '1',
       sp_matd_prix_ht: m.sp_materiel_prix_mensuel,
-      sp_matd_description: description,
+      sp_matd_prix_trimestriel_ht: m.sp_materiel_prix_trimestriel ?? formatEuro(m._prix_mensuel_raw * 3),
+      sp_matd_description: m.sp_materiel_description ?? description,
       sp_matd_frequence: freq === 'unique' ? 'Achat unique' : 'Mensuel',
       sp_matd_image_url: imageUrl,
       sp_mat_image_url: imageUrl,
@@ -968,12 +1132,23 @@ function buildSpCompletes(
       const isLibre = m.sp_materiel_produit_id === FREE_ENTRY_MARKER;
       const cat = !isLibre && m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
       const freq = isLibre ? 'unique' : (cat?.type_frequence ?? 'mensuel');
+      const catSpecs = cat ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(cat.caracteristiques)) : {};
       return {
+        ...catSpecs,
+        sp_format: m.sp_format ?? catSpecs.sp_format ?? '',
+        sp_couleur: m.sp_couleur ?? catSpecs.sp_couleur ?? '',
+        sp_vitesse_ppm: m.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+        sp_volume_inclus_nb: m.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+        sp_volume_inclus_couleur: m.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+        sp_prix_clic_nb: m.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+        sp_prix_clic_couleur: m.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
         sp_bdc_mat_nom: m.sp_materiel_nom,
         sp_bdc_mat_ref: m.sp_materiel_ref,
+        sp_bdc_mat_description: m.sp_materiel_description ?? cat?.description ?? '',
         sp_bdc_mat_fournisseur: m.sp_materiel_fournisseur,
         sp_bdc_mat_quantite: m.sp_materiel_quantite ?? '1',
         sp_bdc_mat_prix_ht: m.sp_materiel_prix_mensuel,
+        sp_bdc_mat_prix_trimestriel_ht: m.sp_materiel_prix_trimestriel ?? formatEuro(m._prix_mensuel_raw * 3),
         sp_bdc_mat_frequence: freq === 'unique' ? 'Achat unique' : 'Mensuel',
         _prix_raw: m._prix_mensuel_raw,
       };
@@ -1141,7 +1316,7 @@ export async function POST(request: NextRequest) {
         const [{ data: tmpl }, { data: org }] = await Promise.all([
           supabase
             .from('proposition_templates')
-            .select('file_config, file_type')
+            .select('file_config, file_type, secteur')
             .eq('id', prop.template_id)
             .single(),
           createServiceClient().from('organizations')
@@ -1162,8 +1337,11 @@ export async function POST(request: NextRequest) {
           : undefined;
         resiliationConfig = wordCfg.sp_config_resiliation
           ?? (orgPreferences?.sp_config_resiliation as SpConfigResiliation | undefined);
-        if (Array.isArray(orgPreferences?.sp_categories_order)) {
-          spCategoriesOrder = orgPreferences.sp_categories_order as SpCategorie[];
+        const orderCandidate = tmpl?.secteur === 'bureautique'
+          ? (orgPreferences?.sp_categories_order_bureautique ?? orgPreferences?.sp_categories_order)
+          : orgPreferences?.sp_categories_order;
+        if (Array.isArray(orderCandidate)) {
+          spCategoriesOrder = orderCandidate as SpCategorie[];
         }
       }
     }

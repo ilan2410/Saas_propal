@@ -1,4 +1,11 @@
-import { calculateCartSummary, type CartLine } from '@/lib/sp/calculateCart';
+import {
+  calculateCartSummary,
+  extractCatalogueBureautiqueSpecs,
+  isBureautiqueCartContext,
+  mergeBureautiqueSpecs,
+  toWordBureautiqueFields,
+  type CartLine,
+} from '@/lib/sp/calculateCart';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
 import { orderProductBuckets } from '@/lib/sp/categoryOrder';
 import { getTableProductOrder, orderProductsByPreference } from '@/lib/sp/productTableOrder';
@@ -76,6 +83,19 @@ function createEmptySpCompletes(donneesExtraites: UnknownRecord): SuggestionsSpC
 
 function formatEuro(value: number): string {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(value);
+}
+
+function toQuarterlyAmount(monthly: number): number {
+  const raw = monthly * 3;
+  const nearestInt = Math.round(raw);
+  if (Math.abs(nearestInt - raw) <= 0.015) return nearestInt;
+  return Math.round(raw * 100) / 100;
+}
+
+function toAnnualAmount(monthly: number): number {
+  const quarterly = toQuarterlyAmount(monthly);
+  if (Math.abs(quarterly - monthly * 3) <= 0.015) return quarterly * 4;
+  return Math.round(monthly * 12 * 100) / 100;
 }
 
 function parsePositiveQuantity(value: string | undefined): number {
@@ -186,8 +206,13 @@ function rebuildTelecomLinesFromQuestionnaire<T extends SpLigneMobile | SpLigneF
     const prixActuel = existing?._prix_actuel_raw ?? 0;
     const prixPropose = cartLine.prixTotal;
     const economie = prixActuel - prixPropose;
+    const specs = mergeBureautiqueSpecs(
+      catalogueItem ? extractCatalogueBureautiqueSpecs(catalogueItem.caracteristiques) : undefined,
+      cartLine.bureautiqueSpecs,
+    );
 
     return {
+      ...toWordBureautiqueFields(specs),
       sp_nom_ligne: existing?.sp_nom_ligne ?? cartLine.produitNom,
       sp_numero: cartLine.numero || existing?.sp_numero,
       sp_quantite: String(cartLine.quantite),
@@ -195,8 +220,11 @@ function rebuildTelecomLinesFromQuestionnaire<T extends SpLigneMobile | SpLigneF
       sp_produit_id: cartLine.produitId ?? existing?.sp_produit_id,
       sp_produit_fournisseur: catalogueItem?.fournisseur ?? existing?.sp_produit_fournisseur,
       sp_prix_actuel: formatEuro(prixActuel),
+      sp_prix_actuel_trimestriel: formatEuro(prixActuel * 3),
       sp_prix_propose: formatEuro(prixPropose),
+      sp_prix_propose_trimestriel: formatEuro(prixPropose * 3),
       sp_economie: formatEuro(economie),
+      sp_economie_trimestrielle: formatEuro(economie * 3),
       sp_analyse: existing?.sp_analyse ?? '',
       sp_justification: existing?.sp_justification ?? '',
       sp_type_ligne: lineType,
@@ -239,9 +267,9 @@ export function repairSpCompletesFromQuestionnaire(
   const cart = options?.cart ?? calculateCartSummary(reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits, options?.modeDirect);
   const catalogueMap = new Map<string, CatalogueProduit>();
   for (const item of catalogue) catalogueMap.set(item.id, item);
-  const mobileCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'mobile');
-  const fixeCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'fixe');
-  const internetCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && line.categorie === 'internet');
+  const mobileCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'mobile' || line.categorie === 'maintenance'));
+  const fixeCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'fixe' || line.categorie === 'copieur'));
+  const internetCartLines = cart.lines.filter((line) => line.type_frequence === 'mensuel' && (line.categorie === 'internet' || line.categorie === 'logiciel' || line.categorie === 'cloud'));
   const hasAnyCartOrEdit = allowEmptyCart
     || cart.lines.length > 0
     || reponses.some((r) => r.question_id === 'auto_exclu' || r.question_id.startsWith('manual_'));
@@ -264,26 +292,52 @@ export function repairSpCompletesFromQuestionnaire(
     spCategoriesOrder,
   );
 
+  const isBureautique = isBureautiqueCartContext(catalogue, donneesExtraites, cart.lines);
+
   // ── Reconstruire le matériel à partir des réponses du questionnaire ─────
-  // Exclure les catégories telecom (gérées séparément) ET les cadeaux (sp_cadeaux_table)
-  const materielCartLines = cart.lines.filter((line) =>
-    !['mobile', 'fixe', 'internet', 'cadeau'].includes(line.categorie)
+  // Exclure les catégories récurrentes (gérées ci-dessus) ET les cadeaux (sp_cadeaux_table)
+  const allMaterielCartLines = cart.lines.filter((line) =>
+    line.categorie !== 'cadeau' &&
+    !(line.type_frequence === 'mensuel' && ['mobile', 'maintenance', 'fixe', 'copieur', 'internet', 'logiciel', 'cloud'].includes(line.categorie))
   );
-  const sp_materiel: SpMateriel[] = materielCartLines.map((line) => {
+  const isCopieurLine = (line: CartLine): boolean => {
     const cat = line.produitId ? catalogueMap.get(line.produitId) : undefined;
+    return (cat?.categorie ?? line.categorie) === 'copieur';
+  };
+  const materielCartLines = isBureautique
+    ? allMaterielCartLines.filter(isCopieurLine)
+    : allMaterielCartLines;
+  const optionMaterielCartLines = isBureautique
+    ? allMaterielCartLines.filter((line) => !isCopieurLine(line))
+    : [];
+
+  const toSpMateriel = (line: CartLine): SpMateriel => {
+    const cat = line.produitId ? catalogueMap.get(line.produitId) : undefined;
+    const description = typeof cat?.description === 'string' ? cat.description : '';
+    const specs = mergeBureautiqueSpecs(
+      cat ? extractCatalogueBureautiqueSpecs(cat.caracteristiques) : undefined,
+      line.bureautiqueSpecs,
+    );
     return {
+      ...toWordBureautiqueFields(specs),
       sp_materiel_nom: line.produitNom,
-      sp_materiel_ref: undefined,
+      sp_materiel_ref: line.numero || undefined,
+      sp_materiel_description: description,
       sp_materiel_quantite: String(line.quantite),
       sp_materiel_fournisseur: cat?.fournisseur,
       sp_materiel_prix_mensuel: formatEuro(line.prixTotal),
+      sp_materiel_prix_trimestriel: formatEuro(line.prixTotal * 3),
       sp_materiel_duree_engagement: '',
       sp_materiel_commentaire: '',
       sp_materiel_produit_id: line.produitId,
       sp_type_ligne: 'Materiel',
       _prix_mensuel_raw: line.prixTotal,
     };
-  });
+  };
+
+  const sp_materiel: SpMateriel[] = materielCartLines.map(toSpMateriel);
+  const sp_options_materiel: SpMateriel[] = optionMaterielCartLines.map(toSpMateriel);
+  const sp_all_materiel: SpMateriel[] = [...sp_materiel, ...sp_options_materiel];
 
   const materielDetailLines = orderProductsByPreference(
     materielCartLines,
@@ -296,12 +350,18 @@ export function repairSpCompletesFromQuestionnaire(
     const freq = isLibre ? 'unique' : (cat?.type_frequence ?? 'mensuel');
     const imageUrl = !isLibre && typeof cat?.image_url === 'string' ? cat.image_url : undefined;
     const description = !isLibre && typeof cat?.description === 'string' ? cat.description : '';
+    const specs = mergeBureautiqueSpecs(
+      cat ? extractCatalogueBureautiqueSpecs(cat.caracteristiques) : undefined,
+      line.bureautiqueSpecs,
+    );
     return {
+      ...toWordBureautiqueFields(specs),
       sp_matd_nom: line.produitNom,
-      sp_matd_ref: undefined,
+      sp_matd_ref: line.numero || undefined,
       sp_matd_fournisseur: cat?.fournisseur,
       sp_matd_quantite: String(line.quantite ?? 1),
       sp_matd_prix_ht: formatEuro(line.prixTotal),
+      sp_matd_prix_trimestriel_ht: formatEuro(line.prixTotal * 3),
       sp_matd_description: description,
       sp_matd_frequence: freq === 'unique' ? 'Achat unique' : 'Mensuel',
       sp_matd_image_url: imageUrl,
@@ -324,37 +384,65 @@ export function repairSpCompletesFromQuestionnaire(
   const prixUnitaireAvantRemise = (l: SpLigneMobile | SpLigneFixe | SpInternet): number =>
     prixTotalAvantRemise(l) / parsePositiveQuantity(l.sp_quantite);
 
-  const toSituationLigne = (line: SpLigneMobile | SpLigneFixe | SpInternet): SpSituationProposeeLigne => ({
-    sp_sp_type: line.sp_type_ligne,
-    sp_sp_nom: line.sp_nom_ligne,
-    sp_sp_numero: line.sp_numero,
-    sp_sp_quantite: line.sp_quantite,
-    sp_sp_produit: line.sp_produit,
-    sp_sp_description: findCatalogueMensuelProduit(catalogueMap, line.sp_produit_id, line.sp_produit)?.description ?? '',
-    sp_sp_fournisseur: line.sp_produit_fournisseur,
-    sp_sp_prix_actuel: line.sp_prix_actuel,
-    sp_sp_prix_propose: line.sp_prix_propose,
-    sp_sp_prix_avant_remise_operateur: formatEuro(prixUnitaireAvantRemise(line)),
-    sp_sp_prix_total_avant_remise_operateur: formatEuro(prixTotalAvantRemise(line)),
-    prix_total: formatEuro(line._prix_propose_raw),
-    sp_sp_economie: line.sp_economie,
-    sp_sp_analyse: line.sp_analyse,
-    _prix_raw: line._prix_propose_raw,
-  });
+  const toSituationLigne = (line: SpLigneMobile | SpLigneFixe | SpInternet): SpSituationProposeeLigne => {
+    const catItem = findCatalogueMensuelProduit(catalogueMap, line.sp_produit_id, line.sp_produit);
+    const catSpecs = catItem ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(catItem.caracteristiques)) : {};
+    return {
+      ...catSpecs,
+      sp_format: line.sp_format ?? catSpecs.sp_format ?? '',
+      sp_couleur: line.sp_couleur ?? catSpecs.sp_couleur ?? '',
+      sp_vitesse_ppm: line.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+      sp_volume_inclus_nb: line.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+      sp_volume_inclus_couleur: line.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+      sp_prix_clic_nb: line.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+      sp_prix_clic_couleur: line.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+      sp_sp_type: line.sp_type_ligne,
+      sp_sp_nom: line.sp_nom_ligne,
+      sp_sp_numero: line.sp_numero,
+      sp_sp_quantite: line.sp_quantite,
+      sp_sp_produit: line.sp_produit,
+      sp_sp_description: catItem?.description ?? '',
+      sp_sp_fournisseur: line.sp_produit_fournisseur,
+      sp_sp_prix_actuel: line.sp_prix_actuel,
+      sp_sp_prix_actuel_trimestriel: line.sp_prix_actuel_trimestriel ?? formatEuro(line._prix_actuel_raw * 3),
+      sp_sp_prix_propose: line.sp_prix_propose,
+      sp_sp_prix_propose_trimestriel: line.sp_prix_propose_trimestriel ?? formatEuro(line._prix_propose_raw * 3),
+      sp_sp_prix_avant_remise_operateur: formatEuro(prixUnitaireAvantRemise(line)),
+      sp_sp_prix_total_avant_remise_operateur: formatEuro(prixTotalAvantRemise(line)),
+      prix_total: formatEuro(line._prix_propose_raw),
+      sp_sp_economie: line.sp_economie,
+      sp_sp_economie_trimestrielle: line.sp_economie_trimestrielle ?? formatEuro(line._economie_raw * 3),
+      sp_sp_analyse: line.sp_analyse,
+      _prix_raw: line._prix_propose_raw,
+    };
+  };
 
-  const toSituationMateriel = (m: SpMateriel): SpSituationProposeeLigne => ({
-    sp_sp_type: 'Materiel',
-    sp_sp_nom: m.sp_materiel_nom,
-    sp_sp_quantite: m.sp_materiel_quantite ?? '1',
-    sp_sp_produit: m.sp_materiel_nom,
-    sp_sp_description: catalogueMap.get(m.sp_materiel_produit_id ?? '')?.description ?? '',
-    sp_sp_fournisseur: m.sp_materiel_fournisseur,
-    sp_sp_prix_actuel: undefined,
-    sp_sp_prix_propose: m.sp_materiel_prix_mensuel,
-    sp_sp_economie: undefined,
-    sp_sp_analyse: m.sp_materiel_commentaire,
-    _prix_raw: m._prix_mensuel_raw,
-  });
+  const toSituationMateriel = (m: SpMateriel): SpSituationProposeeLigne => {
+    const catItem = m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
+    const catSpecs = catItem ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(catItem.caracteristiques)) : {};
+    return {
+      ...catSpecs,
+      sp_format: m.sp_format ?? catSpecs.sp_format ?? '',
+      sp_couleur: m.sp_couleur ?? catSpecs.sp_couleur ?? '',
+      sp_vitesse_ppm: m.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+      sp_volume_inclus_nb: m.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+      sp_volume_inclus_couleur: m.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+      sp_prix_clic_nb: m.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+      sp_prix_clic_couleur: m.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+      sp_sp_type: 'Materiel',
+      sp_sp_nom: m.sp_materiel_nom,
+      sp_sp_quantite: m.sp_materiel_quantite ?? '1',
+      sp_sp_produit: m.sp_materiel_nom,
+      sp_sp_description: m.sp_materiel_description ?? catItem?.description ?? '',
+      sp_sp_fournisseur: m.sp_materiel_fournisseur,
+      sp_sp_prix_actuel: undefined,
+      sp_sp_prix_propose: m.sp_materiel_prix_mensuel,
+      sp_sp_prix_propose_trimestriel: m.sp_materiel_prix_trimestriel ?? formatEuro(m._prix_mensuel_raw * 3),
+      sp_sp_economie: undefined,
+      sp_sp_analyse: m.sp_materiel_commentaire,
+      _prix_raw: m._prix_mensuel_raw,
+    };
+  };
 
   const totalForfaits = toutes.reduce((sum, line) => sum + line._prix_propose_raw, 0);
   const totalForfaitsAvantRemise = toutes.reduce((sum, line) => sum + prixTotalAvantRemise(line), 0);
@@ -421,7 +509,7 @@ export function repairSpCompletesFromQuestionnaire(
     }));
 
   const bdcMaterielLines = orderProductsByPreference(
-    sp_materiel.filter((m) => {
+    sp_all_materiel.filter((m) => {
       if (!m.sp_materiel_produit_id) return true;
       return catalogueMap.get(m.sp_materiel_produit_id)?.destinations?.bdc_materiel !== false;
     }),
@@ -432,12 +520,23 @@ export function repairSpCompletesFromQuestionnaire(
     .map((m): SpBdcMaterielLigne => {
       const cat = m.sp_materiel_produit_id ? catalogueMap.get(m.sp_materiel_produit_id) : undefined;
       const freq = cat?.type_frequence ?? 'mensuel';
+      const catSpecs = cat ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(cat.caracteristiques)) : {};
       return {
+        ...catSpecs,
+        sp_format: m.sp_format ?? catSpecs.sp_format ?? '',
+        sp_couleur: m.sp_couleur ?? catSpecs.sp_couleur ?? '',
+        sp_vitesse_ppm: m.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+        sp_volume_inclus_nb: m.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+        sp_volume_inclus_couleur: m.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+        sp_prix_clic_nb: m.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+        sp_prix_clic_couleur: m.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
         sp_bdc_mat_nom: m.sp_materiel_nom,
         sp_bdc_mat_ref: m.sp_materiel_ref,
+        sp_bdc_mat_description: m.sp_materiel_description ?? cat?.description ?? '',
         sp_bdc_mat_fournisseur: m.sp_materiel_fournisseur,
         sp_bdc_mat_quantite: m.sp_materiel_quantite ?? '1',
         sp_bdc_mat_prix_ht: m.sp_materiel_prix_mensuel,
+        sp_bdc_mat_prix_trimestriel_ht: m.sp_materiel_prix_trimestriel ?? formatEuro(m._prix_mensuel_raw * 3),
         sp_bdc_mat_frequence: freq === 'unique' ? 'Achat unique' : 'Mensuel',
         _prix_raw: m._prix_mensuel_raw,
       };
@@ -531,6 +630,60 @@ export function repairSpCompletesFromQuestionnaire(
     sp_nb_lignes: String(toutes.length),
     sp_materiel,
     sp_materiel_detail,
+    sp_materiels_bureautique: orderProductsByPreference(
+      [
+        ...sp_materiel,
+        ...fixes
+          .filter((l) => l.sp_produit_id && catalogueMap.get(l.sp_produit_id)?.categorie === 'copieur')
+          .map((l): SpMateriel => {
+            const cat = l.sp_produit_id ? catalogueMap.get(l.sp_produit_id) : undefined;
+            const catSpecs = cat ? toWordBureautiqueFields(extractCatalogueBureautiqueSpecs(cat.caracteristiques)) : {};
+            return {
+              ...catSpecs,
+              sp_format: l.sp_format ?? catSpecs.sp_format ?? '',
+              sp_couleur: l.sp_couleur ?? catSpecs.sp_couleur ?? '',
+              sp_vitesse_ppm: l.sp_vitesse_ppm ?? catSpecs.sp_vitesse_ppm ?? '',
+              sp_volume_inclus_nb: l.sp_volume_inclus_nb ?? catSpecs.sp_volume_inclus_nb ?? '',
+              sp_volume_inclus_couleur: l.sp_volume_inclus_couleur ?? catSpecs.sp_volume_inclus_couleur ?? '',
+              sp_prix_clic_nb: l.sp_prix_clic_nb ?? catSpecs.sp_prix_clic_nb ?? '',
+              sp_prix_clic_couleur: l.sp_prix_clic_couleur ?? catSpecs.sp_prix_clic_couleur ?? '',
+              sp_materiel_nom: l.sp_produit,
+              sp_materiel_ref: l.sp_numero,
+              sp_materiel_description: cat?.description ?? '',
+              sp_materiel_quantite: l.sp_quantite ?? '1',
+              sp_materiel_fournisseur: l.sp_produit_fournisseur,
+              sp_materiel_prix_mensuel: l.sp_prix_propose,
+              sp_materiel_prix_trimestriel: l.sp_prix_propose_trimestriel ?? formatEuro(l._prix_propose_raw * 3),
+              sp_materiel_duree_engagement: cat?.engagement_mois ? `${cat.engagement_mois} mois` : '',
+              sp_materiel_commentaire: l.sp_analyse ?? '',
+              sp_materiel_produit_id: l.sp_produit_id,
+              sp_type_ligne: 'Materiel',
+              _prix_mensuel_raw: l._prix_propose_raw,
+            };
+          }),
+      ],
+      getTableProductOrder(spTableProductOrders, 'sp_materiels_bureautique'),
+      (line) => line.sp_materiel_produit_id,
+    ),
+    sp_maintenance_clics: orderProductsByPreference(
+      mobiles,
+      getTableProductOrder(spTableProductOrders, 'sp_maintenance_clics'),
+      (line) => line.sp_produit_id,
+    ).map(toSituationLigne),
+    sp_options_bureautique: orderProductsByPreference(
+      [
+        ...sp_options_materiel.map((m) => ({
+          ...toSituationMateriel(m),
+          _order_id: m.sp_materiel_produit_id,
+        })),
+        ...internet.map((l) => ({
+          ...toSituationLigne(l),
+          _order_id: l.sp_produit_id,
+        })),
+      ],
+      getTableProductOrder(spTableProductOrders, 'sp_options_bureautique'),
+      (line) => line._order_id,
+    ).map(({ _order_id: _unused, ...rest }) => rest),
     sp_situation_proposee_forfaits: situationForfaitsLines.map(toSituationLigne),
     sp_situation_proposee_forfaits_sans_remise: buildForfaitsSansRemiseTable(toutes, catalogueMap),
     sp_situation_proposee_complet: situationCompletLines.map((line) =>
@@ -542,10 +695,15 @@ export function repairSpCompletesFromQuestionnaire(
     sp_bdc_materiel_table,
     sp_cadeaux_table,
     sp_total_propose: formatEuro(totalForfaits),
-    ...(totalActuelEffectif != null ? { sp_total_actuel: formatEuro(totalActuelEffectif) } : {}),
+    sp_total_propose_trimestriel: formatEuro(toQuarterlyAmount(totalForfaits)),
+    ...(totalActuelEffectif != null ? {
+      sp_total_actuel: formatEuro(totalActuelEffectif),
+      sp_total_actuel_trimestriel: formatEuro(toQuarterlyAmount(totalActuelEffectif)),
+    } : {}),
     ...(economieTotaleEffectif != null ? {
       sp_economie_mensuelle: economieTotaleEffectif > 0 ? formatEuro(economieTotaleEffectif) : '',
-      sp_economie_annuelle: economieTotaleEffectif > 0 ? formatEuro(economieTotaleEffectif * 12) : '',
+      sp_economie_trimestrielle: economieTotaleEffectif > 0 ? formatEuro(toQuarterlyAmount(economieTotaleEffectif)) : '',
+      sp_economie_annuelle: economieTotaleEffectif > 0 ? formatEuro(toAnnualAmount(economieTotaleEffectif)) : '',
       sp_est_economie: economieTotaleEffectif > 0 ? 'Oui' : 'Non',
       ...(totalActuelEffectif && totalActuelEffectif > 0 ? {
         sp_taux_economie_pct: Math.round((economieTotaleEffectif / totalActuelEffectif) * 100 * 10) / 10,
@@ -560,14 +718,20 @@ export function repairSpCompletesFromQuestionnaire(
     sp_total_bdc_materiel_ht: formatEuro(totalBdcMat),
     sp_total_cadeaux_ht: formatEuro(totalCadeaux),
     sp_total_recurrent: formatEuro(cart.abonnements.totalMensuel),
+    sp_total_recurrent_trimestriel: formatEuro(toQuarterlyAmount(cart.abonnements.totalMensuel)),
     sp_total_ponctuel: formatEuro(cart.totalPonctuel),
     sp_total_mensuel_final: formatEuro(cart.totalMensuelFinal),
+    sp_total_mensuel_final_trimestriel: formatEuro(toQuarterlyAmount(cart.totalMensuelFinal)),
+    sp_total_trimestriel_final: formatEuro(toQuarterlyAmount(cart.totalMensuelFinal)),
     sp_fas_total: cart.fas > 0 ? formatEuro(cart.fas) : undefined,
     sp_total_fas: cart.fas > 0 ? formatEuro(cart.fas) : undefined,
     sp_total_installation: cart.installations > 0 ? formatEuro(cart.installations) : baseSp.sp_total_installation,
     sp_total_indemnites: cart.indemnites > 0 ? formatEuro(cart.indemnites) : (allowEmptyCart ? undefined : baseSp.sp_total_indemnites),
-    sp_remise_mois_offert: cart.remiseMoisOffert > 0 || cart.remiseMoisOffertCalculee != null
-      ? formatEuro(cart.remiseMoisOffert) : (allowEmptyCart ? undefined : baseSp.sp_remise_mois_offert),
+    sp_remise_mois_offert: isBureautiqueCartContext(catalogue, donneesExtraites, cart.lines)
+      ? undefined
+      : cart.remiseMoisOffert > 0 || cart.remiseMoisOffertCalculee != null
+        ? formatEuro(cart.remiseMoisOffert)
+        : (allowEmptyCart ? undefined : baseSp.sp_remise_mois_offert),
     sp_total_remise: remiseBreakdown.total > 0.005 ? formatEuro(-remiseBreakdown.total) : (allowEmptyCart ? undefined : baseSp.sp_total_remise),
     sp_remise_fixe: remiseBreakdown.fixe > 0.005 ? formatEuro(-remiseBreakdown.fixe) : (allowEmptyCart ? undefined : baseSp.sp_remise_fixe),
     sp_remise_mobile: remiseBreakdown.mobile > 0.005 ? formatEuro(-remiseBreakdown.mobile) : (allowEmptyCart ? undefined : baseSp.sp_remise_mobile),
@@ -580,7 +744,7 @@ export function repairSpCompletesFromQuestionnaire(
       sp_duree_mois: cart.loyer.duree_mois,
       sp_trimestres: cart.loyer.trimestres,
       sp_duree_trimestres: String(cart.loyer.trimestres),
-      sp_mois_offerts: cart.loyer.mois_offerts,
+      sp_mois_offerts: isBureautiqueCartContext(catalogue, donneesExtraites, cart.lines) ? undefined : cart.loyer.mois_offerts,
     } : {}),
   };
 

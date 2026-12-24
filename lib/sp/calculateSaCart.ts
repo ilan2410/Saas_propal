@@ -109,12 +109,14 @@ export function normalizeSaAmountsToHT(situationActuelle: unknown): Record<strin
     'tarif_net_mensuel',
     'tarif_brut_mensuel',
     'remise_mensuelle',
+    'tarif_mensuel',
     'tarif',
   ]);
   sa.locations = normalizeItemsToHT(sa.locations, [
     'loyer_net_mensuel',
     'loyer_brut_mensuel',
     'remise_mensuelle',
+    'loyer_mensuel',
     'tarif',
   ]);
   sa.lignes = normalizeItemsToHT(sa.lignes, [
@@ -183,8 +185,9 @@ function calculerPrixMensuel(
   quantite: number,
   netKey: string,
   brutKey: string,
+  fallbackKey?: string,
 ): Pick<SaCartLine, 'montant' | 'remise'> {
-  const net = parseSaAmount(item[netKey]);
+  const net = parseSaAmount(item[netKey]) ?? (fallbackKey ? parseSaAmount(item[fallbackKey]) : undefined);
   const brut = parseSaAmount(item[brutKey]);
   const remiseDeclaree = Math.abs(toNumber(item.remise_mensuelle));
   if (estLigneDeRemise(item, libelle, net ?? brut ?? 0)) {
@@ -266,13 +269,16 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   const locationKeys = new Set<string>();
   const locationLibellesByMontant = new Map<string, Set<string>>();
   let locationsTotal = 0;
-  const locs = Array.isArray(sa.locations) ? sa.locations : [];
+  const rawLocs = Array.isArray(sa.locations) && sa.locations.length > 0
+    ? sa.locations
+    : Array.isArray(root.locations) ? root.locations : [];
+  const locs = rawLocs;
   for (const raw of locs) {
     if (!isRecord(raw)) continue;
     const quantite = pickQuantite(raw);
     const libelle =
       getStr(raw, 'libelle') || getStr(raw, 'materiel') || getStr(raw, 'libelle_contrat') || 'Location';
-    const prix = calculerPrixMensuel(raw, libelle, quantite, 'loyer_net_mensuel', 'loyer_brut_mensuel');
+    const prix = calculerPrixMensuel(raw, libelle, quantite, 'loyer_net_mensuel', 'loyer_brut_mensuel', 'loyer_mensuel');
     const { montant } = prix;
     if (!montant && !prix.remise) continue;
     const operateur = getStr(raw, 'leaser') || getStr(raw, 'operateur');
@@ -293,14 +299,25 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
   // ── 2. Abonnements (source principale des récurrents mensuels) ────
   // Si présents, ils contiennent généralement aussi les lignes → on n'ajoute
   // pas les lignes en plus pour éviter les doublons.
+  // En bureautique (sans abonnements SA canoniques), on agrège `maintenance` + `options`.
   const seenAbo = new Set<string>();
   let abonnementsTotal = 0;
-  const abos = Array.isArray(sa.abonnements) ? sa.abonnements : [];
+  const rawAbos = Array.isArray(sa.abonnements) && sa.abonnements.length > 0
+    ? sa.abonnements
+    : [
+        ...(Array.isArray(sa.maintenance) ? sa.maintenance : Array.isArray(root.maintenance) ? root.maintenance : []).map((m) =>
+          isRecord(m) ? { ...m, libelle: getStr(m, 'libelle') || (getStr(m, 'materiel') ? `Maintenance ${getStr(m, 'materiel')}` : 'Maintenance') } : m
+        ),
+        ...(Array.isArray(sa.options) ? sa.options : Array.isArray(root.options) ? root.options : []).map((o) =>
+          isRecord(o) ? { ...o, libelle: getStr(o, 'libelle') || getStr(o, 'description') || getStr(o, 'type') || 'Option' } : o
+        ),
+      ];
+  const abos = rawAbos;
   for (const raw of abos) {
     if (!isRecord(raw)) continue;
     const quantite = pickQuantite(raw);
     const libelle = getStr(raw, 'libelle') || getStr(raw, 'libelle_contrat') || 'Abonnement';
-    const prix = calculerPrixMensuel(raw, libelle, quantite, 'tarif_net_mensuel', 'tarif_brut_mensuel');
+    const prix = calculerPrixMensuel(raw, libelle, quantite, 'tarif_net_mensuel', 'tarif_brut_mensuel', 'tarif_mensuel');
     const { montant } = prix;
     if (!montant && !prix.remise) continue;
     const operateur = getStr(raw, 'operateur');
@@ -412,6 +429,36 @@ export function calculateSaCartSummary(donneesExtraites: unknown): SaCartSummary
     chargesVariables += montant;
     const remise = montant < 0 && estLigneDeRemise(raw, libelle, montant) ? round2(-montant) : 0;
     details.push({ libelle, categorie: 'variable', operateur, montant: round2(montant), ...(remise && { remise }) });
+  }
+  if (!hasChargeLines) {
+    // Fallback bureautique : dépassements clics noir/couleur dans facturation_clics
+    const clicsRaw = Array.isArray(sa.facturation_clics)
+      ? sa.facturation_clics
+      : Array.isArray(root.facturation_clics) ? root.facturation_clics : [];
+    for (const raw of clicsRaw) {
+      if (!isRecord(raw)) continue;
+      const mat = getStr(raw, 'materiel');
+      const depNoir = toNumber(raw.depassement_noir);
+      const depCoul = toNumber(raw.depassement_couleur);
+      if (depNoir > 0) {
+        hasChargeLines = true;
+        chargesVariables += depNoir;
+        details.push({
+          libelle: mat ? `Dépassement copies N&B (${mat})` : 'Dépassement copies N&B',
+          categorie: 'variable',
+          montant: round2(depNoir),
+        });
+      }
+      if (depCoul > 0) {
+        hasChargeLines = true;
+        chargesVariables += depCoul;
+        details.push({
+          libelle: mat ? `Dépassement copies couleur (${mat})` : 'Dépassement copies couleur',
+          categorie: 'variable',
+          montant: round2(depCoul),
+        });
+      }
+    }
   }
   if (!hasChargeLines) {
     // Pas de détail ligne à ligne : on retombe sur le total agrégé extrait.

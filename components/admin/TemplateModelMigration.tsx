@@ -4,9 +4,15 @@ import { useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL } from '@/lib/ai/claude-models';
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, SA_EXTRACTION_MODELS } from '@/lib/ai/claude-models';
 
-type Apercu = { target: string; total: number; parModele: Record<string, number> };
+type Apercu = {
+  target: string;
+  includeDeepSeek: boolean;
+  total: number;
+  parModele: Record<string, number>;
+  deepSeekConserves: number;
+};
 
 /**
  * Bascule de tous les templates vers un modèle Claude. Deux temps : l'aperçu
@@ -14,20 +20,23 @@ type Apercu = { target: string; total: number; parModele: Record<string, number>
  */
 export function TemplateModelMigration() {
   const [target, setTarget] = useState<string>(DEFAULT_CLAUDE_MODEL);
+  const [includeDeepSeek, setIncludeDeepSeek] = useState(false);
   const [apercu, setApercu] = useState<Apercu | null>(null);
   const [chargement, setChargement] = useState(false);
   const [application, setApplication] = useState(false);
 
-  const label = (value: string) => CLAUDE_MODELS.find((m) => m.value === value)?.label ?? value;
+  const label = (value: string) => SA_EXTRACTION_MODELS.find((m) => m.value === value)?.label ?? value;
 
   const previsualiser = async () => {
     setChargement(true);
     try {
-      const response = await fetch(`/api/admin/templates/migrate-model?target=${encodeURIComponent(target)}`);
+      const response = await fetch(`/api/admin/templates/migrate-model?target=${encodeURIComponent(target)}&includeDeepSeek=${includeDeepSeek}`);
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Aperçu impossible');
       if (data.total === 0) {
-        toast.success('Tous les templates utilisent déjà ce modèle.');
+        toast.success(data.deepSeekConserves > 0
+          ? `Rien à basculer : seuls les ${data.deepSeekConserves} template(s) DeepSeek, conservés, utilisent un autre modèle.`
+          : 'Tous les templates utilisent déjà ce modèle.');
         return;
       }
       setApercu(data as Apercu);
@@ -45,10 +54,10 @@ export function TemplateModelMigration() {
       const response = await fetch('/api/admin/templates/migrate-model', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: apercu.target, confirm: true }),
+        body: JSON.stringify({ target: apercu.target, includeDeepSeek: apercu.includeDeepSeek, confirm: true }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Bascule impossible');
+      if (!response.ok) throw new Error([data.error || 'Bascule impossible', data.details].filter(Boolean).join(' : '));
       toast.success(`${data.modifies} template(s) basculé(s) vers ${label(apercu.target)}.`);
       setApercu(null);
     } catch (error) {
@@ -80,6 +89,15 @@ export function TemplateModelMigration() {
           {chargement ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           Basculer tous les templates
         </Button>
+        <label className="flex w-full items-center gap-2 text-sm text-gray-700">
+          <input
+            type="checkbox"
+            checked={includeDeepSeek}
+            onChange={(e) => setIncludeDeepSeek(e.target.checked)}
+            className="h-4 w-4 rounded border-gray-300"
+          />
+          Basculer aussi les templates DeepSeek (conservés par défaut)
+        </label>
       </div>
 
       {apercu && (
@@ -93,6 +111,11 @@ export function TemplateModelMigration() {
                 <li key={modele}>{n} × {modele === '(non renseigné)' ? modele : label(modele)}</li>
               ))}
             </ul>
+            {apercu.deepSeekConserves > 0 && (
+              <p className="text-sm text-gray-600">
+                {apercu.deepSeekConserves} template(s) DeepSeek ne seront pas modifiés.
+              </p>
+            )}
             <p className="text-sm text-gray-600">
               Le réglage d&apos;effort de chaque template est conservé. Les extractions suivantes
               utiliseront ce modèle, dont le comportement et le coût peuvent différer.

@@ -22,6 +22,7 @@ export interface GenerateOptions {
     file_url: string;
     file_config: unknown;
     champs_actifs: string[];
+    secteur?: 'telephonie' | 'bureautique';
   };
   donnees: UnknownRecord;
   organization_id: string;
@@ -82,6 +83,7 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
   const saData = buildSaWordData(baseData, {
     categoriesOrder: options.sa_categories_order,
     remisesMode: options.sa_remises_mode,
+    secteur: template.secteur,
   });
   // Variables + tableaux SP (incluant les tableaux fusionnés configurés).
   const spCompletes = (options.suggestions_sp_completes ?? null) as SuggestionsSpCompletes | null;
@@ -92,6 +94,7 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
     remisesMode: options.sp_remises_mode,
     productOrders: wordCfg.sp_table_product_orders,
     loyerLabel: wordCfg.sp_libelles?.loyer_mensuel?.label,
+    bureautiqueLibelles: template.secteur === 'bureautique' ? wordCfg.sp_libelles ?? {} : undefined,
   });
   // Clauses conditionnelles rendues : { sp_clause_<cle>: "texte" }.
   const clausesData = options.sp_clauses_rendered ?? {};

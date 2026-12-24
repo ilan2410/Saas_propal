@@ -1,6 +1,7 @@
 import { DEFAULT_PROMPT } from '@/lib/templates/default-prompt';
 import { BUREAUTIQUE_DEFAULT_PROMPT } from '@/lib/templates/bureautique-prompt';
 import { withRequiredTemplateFields } from '@/lib/templates/required-fields';
+import { avecModeDirectParDefaut } from '@/lib/templates/modeDirect';
 import { CLIENT_TEMPLATE_COLUMNS, clientFileConfig, clientTemplate } from '@/lib/security/client-data';
 import { organizationStoragePath } from '@/lib/security/storage-access';
 import { NextRequest, NextResponse } from 'next/server';
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
         (typeof body.file_name === 'string' && body.file_name) || nom || 'template',
       file_size_mb: typeof body.file_size_mb === 'number' ? body.file_size_mb : null,
       champs_actifs: champsActifs,
-      file_config: fileConfig,
+      file_config: avecModeDirectParDefaut(fileConfig),
       statut: 'brouillon',
       claude_model: DEFAULT_CLAUDE_MODEL,
     };

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PizZip from 'pizzip';
 import { generatePropositionFile } from './index';
+import { renderWordProposition } from './word-proposition';
 import type { SuggestionsSpCompletes } from '@/types';
 
 const upload = vi.fn().mockResolvedValue({ error: null });
@@ -33,6 +34,26 @@ afterEach(() => {
 });
 
 describe('generatePropositionFile Word', () => {
+  it.each([
+    [' Location du parc A4 ', 'Location du parc A4'],
+    ['  ', 'Loyer trimestriel'],
+  ])('reprend le libellé trimestriel bureautique "%s" dans la synthèse avec remises', async (label, expected) => {
+    const docx = makeDocx('{{#sp_synthese_categories_avec_remises}}{{designation}} {{prix_trimestriel_ht}}{{/sp_synthese_categories_avec_remises}}');
+    const result = await renderWordProposition(Uint8Array.from(docx).buffer, {
+      template: {
+        id: 'word', secteur: 'bureautique', file_type: 'word', file_url: '', champs_actifs: [],
+        file_config: { sp_libelles: { loyer_trimestriel: { label }, loyer_mensuel: { label: 'Montant par mois' } } },
+      },
+      donnees: {}, organization_id: 'org-1', proposition_id: 'prop-1',
+      suggestions_sp_completes: {
+        sp_loyer_mensuel: '83,00 €', sp_loyer_trimestriel: '249,00 €',
+      } as SuggestionsSpCompletes,
+    });
+    const xml = new PizZip(result).file('word/document.xml')!.asText();
+    expect(xml).toContain(expected + ' 249,00');
+    expect(xml).not.toContain('Montant par mois');
+  });
+
   it('rend la synthèse SP avec sa ligne Remises pour une ancienne proposition', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://storage.example.test');
     const docx = makeDocx('{{#sp_synthese_categories_avec_remises}}{{designation}} {{prix_mensuel_ht}} | {{/sp_synthese_categories_avec_remises}}{{sp_total_mensuel_final}}');

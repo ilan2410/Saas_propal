@@ -3,6 +3,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { ensureChampsActifsPlaceholder } from '@/lib/utils/prompt';
 import { withRequiredTemplateFields } from '@/lib/templates/required-fields';
+import { conserverModeDirect } from '@/lib/templates/modeDirect';
 
 export async function PATCH(
   request: NextRequest,
@@ -50,7 +51,11 @@ export async function PATCH(
       }
       updateData.champs_actifs = withRequiredTemplateFields(current.secteur ?? 'telephonie', body.champs_actifs);
     }
-    if (body.file_config !== undefined) updateData.file_config = body.file_config;
+    if (body.file_config !== undefined) {
+      const { data: current } = await supabase.from('proposition_templates')
+        .select('file_config').eq('id', id).single();
+      updateData.file_config = conserverModeDirect(body.file_config, current?.file_config);
+    }
     if (body.statut !== undefined) {
       if (!['brouillon', 'teste', 'actif'].includes(body.statut)) {
         return NextResponse.json({ error: 'Statut invalide' }, { status: 400 });

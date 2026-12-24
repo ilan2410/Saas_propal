@@ -27,6 +27,7 @@ import {
   DEFAULT_MULTIPLICATEUR_ANNEE_LISSEE,
 } from '@/lib/sp/calculLoyer';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { estEnModeDirect, tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 import { MARGE_FORMULE_DEFAUT, MARGE_OPERANDES, validerFormuleMarge } from '@/lib/sp/calculMargeAuto';
 import { resolveLibelle, SP_LIBELLES_DEFAUT } from '@/lib/sp/libelles';
 
@@ -42,15 +43,23 @@ function getWordTemplates(templates: PropositionTemplate[]) {
 function getLoyerConfig(template: PropositionTemplate | undefined): SpConfigLoyer {
   const cfg = template?.file_config as WordConfig | undefined;
   const saved = cfg?.sp_config_loyer?.baremes ? cfg.sp_config_loyer : DEFAULT_CONFIG_LOYER;
+  const isBureautique = template?.secteur === 'bureautique';
   return {
     ...saved,
     baremes: saved.baremes.map((bareme) => ({
       ...bareme,
-      taux_durees: bareme.taux_durees.map((taux) => ({ ...taux })),
+      taux_durees: bareme.taux_durees.map((taux) => ({
+        ...taux,
+        ...(isBureautique ? { mois_offerts: 0 } : {}),
+      })),
     })),
-    mois_offerts_actifs: saved.mois_offerts_actifs ?? true,
+    mois_offerts_actifs: isBureautique ? false : (saved.mois_offerts_actifs ?? true),
     formule: { ...DEFAULT_FORMULE_LOYER, ...saved.formule },
-    composantes_base: { ...DEFAULT_COMPOSANTES_BASE_LOYER, ...saved.composantes_base },
+    composantes_base: {
+      ...DEFAULT_COMPOSANTES_BASE_LOYER,
+      ...saved.composantes_base,
+      ...(isBureautique ? { mois_offerts: false } : {}),
+    },
     mode_total_mensuel: saved.mode_total_mensuel ?? 'tout_compris',
     widget_marge: {
       mode: saved.widget_marge?.mode ?? 'manuel',
@@ -71,6 +80,9 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
   const { products: catalogueProduits } = useSpCatalogue(templateId, adminOrgId);
 
   const selectedTemplate = wordTemplates.find((t) => t.id === templateId);
+  const [fetchedSecteur, setFetchedSecteur] = useState<string | undefined>(selectedTemplate?.secteur);
+  const effectiveSecteur = fetchedSecteur ?? selectedTemplate?.secteur;
+  const isBureautique = effectiveSecteur === 'bureautique';
   const [spLibelles, setSpLibelles] = useState<SpLibellesConfig | undefined>(
     (selectedTemplate?.file_config as WordConfig | undefined)?.sp_libelles,
   );
@@ -90,12 +102,19 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
         .sort((a, b) => a.ordre - b.ordre);
       setSpQuestions(qs);
       setSpLibelles((templateData.template?.file_config as WordConfig | undefined)?.sp_libelles);
+      if (typeof templateData.template?.secteur === 'string') {
+        setFetchedSecteur(templateData.template.secteur);
+        if (templateData.template.secteur === 'bureautique') {
+          setLoyerConfig(getLoyerConfig(templateData.template));
+        }
+      }
     }).catch(() => { /* silencieux */ });
   }, [templateId]);
 
   const handleTemplateChange = (id: string) => {
     setTemplateId(id);
     const tmpl = wordTemplates.find((t) => t.id === id);
+    setFetchedSecteur(tmpl?.secteur);
     setLoyerConfig(getLoyerConfig(tmpl));
     setSpLibelles((tmpl?.file_config as WordConfig | undefined)?.sp_libelles);
     setExpandedBaremes(new Set());
@@ -211,6 +230,10 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
     );
   }
 
+  // Sans questionnaire, la durée ne peut pas venir d'une réponse.
+  const modeDirect = estEnModeDirect(selectedTemplate);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
+  const dureeParQuestion = !modeDirect && (loyerConfig.duree_depends_question ?? false);
   const widgetMarge = loyerConfig.widget_marge;
   const formuleErreur = validerFormuleMarge(loyerConfig);
   const updateWidgetMarge = (patch: Partial<NonNullable<SpConfigLoyer['widget_marge']>>) =>
@@ -245,28 +268,30 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
           <p className="text-xs text-gray-500 mt-1">Elle détermine le taux et le nombre de trimestres appliqués par le barème.</p>
         </div>
 
-        <label className="flex items-start gap-3 text-sm text-gray-800 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={loyerConfig.duree_depends_question ?? false}
-            onChange={(e) =>
-              setLoyerConfig((prev) => ({
-                ...prev,
-                duree_depends_question: e.target.checked,
-              }))
-            }
-            className="mt-0.5"
-          />
-          <span>
-            Déterminer la durée depuis une question SP
-            <span className="block text-xs text-gray-500 font-normal mt-0.5">
-              La première durée en mois trouvée dans la réponse sera utilisée.
+        {!modeDirect && (
+          <label className="flex items-start gap-3 text-sm text-gray-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={loyerConfig.duree_depends_question ?? false}
+              onChange={(e) =>
+                setLoyerConfig((prev) => ({
+                  ...prev,
+                  duree_depends_question: e.target.checked,
+                }))
+              }
+              className="mt-0.5"
+            />
+            <span>
+              Déterminer la durée depuis une question SP
+              <span className="block text-xs text-gray-500 font-normal mt-0.5">
+                La première durée en mois trouvée dans la réponse sera utilisée.
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
 
-        <div className={`grid gap-4 ${loyerConfig.duree_depends_question ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
-          {loyerConfig.duree_depends_question && (
+        <div className={`grid gap-4 ${dureeParQuestion ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
+          {dureeParQuestion && (
             <label className="space-y-1 text-xs text-gray-600">
               <span className="block">Question SP</span>
               <select
@@ -291,7 +316,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
 
           <label className="space-y-1 text-xs text-gray-600">
             <span className="block">
-              {loyerConfig.duree_depends_question ? 'Durée de secours' : 'Durée du contrat'}
+              {dureeParQuestion ? 'Durée de secours' : 'Durée du contrat'}
             </span>
             <span className="flex items-center gap-2">
               <input
@@ -309,7 +334,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
               />
               <span className="text-sm text-gray-500">mois</span>
             </span>
-            {loyerConfig.duree_depends_question && (
+            {dureeParQuestion && (
               <span className="block text-xs text-gray-500">Utilisée si la question n’a pas de réponse exploitable.</span>
             )}
           </label>
@@ -367,7 +392,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
           <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Montant année lissée</h4>
           <p className="text-xs text-gray-500 mt-1">
             Montant année lissée = total mensuel des abonnements × multiplicateur. La ligne s&apos;affiche
-            dans le panier une fois activée dans Questions SP → Libellés.
+            dans le panier une fois activée dans {sansQuestions ? 'SP situation proposée' : 'Questions SP'} → Libellés.
           </p>
         </div>
         <label className="space-y-1 text-xs text-gray-600 block max-w-[10rem]">
@@ -411,26 +436,28 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
           <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Base financée</h4>
           <p className="text-xs text-gray-500 mt-1">Cochez chaque composante à inclure dans la base utilisée par la formule.</p>
         </div>
-        <label className="flex items-start gap-2 text-sm text-gray-800 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={loyerConfig.mois_offerts_actifs ?? true}
-            onChange={(e) => setLoyerConfig((prev) => ({ ...prev, mois_offerts_actifs: e.target.checked }))}
-            className="mt-0.5"
-          />
-          <span>
-            Inclure le financement des mois offerts
-            <span className="block text-xs text-gray-500 mt-0.5">Les valeurs restent enregistrées dans les barèmes lorsque cette option est désactivée.</span>
-          </span>
-        </label>
+        {!isBureautique && (
+          <label className="flex items-start gap-2 text-sm text-gray-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={loyerConfig.mois_offerts_actifs ?? true}
+              onChange={(e) => setLoyerConfig((prev) => ({ ...prev, mois_offerts_actifs: e.target.checked }))}
+              className="mt-0.5"
+            />
+            <span>
+              Inclure le financement des mois offerts
+              <span className="block text-xs text-gray-500 mt-0.5">Les valeurs restent enregistrées dans les barèmes lorsque cette option est désactivée.</span>
+            </span>
+          </label>
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           {([
-            ['materiel', 'Matériel'],
+            ['materiel', isBureautique ? 'Copieurs' : 'Matériel'],
             ['cadeaux', 'Cadeaux'],
-            ['installations', 'Installations'],
+            ['installations', isBureautique ? 'Options' : 'Installations'],
             ['fas', 'Frais d’accès au service (FAS)'],
             ['autres_ponctuels', 'Autres éléments ponctuels'],
-            ['indemnites', 'Indemnités de résiliation'],
+            ['indemnites', 'Indemnités de résiliation / Rachat'],
             ['marge', 'Marge'],
             ['annee_lissee', 'Montant année lissée'],
           ] as const).map(([key, label]) => (
@@ -485,10 +512,12 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
                     </select>
                   )}
                   <select value={key} onChange={(e) => updateOperande(index, e.target.value as SpMargeOperande)} aria-label={`Champ ${index + 1}`} className="h-9 max-w-60 rounded border border-gray-300 bg-white px-2 text-sm">
-                    {MARGE_OPERANDES.map((field) => (
+                    {MARGE_OPERANDES.filter(
+                      (field) => !(isBureautique && field === 'remise_mois_offert'),
+                    ).map((field) => (
                       <option key={field} value={field}>
-                        {resolveLibelle(spLibelles, field)}
-                        {' — '}{SP_LIBELLES_DEFAUT[field]}
+                        {resolveLibelle(spLibelles, field, effectiveSecteur)}
+                        {' — '}{resolveLibelle(undefined, field, effectiveSecteur)}
                       </option>
                     ))}
                   </select>
@@ -509,6 +538,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
         {loyerConfig.baremes
           .slice()
           .sort((a, b) => a.ordre - b.ordre)
+          .filter((_, index) => !isBureautique || index === 0)
           .map((bareme, index) => {
             const isBaremeFinancement = index === 0;
             const isOpen = expandedBaremes.has(bareme.id);
@@ -528,50 +558,60 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
                     placeholder="Nom du barème"
                   />
                   {isBaremeFinancement && <span className="shrink-0 text-xs text-gray-600">Financement</span>}
-                  <span className="text-xs text-gray-400 shrink-0">
-                    {bareme.groupes_conditions?.length
-                      ? `${bareme.groupes_conditions.length} condition(s)`
-                      : 'Sans condition'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); removeBareme(bareme.id); }}
-                    className="p-1 text-gray-400 hover:text-red-500 rounded"
-                    title="Supprimer ce barème"
-                    disabled={loyerConfig.baremes.length <= 1}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!isBureautique && (
+                    <span className="text-xs text-gray-400 shrink-0">
+                      {bareme.groupes_conditions?.length
+                        ? `${bareme.groupes_conditions.length} condition(s)`
+                        : 'Sans condition'}
+                    </span>
+                  )}
+                  {!isBureautique && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); removeBareme(bareme.id); }}
+                      className="p-1 text-gray-400 hover:text-red-500 rounded"
+                      title="Supprimer ce barème"
+                      disabled={loyerConfig.baremes.length <= 1}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Contenu dépliable */}
                 {isOpen && (
                   <div className="p-4 space-y-5 border-t border-gray-200">
-                    {/* Conditions de déclenchement */}
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">
-                        Conditions des mois offerts
-                      </h4>
-                      <p className="text-xs text-gray-500 mb-3">
-                        Ces conditions déterminent le nombre de mois offerts. Pour la durée choisie, le premier barème sans condition sert de secours.
-                      </p>
-                      <SpConditionEditor
-                        modeDirect={(selectedTemplate?.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif}
-                        groupes={bareme.groupes_conditions ?? []}
-                        logiqueRacine={bareme.logique_declencheur ?? 'ET'}
-                        onChange={(groupes: SpGroupeConditions[], logique: SpConditionLogique) =>
-                          updateBareme(bareme.id, { groupes_conditions: groupes, logique_declencheur: logique })
-                        }
-                        otherQuestions={spQuestions}
-                        catalogueProduits={catalogueProduits}
-                      />
-                    </div>
+                    {/* Conditions de déclenchement (mois offerts : téléphonie uniquement) */}
+                    {!isBureautique && (
+                      <div>
+                        <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">
+                          Conditions des mois offerts
+                        </h4>
+                        <p className="text-xs text-gray-500 mb-3">
+                          Ces conditions déterminent le nombre de mois offerts. Pour la durée choisie, le premier barème sans condition sert de secours.
+                        </p>
+                        <SpConditionEditor
+                          modeDirect={(selectedTemplate?.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif}
+                          groupes={bareme.groupes_conditions ?? []}
+                          logiqueRacine={bareme.logique_declencheur ?? 'ET'}
+                          onChange={(groupes: SpGroupeConditions[], logique: SpConditionLogique) =>
+                            updateBareme(bareme.id, { groupes_conditions: groupes, logique_declencheur: logique })
+                          }
+                          otherQuestions={spQuestions}
+                          catalogueProduits={catalogueProduits}
+                        />
+                      </div>
+                    )}
 
                     {/* Taux par durée */}
                     <div>
                       <div className="flex items-center justify-between mb-2">
                         <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
-                          {isBaremeFinancement ? 'Financement et mois offerts par durée' : 'Mois offerts par durée'}
+                          {isBureautique
+                            ? 'Financement par durée'
+                            : isBaremeFinancement
+                              ? 'Financement et mois offerts par durée'
+                              : 'Mois offerts par durée'}
                         </h4>
                         <button
                           type="button"
@@ -587,7 +627,9 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
                             <tr className="text-left text-xs text-gray-500 border-b">
                               <th className="pb-2 pr-2 font-medium">Durée (mois)</th>
                               <th className="pb-2 pr-2 font-medium">Taux loyer</th>
-                              <th className="pb-2 pr-2 font-medium">Mois offerts</th>
+                              {!isBureautique && (
+                                <th className="pb-2 pr-2 font-medium">Mois offerts</th>
+                              )}
                               <th className="pb-2 pr-2 font-medium">Trimestres</th>
                               <th className="pb-2 w-8"></th>
                             </tr>
@@ -613,14 +655,16 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
                                     className="w-24 px-2 py-1 border border-gray-300 rounded text-sm font-mono disabled:bg-gray-100 disabled:text-gray-500"
                                   />
                                 </td>
-                                <td className="py-1.5 pr-2">
-                                  <input
-                                    type="number"
-                                    value={td.mois_offerts}
-                                    onChange={(e) => updateTauxDuree(bareme.id, tdIdx, 'mois_offerts', Number(e.target.value) || 0)}
-                                    className="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
-                                  />
-                                </td>
+                                {!isBureautique && (
+                                  <td className="py-1.5 pr-2">
+                                    <input
+                                      type="number"
+                                      value={td.mois_offerts}
+                                      onChange={(e) => updateTauxDuree(bareme.id, tdIdx, 'mois_offerts', Number(e.target.value) || 0)}
+                                      className="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
+                                    />
+                                  </td>
+                                )}
                                 <td className="py-1.5 pr-2">
                                   <input
                                     type="number"
@@ -654,9 +698,11 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
       </div>
 
       <div className="sticky bottom-0 z-10 -mx-1 flex items-center gap-3 border-t border-gray-200 bg-white/95 px-1 py-3 backdrop-blur">
-        <Button variant="outline" size="sm" onClick={addBareme} className="flex items-center gap-1.5">
-          <Plus className="w-4 h-4" /> Nouveau barème
-        </Button>
+        {!isBureautique && (
+          <Button variant="outline" size="sm" onClick={addBareme} className="flex items-center gap-1.5">
+            <Plus className="w-4 h-4" /> Nouveau barème
+          </Button>
+        )}
         <Button onClick={handleSave} disabled={isSaving}>
           {isSaving ? 'Sauvegarde...' : 'Enregistrer les modifications'}
         </Button>

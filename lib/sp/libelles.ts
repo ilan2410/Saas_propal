@@ -30,6 +30,7 @@ export const SP_LIBELLES_DEFAUT: Record<SpLibelleKey, string> = {
   loyer_mensuel: 'Mensuel',
   loyer_trimestriel: 'Trimestriel',
   montant_finance: 'Montant financé',
+  copies_mensuelles: 'Copies/mois',
 };
 
 /** Lignes masquées tant qu'elles ne sont pas activées explicitement. */
@@ -55,25 +56,72 @@ export const SP_LIBELLES_GROUPES: { titre: string; cles: SpLibelleKey[] }[] = [
       'montant_finance',
     ],
   },
+  { titre: 'Parc bureautique', cles: ['copies_mensuelles'] },
 ];
 
-export function resolveLibelle(config: SpLibellesConfig | undefined, key: SpLibelleKey): string {
+export const SP_LIBELLES_BUREAUTIQUE_DEFAUT: Partial<Record<SpLibelleKey, string>> = {
+  fixe: 'Location Copieurs',
+  mobile: 'Maintenance',
+  internet: 'Logiciels & Cloud',
+  autres_mensuels: 'Autres abonnements',
+  total_mensuel: 'Total maintenance & abonnements',
+  materiel: 'Copieurs',
+  installations: 'Options',
+  cadeaux: 'Cadeaux',
+  fas: 'Frais de dossier / FAS',
+  autres_ponctuels: 'Autres frais ponctuels',
+  total_ponctuel: 'Total copieurs & options',
+  loyer_total_ponctuel: 'Total copieurs & options',
+  indemnites: 'Rachat de contrat',
+  marge: 'Marge',
+  base_loyer: 'Base loyer',
+  loyer_mensuel: 'Loyer mensuel',
+  loyer_trimestriel: 'Loyer trimestriel',
+  montant_annee_lissee: 'Montant année lissée',
+  montant_finance: 'Montant financé',
+  copies_mensuelles: 'Copies/mois',
+};
+
+export function resolveLibelle(
+  config: SpLibellesConfig | undefined,
+  key: SpLibelleKey,
+  secteur?: string,
+): string {
   const custom = config?.[key]?.label?.trim();
-  return custom || SP_LIBELLES_DEFAUT[key];
+  if (custom) {
+    if (secteur === 'bureautique' && key === 'mobile' && custom === 'Maintenance & Clics') {
+      return 'Maintenance';
+    }
+    if (secteur === 'bureautique' && key === 'materiel' && custom === 'Copieurs & Options') {
+      return 'Copieurs';
+    }
+    return custom;
+  }
+  if (secteur === 'bureautique' && SP_LIBELLES_BUREAUTIQUE_DEFAUT[key]) {
+    return SP_LIBELLES_BUREAUTIQUE_DEFAUT[key]!;
+  }
+  return SP_LIBELLES_DEFAUT[key];
 }
 
-export function isLibelleVisible(config: SpLibellesConfig | undefined, key: SpLibelleKey): boolean {
+export function isLibelleVisible(
+  config: SpLibellesConfig | undefined,
+  key: SpLibelleKey,
+  secteur?: string,
+): boolean {
+  if (secteur === 'bureautique' && key === 'remise_mois_offert') return false;
   return config?.[key]?.visible ?? !MASQUE_PAR_DEFAUT.has(key);
 }
 
 /** Ne conserve que les libellés et visibilités qui diffèrent des valeurs par défaut. */
-export function compacterLibelles(config: SpLibellesConfig): SpLibellesConfig {
+export function compacterLibelles(config: SpLibellesConfig, secteur?: string): SpLibellesConfig {
   const out: SpLibellesConfig = {};
   for (const key of Object.keys(SP_LIBELLES_DEFAUT) as SpLibelleKey[]) {
+    if (secteur === 'bureautique' && key === 'remise_mois_offert') continue;
     const label = config[key]?.label?.trim();
-    const customLabel = label && label !== SP_LIBELLES_DEFAUT[key] ? label : undefined;
-    const visible = isLibelleVisible(config, key);
-    const defaultVisible = isLibelleVisible(undefined, key);
+    const defaultLabel = resolveLibelle(undefined, key, secteur);
+    const customLabel = label && label !== defaultLabel ? label : undefined;
+    const visible = isLibelleVisible(config, key, secteur);
+    const defaultVisible = isLibelleVisible(undefined, key, secteur);
     if (!customLabel && visible === defaultVisible) continue;
     out[key] = {
       ...(customLabel ? { label: customLabel } : {}),

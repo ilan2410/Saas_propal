@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogueCategorie, CatalogueProduit, SpConfigRemises, SpGroupeConditions, SpQuestion, SuggestionsSpCompletes } from '@/types';
-import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID, DUREE_SP_QUESTION_ID, MOIS_OFFERTS_SP_QUESTION_ID } from './calculateCart';
+import { calculateCartSummary, DIRECT_REMISE_PRODUITS_QUESTION_ID, DUREE_SP_QUESTION_ID, estimateSaMonthlyCopies, MOIS_OFFERTS_SP_QUESTION_ID } from './calculateCart';
 import { evaluateGroupes } from './evaluateConditions';
 import { evaluateObjectifsForRender } from './evaluateObjectifs';
 import { renderClauses } from './renderClauses';
@@ -826,5 +826,178 @@ describe('remises produits par template', () => {
 
     expect(eligibles).toHaveLength(1);
     expect(eligibles[0]?.id).toBe(produit.id);
+  });
+});
+
+describe('calculateCartSummary — secteur bureautique', () => {
+  it('désactive toute notion de mois offerts et attache les specs copies uniquement aux copieurs', () => {
+    const copieur: CatalogueProduit = {
+      ...product('cop-1', 'Ricoh IM C3010', 'copieur', 'unique', 3490),
+      secteur_catalogue: 'bureautique',
+      caracteristiques: {
+        format: 'A3',
+        prix_clic_nb: '0,006 €',
+        prix_clic_couleur: '0,06 €',
+        volume_inclus_nb: '99 999', // doit être ignoré côté catalogue
+      },
+    };
+    const optionMat: CatalogueProduit = {
+      ...product('opt-1', 'Bac papier supplémentaire', 'equipement', 'unique', 400),
+      secteur_catalogue: 'bureautique',
+      caracteristiques: {
+        prix_clic_nb: '0,006 €',
+      },
+    };
+    const maintenance: CatalogueProduit = {
+      ...product('mnt-1', 'Forfait Maintenance', 'maintenance', 'mensuel', 24),
+      secteur_catalogue: 'bureautique',
+    };
+
+    const reponses = [
+      { question_id: 'manual_1', valeur: copieur.id },
+      {
+        question_id: 'bureautique_manual_1',
+        valeur: JSON.stringify({ [copieur.id]: { volume_inclus_nb: '20 200' } }),
+      },
+      { question_id: 'manual_2', valeur: optionMat.id },
+      { question_id: 'manual_3', valeur: maintenance.id },
+    ];
+
+    const summary = calculateCartSummary(
+      reponses,
+      [],
+      [copieur, optionMat, maintenance],
+      {},
+      DEFAULT_CONFIG_LOYER,
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(summary.remiseMoisOffert).toBe(0);
+    expect(summary.loyer?.mois_offerts).toBe(0);
+    expect(summary.materiel).toBeCloseTo(3490 + 121.2);
+    expect(summary.installations).toBe(400);
+    expect(summary.baseLoyer).toBeCloseTo(3490 + 121.2 + 400);
+
+    const copLine = summary.lines.find((l) => l.produitId === copieur.id);
+    const optLine = summary.lines.find((l) => l.produitId === optionMat.id);
+    const mntLine = summary.lines.find((l) => l.produitId === maintenance.id);
+
+    expect(copLine?.copiesCost).toBeCloseTo(121.2);
+    expect(copLine?.bureautiqueSpecs).toEqual({
+      format: 'A3',
+      prix_clic_nb: '0,006 €',
+      prix_clic_couleur: '0,06 €',
+      volume_inclus_nb: '20 200',
+    });
+    expect(optLine?.bureautiqueSpecs).toBeUndefined();
+    expect(optLine?.copiesCost).toBeUndefined();
+    expect(mntLine?.bureautiqueSpecs).toBeUndefined();
+  });
+});
+
+describe('estimateSaMonthlyCopies', () => {
+  it('retourne null sans relevés compteurs', () => {
+    expect(estimateSaMonthlyCopies({})).toBeNull();
+    expect(estimateSaMonthlyCopies(null)).toBeNull();
+    expect(estimateSaMonthlyCopies({ releves_compteurs: [] })).toBeNull();
+  });
+
+  it('somme les volumes mensuels extraits par machine (racine ou situation_actuelle)', () => {
+    const estimate = estimateSaMonthlyCopies({
+      materiels: [
+        { marque: 'RICOH', modele: 'MP C3004SP', numero_serie: 'G696M531961' },
+      ],
+      situation_actuelle: {
+        releves_compteurs: [
+          { materiel: 'G696M531961', date_releve: '01/12/2026', compteur_noir: 42000, compteur_couleur: 8000, volume_mensuel_noir: 1000, volume_mensuel_couleur: 200 },
+        ],
+      },
+      releves_compteurs: [
+        { materiel: 'Kyocera B', date_releve: '01/12/2026', compteur_noir: 9000, volume_mensuel_noir: '500' },
+      ],
+    });
+    expect(estimate).toEqual({
+      noir: 1500,
+      couleur: 200,
+      total: 1700,
+      machines: [
+        { materiel: 'Kyocera B', noir: 500, couleur: 0, total: 500 },
+        { materiel: 'RICOH MP C3004SP', noir: 1000, couleur: 200, total: 1200 },
+      ],
+    });
+  });
+
+  it('retient le relevé le plus récent quand plusieurs relevés portent un volume', () => {
+    const estimate = estimateSaMonthlyCopies({
+      releves_compteurs: [
+        { materiel: 'Ricoh A', date_releve: '01/01/2026', volume_mensuel_noir: 800 },
+        { materiel: 'Ricoh A', date_releve: '01/07/2026', volume_mensuel_noir: 950 },
+      ],
+    });
+    expect(estimate).toEqual({
+      noir: 950,
+      couleur: 0,
+      total: 950,
+      machines: [{ materiel: 'Ricoh A', noir: 950, couleur: 0, total: 950 }],
+    });
+  });
+
+  it('retient le volume d\'un relevé sans date quand le relevé daté n\'en a pas', () => {
+    // Nouveau relevé dont la date n'est pas imprimée sur la facture.
+    const estimate = estimateSaMonthlyCopies({
+      releves_compteurs: [
+        { materiel: 'IMC300', date_releve: '2025-01-18', compteur_noir: 13934, compteur_couleur: 3380, volume_mensuel_noir: 0, volume_mensuel_couleur: 0 },
+        { materiel: 'IMC300', date_releve: '', compteur_noir: 17472, compteur_couleur: 4162, volume_mensuel_noir: 1179, volume_mensuel_couleur: 261 },
+      ],
+    });
+    expect(estimate).toEqual({
+      noir: 1179,
+      couleur: 261,
+      total: 1440,
+      machines: [{ materiel: 'IMC300', noir: 1179, couleur: 261, total: 1440 }],
+    });
+  });
+
+  it('dérive le volume mensuel de deux relevés datés quand le modèle n\'a rien fourni', () => {
+    const estimate = estimateSaMonthlyCopies({
+      releves_compteurs: [
+        { materiel: 'Ricoh A', date_releve: '01/01/2026', compteur_noir: 10000, compteur_couleur: 2000 },
+        { materiel: 'Ricoh A', date_releve: '01/07/2026', compteur_noir: 16000, compteur_couleur: 3200 },
+      ],
+    });
+    // 181 jours ≈ 5,95 mois : 6000 pages N&B → ~1009/mois, 1200 couleur → ~202/mois
+    expect(estimate).toEqual({
+      noir: 1009,
+      couleur: 202,
+      total: 1211,
+      machines: [{ materiel: 'Ricoh A', noir: 1009, couleur: 202, total: 1211 }],
+    });
+  });
+
+  it('ne compte pas deux fois les relevés dupliqués entre racine et situation_actuelle', () => {
+    const releves = [
+      { materiel: 'Ricoh A', date_releve: '01/12/2026', compteur_noir: 42000, volume_mensuel_noir: 1000, volume_mensuel_couleur: 200 },
+    ];
+    const estimate = estimateSaMonthlyCopies({
+      releves_compteurs: releves,
+      situation_actuelle: { releves_compteurs: releves },
+    });
+    expect(estimate).toEqual({
+      noir: 1000,
+      couleur: 200,
+      total: 1200,
+      machines: [{ materiel: 'Ricoh A', noir: 1000, couleur: 200, total: 1200 }],
+    });
+  });
+
+  it('retourne null avec un seul relevé sans volume mensuel', () => {
+    const estimate = estimateSaMonthlyCopies({
+      releves_compteurs: [
+        { materiel: 'Ricoh A', date_releve: '01/07/2026', compteur_noir: 16000 },
+      ],
+    });
+    expect(estimate).toBeNull();
   });
 });

@@ -7,14 +7,39 @@ import { buildEditedSaData, isRecord } from '@/lib/sa/direct-confirmation';
 import { getSaEditableLines, prepareSaForEditing, type SaEditOp, type SaLinePatch, type SaSection } from '@/lib/sp/saCartEdit';
 import { calculateSaCartSummary, type SaCartSummary } from '@/lib/sp/calculateSaCart';
 import { formatEuro } from '@/lib/sp/calculLoyer';
+import { multiplyMonthlyForQuarter } from '@/lib/generators/word-data-utils';
 import { maskPhoneInput, normalizePhoneNumber } from '@/lib/utils/formatting';
 import type { SpConfigResiliation } from '@/types';
 
-const SECTION_STYLES: Record<SaSection, { label: string; defaultName: string; card: string; badge: string; dot: string; action: string }> = {
-  abonnement: { label: 'Abonnements', defaultName: 'Abonnement', card: 'border-blue-300 bg-blue-50/60', badge: 'bg-blue-100 text-blue-900', dot: 'bg-blue-600', action: 'text-blue-800' },
-  location: { label: 'Locations matériel', defaultName: 'Location', card: 'border-emerald-300 bg-emerald-50/60', badge: 'bg-emerald-100 text-emerald-900', dot: 'bg-emerald-600', action: 'text-emerald-800' },
-  variable: { label: 'Charges variables', defaultName: 'Charge variable', card: 'border-orange-300 bg-orange-50/60', badge: 'bg-orange-100 text-orange-900', dot: 'bg-orange-500', action: 'text-orange-800' },
-};
+function getSectionStyles(secteur?: string): Record<SaSection, { label: string; defaultName: string; card: string; badge: string; dot: string; action: string }> {
+  const isBureautique = secteur === 'bureautique';
+  return {
+    abonnement: {
+      label: isBureautique ? 'Maintenance & forfaits copies' : 'Abonnements',
+      defaultName: isBureautique ? 'Forfait maintenance' : 'Abonnement',
+      card: 'border-blue-300 bg-blue-50/60',
+      badge: 'bg-blue-100 text-blue-900',
+      dot: 'bg-blue-600',
+      action: 'text-blue-800',
+    },
+    location: {
+      label: isBureautique ? 'Locations matériel (Leasers)' : 'Locations matériel',
+      defaultName: 'Location',
+      card: 'border-emerald-300 bg-emerald-50/60',
+      badge: 'bg-emerald-100 text-emerald-900',
+      dot: 'bg-emerald-600',
+      action: 'text-emerald-800',
+    },
+    variable: {
+      label: isBureautique ? 'Dépassements copies & frais variables' : 'Charges variables',
+      defaultName: isBureautique ? 'Dépassement copies' : 'Charge variable',
+      card: 'border-orange-300 bg-orange-50/60',
+      badge: 'bg-orange-100 text-orange-900',
+      dot: 'bg-orange-500',
+      action: 'text-orange-800',
+    },
+  };
+}
 
 function getSectionTotal(summary: SaCartSummary, section: SaSection): number {
   if (section === 'location') return summary.locations;
@@ -24,13 +49,18 @@ function getSectionTotal(summary: SaCartSummary, section: SaSection): number {
     : Math.round((summary.lignesFixes + summary.lignesMobiles + summary.lignesInternet + summary.abonnements) * 100) / 100;
 }
 
-export function DirectSaEditor({ propositionId, data, resiliationConfig, referenceDate, onConfirmed }: {
+export function DirectSaEditor({ propositionId, data, resiliationConfig, referenceDate, secteur, onConfirmed }: {
   propositionId: string;
   data: Record<string, unknown>;
   resiliationConfig?: SpConfigResiliation;
   referenceDate?: string;
+  secteur?: string;
   onConfirmed: (data: Record<string, unknown>) => void;
 }) {
+  const effectiveSecteur = secteur
+    ?? (isRecord(data._sa_edit_context) && typeof data._sa_edit_context.secteur === 'string' ? data._sa_edit_context.secteur : undefined);
+  const isBureautique = effectiveSecteur === 'bureautique';
+  const sectionStyles = useMemo(() => getSectionStyles(effectiveSecteur), [effectiveSecteur]);
   const [operations, setOperations] = useState<SaEditOp[]>([]);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -74,6 +104,7 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
     ? Math.round((cents(monthlyIssue.actual)! - cents(monthlyIssue.expected)!) * 100) / 100 : 0;
   const [error, setError] = useState('');
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
+  const [periodMode, setPeriodMode] = useState<'mensuel' | 'trimestriel'>('mensuel');
   const initialSummary = useMemo(() => calculateSaCartSummary(data), [data]);
   const preview = useMemo(() => buildEditedSaData(data, operations, resiliationConfig, referenceDate),
     [data, operations, resiliationConfig, referenceDate]);
@@ -81,10 +112,13 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
   const summary = calculateSaCartSummary(preview);
   const totalChanged = Math.abs(summary.totalMensuel - initialSummary.totalMensuel) > 0.005;
   const edit = (id: string, field: keyof SaLinePatch, rawValue: string) => {
-    const value = field === 'numero' ? maskPhoneInput(rawValue) : rawValue;
+    const value = field === 'numero' && !isBureautique ? maskPhoneInput(rawValue) : rawValue;
     setDrafts(previous => ({ ...previous, [id]: { ...previous[id], [field]: value } }));
     const parsed = Number(value.replace(',', '.'));
-    const patch = field === 'montant' ? { montant: Number.isFinite(parsed) ? parsed : 0 }
+    const effectiveMontant = Number.isFinite(parsed)
+      ? (periodMode === 'trimestriel' ? Math.round((parsed / 3) * 100) / 100 : parsed)
+      : 0;
+    const patch = field === 'montant' ? { montant: effectiveMontant }
       : field === 'quantite' ? { quantite: Math.max(1, Math.round(Number(value)) || 1) }
       : { [field]: value };
     setOperations(previous => [...previous, { kind: 'update', id, patch }]);
@@ -127,7 +161,7 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
       </button>}
     </div>}
     <div aria-live="polite">
-      <SaResumeRenderer text={typeof preview.resume === 'string' ? preview.resume : ''} donneesExtraites={preview}
+      <SaResumeRenderer text={typeof preview.resume === 'string' ? preview.resume : ''} donneesExtraites={preview} secteur={effectiveSecteur}
         action={<button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
           className="whitespace-nowrap rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-900 hover:bg-indigo-50">
           Modifier la SA
@@ -142,12 +176,42 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
             <h3 id="sa-edit-title" className="text-lg font-semibold text-gray-900">Modifier la situation actuelle</h3>
             <p className="mt-1 text-sm text-gray-600">Corrigez, ajoutez ou supprimez des lignes. Le total se recalcule à chaque modification.</p>
           </div>
-          <button type="button" aria-label="Fermer" onClick={() => setOpen(false)}
-            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800">✕</button>
+          <div className="flex items-center gap-3">
+            {isBureautique && (
+              <div className="inline-flex rounded-lg bg-gray-100 p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrafts({});
+                    setPeriodMode('mensuel');
+                  }}
+                  className={`rounded-md px-2.5 py-1 transition-colors ${
+                    periodMode === 'mensuel' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  Saisie mensuelle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrafts({});
+                    setPeriodMode('trimestriel');
+                  }}
+                  className={`rounded-md px-2.5 py-1 transition-colors ${
+                    periodMode === 'trimestriel' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  Saisie trimestrielle
+                </button>
+              </div>
+            )}
+            <button type="button" aria-label="Fermer" onClick={() => setOpen(false)}
+              className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800">✕</button>
+          </div>
         </div>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {(['abonnement', 'location', 'variable'] as SaSection[]).map(section => {
-            const style = SECTION_STYLES[section];
+            const style = sectionStyles[section];
             const sectionLines = lines.filter(line => line.section === section);
             const sectionTotal = getSectionTotal(summary, section);
             const initialSectionTotal = getSectionTotal(initialSummary, section);
@@ -169,23 +233,31 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
                 const field = (key: keyof SaLinePatch, title: string, value: string | number) => <label className="block min-w-0 text-xs text-gray-600">
                   {title}
                   <input aria-label={`${title} — ${line.designation}`} className="mt-1 w-full rounded border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900"
-                    type={key === 'montant' || key === 'quantite' ? 'number' : key === 'numero' ? 'tel' : 'text'}
-                    placeholder={key === 'numero' ? '01 23 45 67 89' : undefined}
+                    type={key === 'montant' || key === 'quantite' ? 'number' : key === 'numero' && !isBureautique ? 'tel' : 'text'}
+                    placeholder={key === 'numero' ? (isBureautique ? 'N° série / Contrat' : '01 23 45 67 89') : undefined}
                     min={key === 'quantite' ? 1 : key === 'montant' ? -1e9 : undefined}
                     max={key === 'quantite' ? 1e6 : key === 'montant' ? 1e9 : undefined}
                     maxLength={key === 'designation' ? 2000 : key === 'numero' ? 100 : undefined}
                     step={key === 'quantite' ? 1 : key === 'montant' ? '0.01' : undefined}
                     value={drafts[line.id]?.[key] ?? value}
                     onChange={event => edit(line.id, key, event.target.value)}
-                    onBlur={key === 'numero' ? event => edit(line.id, 'numero', normalizePhoneNumber(event.target.value)) : undefined} />
+                    onBlur={key === 'numero' && !isBureautique ? event => edit(line.id, 'numero', normalizePhoneNumber(event.target.value)) : undefined} />
                 </label>;
+                const displayMontant = periodMode === 'trimestriel'
+                  ? multiplyMonthlyForQuarter(line.montant)
+                  : line.montant;
                 return <div key={line.id} className="space-y-2 rounded-lg bg-white p-3 shadow-sm">
                   <div className="grid gap-3 sm:grid-cols-2">
                     {field('designation', 'Désignation', line.designation)}
-                    {section !== 'variable' && field('numero', 'Numéro', line.numero)}
+                    {section !== 'variable' && field('numero', isBureautique ? 'N° de série / Contrat' : 'Numéro', line.numero)}
                     {section !== 'variable' && field('quantite', 'Quantité', line.quantite)}
-                    {field('montant', 'Prix mensuel unitaire HT', line.montant)}
+                    {field('montant', periodMode === 'trimestriel' ? 'Prix trimestriel unitaire HT' : 'Prix mensuel unitaire HT', displayMontant)}
                   </div>
+                  {isBureautique && periodMode === 'trimestriel' && (
+                    <p className="text-[11px] text-gray-500">
+                      Équivalent mensuel retenu : {formatEuro(line.montant)} HT / mois
+                    </p>
+                  )}
                   <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => {
                     setDrafts({});
                     setOperations(previous => [...previous, { kind: 'delete', id: line.id }]);
@@ -202,6 +274,11 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
           <div>
             <p aria-live="polite" className="text-sm font-semibold text-gray-900">
               Total mensuel SA : {formatEuro(summary.totalMensuel)} HT
+              {isBureautique && (
+                <span className="ml-2 text-xs font-medium text-indigo-700 tabular-nums">
+                  (Trimestriel : {formatEuro(multiplyMonthlyForQuarter(summary.totalMensuel))} HT)
+                </span>
+              )}
               {totalChanged && <span className="ml-2 text-xs font-medium text-emerald-700 tabular-nums">(initial : {formatEuro(initialSummary.totalMensuel)} HT)</span>}
             </p>
             <button type="button" className="text-xs text-gray-600 hover:underline" onClick={() => { setDrafts({}); setOperations([]); }}>Annuler toutes les corrections</button>

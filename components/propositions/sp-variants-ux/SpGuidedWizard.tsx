@@ -38,6 +38,7 @@ type GuidedStepId =
   | 'fixe'
   | 'internet'
   | 'materiel'
+  | 'options'
   | 'fas'
   | 'cadeaux'
   | 'remises'
@@ -55,7 +56,7 @@ interface GuidedStep {
 }
 
 /** Catégories produits parcourues par le mode guidé (ordre identique à la checklist du Résumé SP). */
-type ProductStepId = 'mobile' | 'fixe' | 'internet' | 'materiel' | 'cadeaux';
+type ProductStepId = 'mobile' | 'fixe' | 'internet' | 'materiel' | 'options' | 'cadeaux';
 
 const PRODUCT_STEP_UI: Record<
   ProductStepId,
@@ -95,7 +96,16 @@ const PRODUCT_STEP_UI: Record<
     unitLabel: 'location',
     numero: false,
     totalSuffix: '',
-    total: (c) => c.materielTotalFinal + c.installationsTotal + c.cart.autresPonctuels,
+    total: (c) =>
+      c.secteur === 'bureautique'
+        ? c.materielTotalFinal
+        : c.materielTotalFinal + c.installationsTotal + c.cart.autresPonctuels,
+  },
+  options: {
+    badge: 'bg-amber-50 text-amber-700',
+    numero: false,
+    totalSuffix: '',
+    total: (c) => c.installationsTotal + c.cart.autresPonctuels,
   },
   cadeaux: {
     badge: 'bg-pink-50 text-pink-700',
@@ -111,6 +121,7 @@ const ITEM_TO_STEP: Record<string, GuidedStepId> = {
   fixe: 'fixe',
   internet: 'internet',
   materiel: 'materiel',
+  options: 'options',
   fas: 'fas',
   cadeaux: 'cadeaux',
   remises: 'remises',
@@ -144,7 +155,7 @@ function GuidedProductCategory({
 }) {
   const ui = PRODUCT_STEP_UI[stepId];
   const lines: CartLine[] = ctrl.grouped[stepId];
-  const label = ctrl.lbl(stepId);
+  const label = stepId === 'options' ? ctrl.lbl('installations') : ctrl.lbl(stepId);
   const total = ui.total(ctrl);
 
   return (
@@ -162,7 +173,7 @@ function GuidedProductCategory({
             type="text"
             value={ctrl.fournisseurPropose}
             onChange={(e) => ctrl.handleFournisseurChange(e.target.value)}
-            placeholder="Ex : Orange, Bouygues Telecom, SFR…"
+            placeholder={ctrl.secteur === 'bureautique' ? 'Ex : Ricoh, Konica Minolta, Canon, Xerox…' : 'Ex : Orange, Bouygues Telecom, SFR…'}
             className="h-8 text-sm border border-slate-300 rounded px-2 w-full max-w-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>
@@ -221,8 +232,11 @@ function GuidedProductCategory({
                 usedNumeroDigits={ctrl.usedNumeroDigits}
                 onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
                 onUpdateNumero={
-                  ui.numero ? (num) => ctrl.handleUpdateNumero(line, num) : undefined
+                  ui.numero && ctrl.secteur !== 'bureautique'
+                    ? (num) => ctrl.handleUpdateNumero(line, num)
+                    : undefined
                 }
+                onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(line, patch)}
                 onDelete={() => ctrl.handleDeleteLine(line)}
               />
             ))
@@ -353,53 +367,77 @@ export function SpGuidedWizard({
   const steps = useMemo<GuidedStep[]>(() => {
     const list: GuidedStep[] = [];
     const item = (id: string) => ctrl.checklistItems.find((i) => i.id === id);
+    const isBureautique = ctrl.secteur === 'bureautique';
 
-    if (ctrl.visible('mobile')) {
-      list.push({
-        id: 'mobile',
-        label: ctrl.lbl('mobile'),
-        sublabel: 'Lignes mobiles',
-        item: item('mobile'),
-        saCats: ['mobile'],
-      });
+    const pushMaterielSteps = () => {
+      if (ctrl.hasFrameCategory('materiel')) {
+        list.push({
+          id: 'materiel',
+          label: ctrl.lbl('materiel'),
+          sublabel: isBureautique ? 'Copieurs & multifonctions' : 'Équipements & installations',
+          item: item('materiel'),
+          saCats: ['location'],
+        });
+      }
+      if (ctrl.hasFrameCategory('options')) {
+        list.push({
+          id: 'options',
+          label: ctrl.lbl('installations'),
+          sublabel: 'Options & équipements',
+          item: item('options'),
+          saCats: ['location'],
+        });
+      }
+      if (ctrl.hasFasFrame) {
+        list.push({
+          id: 'fas',
+          label: ctrl.lbl('fas'),
+          sublabel: "Frais d'accès au service",
+          item: item('fas'),
+          saCats: ['location'],
+        });
+      }
+    };
+
+    const pushTelecomSteps = () => {
+      if (ctrl.hasFrameCategory('mobile')) {
+        list.push({
+          id: 'mobile',
+          label: ctrl.lbl('mobile'),
+          sublabel: isBureautique ? 'Maintenance' : 'Lignes mobiles',
+          item: item('mobile'),
+          saCats: ['mobile'],
+        });
+      }
+      if (ctrl.hasFrameCategory('fixe')) {
+        list.push({
+          id: 'fixe',
+          label: ctrl.lbl('fixe'),
+          sublabel: isBureautique ? 'Locations copieurs' : 'Lignes fixes',
+          item: item('fixe'),
+          saCats: ['fixe'],
+        });
+      }
+      if (ctrl.hasFrameCategory('internet')) {
+        list.push({
+          id: 'internet',
+          label: ctrl.lbl('internet'),
+          sublabel: isBureautique ? 'Logiciels & Cloud' : 'Accès internet',
+          item: item('internet'),
+          saCats: ['internet'],
+        });
+      }
+    };
+
+    if (isBureautique) {
+      pushMaterielSteps();
+      pushTelecomSteps();
+    } else {
+      pushTelecomSteps();
+      pushMaterielSteps();
     }
-    if (ctrl.visible('fixe')) {
-      list.push({
-        id: 'fixe',
-        label: ctrl.lbl('fixe'),
-        sublabel: 'Lignes fixes',
-        item: item('fixe'),
-        saCats: ['fixe'],
-      });
-    }
-    if (ctrl.visible('internet')) {
-      list.push({
-        id: 'internet',
-        label: ctrl.lbl('internet'),
-        sublabel: 'Accès internet',
-        item: item('internet'),
-        saCats: ['internet'],
-      });
-    }
-    if (ctrl.visible('materiel')) {
-      list.push({
-        id: 'materiel',
-        label: ctrl.lbl('materiel'),
-        sublabel: 'Équipements & installations',
-        item: item('materiel'),
-        saCats: ['location'],
-      });
-    }
-    if (ctrl.visible('fas')) {
-      list.push({
-        id: 'fas',
-        label: ctrl.lbl('fas'),
-        sublabel: "Frais d'accès au service",
-        item: item('fas'),
-        saCats: ['location'],
-      });
-    }
-    if (ctrl.visible('cadeaux')) {
+
+    if (ctrl.hasFrameCategory('cadeaux')) {
       list.push({
         id: 'cadeaux',
         label: ctrl.lbl('cadeaux'),
@@ -409,13 +447,13 @@ export function SpGuidedWizard({
     }
     if (
       ctrl.visible('indemnites') ||
-      ctrl.visible('remise_mois_offert') ||
+      (!isBureautique && ctrl.visible('remise_mois_offert')) ||
       ctrl.eligibleDiscountProducts.length > 0
     ) {
       list.push({
         id: 'remises',
         label: 'Indemnités & remises',
-        sublabel: 'Rachat, mois offerts & remises opérateur',
+        sublabel: isBureautique ? 'Rachat & remises' : 'Rachat, mois offerts & remises opérateur',
         item: item('remises'),
       });
     }
@@ -445,7 +483,10 @@ export function SpGuidedWizard({
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    ctrl.secteur,
     ctrl.visible,
+    ctrl.hasFrameCategory,
+    ctrl.hasFasFrame,
     ctrl.lbl,
     ctrl.checklistItems,
     ctrl.eligibleDiscountProducts.length,
@@ -459,8 +500,8 @@ export function SpGuidedWizard({
   const isRecap = step.id === 'recap';
   const isLast = currentIdx === steps.length - 1;
 
-  const firstTelecomStepId = steps.find((s) =>
-    s.id === 'mobile' || s.id === 'fixe' || s.id === 'internet',
+  const firstProductStepId = steps.find((s) =>
+    s.id === 'materiel' || s.id === 'options' || s.id === 'mobile' || s.id === 'fixe' || s.id === 'internet',
   )?.id;
 
   const goTo = (idx: number) => {
@@ -505,13 +546,14 @@ export function SpGuidedWizard({
       case 'fixe':
       case 'internet':
       case 'materiel':
+      case 'options':
       case 'cadeaux':
         return (
           <GuidedProductCategory
             ctrl={ctrl}
             stepId={step.id}
             item={step.item}
-            showFournisseur={step.id === firstTelecomStepId}
+            showFournisseur={step.id === firstProductStepId}
           />
         );
       case 'fas':
@@ -520,7 +562,11 @@ export function SpGuidedWizard({
         return (
           <IndemnitesEtRemisesBlock
             ctrl={ctrl}
-            sections={['indemnites', 'mois_offerts', 'remises_operateur']}
+            sections={
+              ctrl.secteur === 'bureautique'
+                ? ['indemnites', 'remises_operateur']
+                : ['indemnites', 'mois_offerts', 'remises_operateur']
+            }
             title="Indemnités, rachat & remises"
             anchorId="guided-sec-remises"
           />

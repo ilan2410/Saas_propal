@@ -8,6 +8,7 @@ import { SpConditionEditor } from './SpConditionEditor';
 import { useSpCatalogue } from './useSpCatalogue';
 import { calculerPrixRemiseProduit, resolveRemiseProduit } from '@/lib/sp/evaluateDiscountRules';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 import type {
   CatalogueProduit,
   PropositionTemplate,
@@ -56,6 +57,7 @@ function formatPrice(value: number | null | undefined) {
 
 export function SpDiscountRulesManager({ templates, fallbackRules, adminOrgId }: Props) {
   const wordTemplates = templates.filter((template) => supportsSp(template.file_type));
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [templateId, setTemplateId] = useState(wordTemplates[0]?.id ?? '');
   const [config, setConfig] = useState<SpConfigRemises>(() => getConfig(wordTemplates[0], fallbackRules));
   const [savedConfigs, setSavedConfigs] = useState<Record<string, SpConfigRemises>>({});
@@ -245,7 +247,9 @@ export function SpDiscountRulesManager({ templates, fallbackRules, adminOrgId }:
         />
         <span>
           <span className="block text-sm font-medium text-gray-900">Activer les remises opérateurs pour ce template</span>
-          <span className="block text-xs text-gray-500 mt-0.5">Si cette option est désactivée, aucun tarif remisé ne sera proposé pendant le questionnaire.</span>
+          <span className="block text-xs text-gray-500 mt-0.5">{sansQuestions
+              ? 'Si cette option est désactivée, aucun tarif remisé ne sera proposé dans la situation proposée.'
+              : 'Si cette option est désactivée, aucun tarif remisé ne sera proposé pendant le questionnaire.'}</span>
         </span>
       </label>
 

@@ -54,6 +54,7 @@ import { SepaRumManager } from '@/components/settings/SepaRumManager';
 import { SpModeClientManager } from '@/components/settings/SpModeClientManager';
 import { SpLibellesManager } from '@/components/settings/SpLibellesManager';
 import { SpModeDirectManager } from '@/components/settings/SpModeDirectManager';
+import { permissionsSelonTemplates, tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 
 const DEFAULT_SP_PRIMARY_HEX = '#0D4073';
 
@@ -290,11 +291,16 @@ export default function SettingsPage({
   billingStats,
   role,
   permissions,
-  clientConfigPermissions = DEFAULT_CLIENT_CONFIG_PERMISSIONS,
+  clientConfigPermissions: permissionsConfig = DEFAULT_CLIENT_CONFIG_PERMISSIONS,
   displayName
 }: SettingsPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
+  const clientConfigPermissions = useMemo(
+    () => permissionsSelonTemplates(permissionsConfig, templates),
+    [permissionsConfig, templates],
+  );
   const visibleTabs = useMemo(
     () => getVisibleTabs(role, permissions, clientConfigPermissions),
     [role, permissions, clientConfigPermissions],
@@ -2426,7 +2432,9 @@ export default function SettingsPage({
             <div className="border-b border-gray-100 pb-4">
               <h2 className="text-lg font-semibold text-gray-900">SP situation proposée</h2>
               <p className="text-sm text-gray-500 mt-1">
-                Configurez le mode de construction (Questions SP ou Mode direct), les objectifs et l&apos;affichage de la Situation Proposée.
+                {sansQuestions
+                  ? 'Configurez le Mode direct et l’affichage de la Situation Proposée.'
+                  : 'Configurez le mode de construction (Questions SP ou Mode direct), les objectifs et l’affichage de la Situation Proposée.'}
               </p>
             </div>
 
@@ -2567,7 +2575,7 @@ export default function SettingsPage({
             )}
             {questionsSpSubTab === 'mode_client' && clientConfigPermissions.sp_mode_client && <SpModeClientManager templates={templates} />}
             {questionsSpSubTab === 'preferences_produits' && clientConfigPermissions.sp_preferences_produits && <SpProduitPreferencesManager templates={templates} />}
-            {questionsSpSubTab === 'ordre_categories' && clientConfigPermissions.sp_ordre_categories && <SpCategoriesOrderManager templates={templates} />}
+            {questionsSpSubTab === 'ordre_categories' && clientConfigPermissions.sp_ordre_categories && <SpCategoriesOrderManager templates={templates} orgSecteur={organization.secteur} />}
             {questionsSpSubTab === 'libelles' && clientConfigPermissions.sp_libelles && <SpLibellesManager templates={templates} />}
             {questionsSpSubTab === 'apparence' && clientConfigPermissions.sp_apparence && (
               <div className="space-y-6">
@@ -2935,7 +2943,9 @@ export default function SettingsPage({
             <div className="border-b border-gray-100 pb-4">
               <h2 className="text-lg font-semibold text-gray-900">Calculs SP</h2>
               <p className="text-sm text-gray-500 mt-1">
-                Centralisez les règles utilisées pour les calculs affichés pendant le questionnaire SP.
+                {sansQuestions
+                  ? 'Centralisez les règles utilisées pour les calculs de la situation proposée.'
+                  : 'Centralisez les règles utilisées pour les calculs affichés pendant le questionnaire SP.'}
               </p>
             </div>
 
@@ -2973,7 +2983,9 @@ export default function SettingsPage({
                 <div>
                   <h3 className="text-base font-semibold text-gray-900">Barèmes de calcul de loyer</h3>
                   <p className="text-sm text-gray-500 mt-1">
-                    Le premier barème définit les taux et les trimestres du financement. Ajoutez des conditions pour choisir combien de mois d’abonnement sont offerts.
+                    {organization.secteur === 'bureautique' || templates.every((t) => t.secteur === 'bureautique')
+                      ? 'Configurez les taux, les durées et les trimestres du financement ainsi que la formule de loyer et de marge.'
+                      : 'Le premier barème définit les taux et les trimestres du financement. Ajoutez des conditions pour choisir combien de mois d’abonnement sont offerts.'}
                   </p>
                 </div>
                 <SpLoyerManager templates={templates} />
@@ -2984,7 +2996,8 @@ export default function SettingsPage({
                 <div>
                   <h3 className="text-base font-semibold text-gray-900">Calcul indemnité de résiliation</h3>
                   <p className="text-sm text-gray-500 mt-1">
-                    Choisissez les éléments pris en compte dans l&apos;estimation affichée depuis la SA. La question vendeur reste créée manuellement dans le builder SP.
+                    Choisissez les éléments pris en compte dans l&apos;estimation affichée depuis la SA.
+                    {!sansQuestions && ' La question vendeur reste créée manuellement dans le builder SP.'}
                   </p>
                 </div>
                 <SpResiliationManager templates={templates} />
@@ -2998,7 +3011,9 @@ export default function SettingsPage({
             <div className="border-b border-gray-100 pb-4">
               <h2 className="text-lg font-semibold text-gray-900">Remises SP</h2>
               <p className="text-sm text-gray-500 mt-1">
-                Configurez les remises appliquées pendant le questionnaire SP et dans les documents générés.
+                {sansQuestions
+                  ? 'Configurez les remises appliquées dans la situation proposée et dans les documents générés.'
+                  : 'Configurez les remises appliquées pendant le questionnaire SP et dans les documents générés.'}
               </p>
             </div>
 

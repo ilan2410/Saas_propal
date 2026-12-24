@@ -22,25 +22,36 @@ export function buildSpResumeBreakdown(
   loyerMensuel: number | null,
   modeTotalMensuel: SpModeTotalMensuel | undefined,
   libelles?: SpLibellesConfig,
-  options?: { afficherRemiseMoisOffertsNulle?: boolean },
+  options?: { afficherRemiseMoisOffertsNulle?: boolean; secteur?: string },
 ): SpResumeBreakdownRow[] {
   const rows: SpResumeBreakdownRow[] = [];
+  const secteur = options?.secteur;
   const add = (
     key: SpLibelleKey,
     value: number | undefined,
-    options: { detail?: boolean; section?: 'loyer'; defaultLabel?: string; allowZero?: boolean } = {},
+    rowOptions: { detail?: boolean; section?: 'loyer'; defaultLabel?: string; allowZero?: boolean } = {},
   ) => {
-    if (value == null || !Number.isFinite(value) || (value === 0 && !options.allowZero) || !isLibelleVisible(libelles, key)) return;
+    if (
+      value == null ||
+      !Number.isFinite(value) ||
+      (value === 0 && !rowOptions.allowZero) ||
+      !isLibelleVisible(libelles, key, secteur)
+    ) {
+      return;
+    }
     rows.push({
       key,
-      label: libelles?.[key]?.label?.trim() || options.defaultLabel || resolveLibelle(libelles, key),
+      label: libelles?.[key]?.label?.trim() || rowOptions.defaultLabel || resolveLibelle(libelles, key, secteur),
       value,
-      ...(options.detail ? { detail: true } : {}),
-      ...(options.section ? { section: options.section } : {}),
+      ...(rowOptions.detail ? { detail: true } : {}),
+      ...(rowOptions.section ? { section: rowOptions.section } : {}),
     });
   };
 
-  add('total_mensuel', values.total_mensuel, { defaultLabel: 'Abonnements', allowZero: true });
+  add('total_mensuel', values.total_mensuel, {
+    defaultLabel: secteur === 'bureautique' ? undefined : 'Abonnements',
+    allowZero: true,
+  });
   add('fixe', values.fixe, { detail: true });
   add('mobile', values.mobile, { detail: true });
   add('internet', values.internet, { detail: true });
@@ -60,7 +71,9 @@ export function buildSpResumeBreakdown(
   add('montant_annee_lissee', values.montant_annee_lissee, { ...loyerSection, allowZero: true });
   add('base_loyer', values.base_loyer, { ...loyerSection, allowZero: true });
   add('loyer_mensuel', loyerMensuel ?? undefined, {
-    ...loyerSection, defaultLabel: modeTotalMensuel === 'separe' ? 'Loyer matériel' : undefined, allowZero: true,
+    ...loyerSection,
+    defaultLabel: modeTotalMensuel === 'separe' && secteur !== 'bureautique' ? 'Loyer matériel' : undefined,
+    allowZero: true,
   });
   add('loyer_trimestriel', values.loyer_trimestriel, { ...loyerSection, allowZero: true });
   add('montant_finance', values.montant_finance, { ...loyerSection, allowZero: true });
