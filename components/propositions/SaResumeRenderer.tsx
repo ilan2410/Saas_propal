@@ -12,6 +12,8 @@ interface Props {
   /** Structured SA data used to highlight the monthly cost the client pays. */
   donneesExtraites?: unknown;
   className?: string;
+  /** En bureautique, les montants sont aussi affichés au trimestre. */
+  secteur?: string;
   /** Optional control displayed at the right of the monthly-rent card. */
   action?: ReactNode;
 }
@@ -76,6 +78,17 @@ function buildBreakdown(summary: SaCartSummary): MonthlyRow[] {
   }
 
   return rows.filter((r) => Math.abs(r.amount) > 0.005 || r.lines.length > 0);
+}
+
+const MONTHS_PER_QUARTER = 3;
+
+/** Convertit les postes mensuels (et leurs lignes) en montants trimestriels. */
+function toQuarterlyRows(rows: MonthlyRow[]): MonthlyRow[] {
+  return rows.map((row) => ({
+    ...row,
+    amount: row.amount * MONTHS_PER_QUARTER,
+    lines: row.lines.map((line) => ({ ...line, montant: line.montant * MONTHS_PER_QUARTER })),
+  }));
 }
 
 /** Resolve the monthly amount the client currently pays, with HT/TTC precision. */
@@ -346,12 +359,16 @@ function CollapsibleSection({
   );
 }
 
-/** Détail du loyer mensuel : postes de coût dépliables affichés à côté du total. */
-function MonthlyBreakdown({
+/** Détail du loyer : postes de coût dépliables affichés à côté du total. */
+function CostBreakdown({
+  title = 'Détail du calcul',
+  widthClassName = 'sm:flex-1',
   rows,
   total,
   compact,
 }: {
+  title?: string;
+  widthClassName?: string;
   rows: MonthlyRow[];
   total: number;
   compact: boolean;
@@ -364,14 +381,14 @@ function MonthlyBreakdown({
     <div
       className={`min-w-0 border-t border-indigo-200/70 pt-3 sm:border-t-0 sm:border-l sm:pt-0 ${
         compact ? 'sm:pl-3' : 'sm:pl-5'
-      } sm:flex-1 sm:max-w-sm`}
+      } ${widthClassName} sm:max-w-sm`}
     >
       <p
         className={`mb-1.5 font-medium uppercase tracking-wide text-indigo-700/60 ${
           compact ? 'text-[9px]' : 'text-[10px]'
         }`}
       >
-        Détail du calcul
+        {title}
       </p>
       <div className="divide-y divide-indigo-200/50">
         {rows.map((row) => {
@@ -474,10 +491,13 @@ function MonthlyBreakdown({
   );
 }
 
-export function SaResumeRenderer({ text, variant = 'default', donneesExtraites, className = '', action }: Props) {
+export function SaResumeRenderer({ text, variant = 'default', donneesExtraites, className = '', secteur, action }: Props) {
   const blocks = useMemo(() => parseResume(text), [text]);
   const monthly = useMemo(() => resolveMonthlyTotal(donneesExtraites), [donneesExtraites]);
   const compact = variant === 'compact';
+  const showQuarterly = secteur === 'bureautique';
+  // Le panneau compact est trop étroit pour un second détail : total seul.
+  const showQuarterlyBreakdown = showQuarterly && !compact;
 
   return (
     <div className={`${compact ? 'space-y-3' : 'space-y-5'} ${className}`}>
@@ -501,11 +521,38 @@ export function SaResumeRenderer({ text, variant = 'default', donneesExtraites, 
                   {monthly.precision ? `${monthly.precision} /mois` : '/mois'}
                 </span>
               </p>
+              {showQuarterly && (
+                <p className={`mt-0.5 font-bold leading-tight text-indigo-900 ${compact ? 'text-sm' : 'text-lg'}`}>
+                  {formatCurrency(monthly.amount * MONTHS_PER_QUARTER)}
+                  <span className={`ml-1 font-semibold text-indigo-500 ${compact ? 'text-[11px]' : 'text-xs'}`}>
+                    {monthly.precision ? `${monthly.precision} /trimestre` : '/trimestre'}
+                  </span>
+                </p>
+              )}
             </div>
           </div>
 
-          {monthly.rows.length > 0 && (
-            <MonthlyBreakdown rows={monthly.rows} total={monthly.amount} compact={compact} />
+          {monthly.rows.length > 0 && !showQuarterlyBreakdown && (
+            <CostBreakdown rows={monthly.rows} total={monthly.amount} compact={compact} />
+          )}
+          {monthly.rows.length > 0 && showQuarterlyBreakdown && (
+            // Côte à côte si la place le permet, sinon l'un sous l'autre.
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-1 sm:flex-row sm:flex-wrap sm:gap-5">
+              <CostBreakdown
+                title="Détail du calcul mensuel"
+                widthClassName="sm:grow sm:basis-[17rem]"
+                rows={monthly.rows}
+                total={monthly.amount}
+                compact={compact}
+              />
+              <CostBreakdown
+                title="Détail du calcul trimestriel"
+                widthClassName="sm:grow sm:basis-[17rem]"
+                rows={toQuarterlyRows(monthly.rows)}
+                total={monthly.amount * MONTHS_PER_QUARTER}
+                compact={compact}
+              />
+            </div>
           )}
           {action && <div className="shrink-0 sm:ml-auto">{action}</div>}
         </div>

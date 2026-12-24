@@ -146,7 +146,9 @@ export function SpLibellesManager({ templates }: Props) {
         </div>
       )}
 
-      {SP_LIBELLES_GROUPES.map((groupe) => {
+      {SP_LIBELLES_GROUPES
+        .filter((groupe) => effectiveSecteur === 'bureautique' || groupe.titre !== 'Parc bureautique')
+        .map((groupe) => {
         const groupTitle =
           effectiveSecteur === 'bureautique' && groupe.titre === 'Abonnements'
             ? 'Maintenance & Abonnements'

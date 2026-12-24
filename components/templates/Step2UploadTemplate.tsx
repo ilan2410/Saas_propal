@@ -307,17 +307,28 @@ function spBlockColumns(fullBlock: string): ArrayFieldDefinition['rowFields'] {
   return ids.map((id) => {
     if (id === 'designation') return { id, label: 'Désignation', type: 'string' as const };
     if (id === 'prix_mensuel_ht') return { id, label: 'Prix mensuel HT', type: 'number' as const };
+    if (id === 'prix_trimestriel_ht') return { id, label: 'Prix trimestriel HT', type: 'number' as const };
     return { id, label: id, type: 'string' as const };
   });
 }
 
+// Les synthèses par catégorie n'exposent le montant trimestriel qu'en bureautique.
+function spTableBlocks(secteur: string) {
+  if (secteur !== 'bureautique') return SP_TABLE_BLOCKS;
+  return SP_TABLE_BLOCKS.map((block) => block.arrayId.startsWith('sp_synthese_categories')
+    ? { ...block, fullBlock: block.fullBlock.replace('{{prix_mensuel_ht}}', '{{prix_mensuel_ht}}  {{prix_trimestriel_ht}}') }
+    : block);
+}
+
 // Tableaux SP standard exposés au mapping de cellules Excel.
-const SP_TABLE_DEFS: ArrayFieldDefinition[] = SP_TABLE_BLOCKS.map((b) => ({
-  id: b.arrayId,
-  label: b.label,
-  description: 'hint' in b && b.hint ? (b.hint as string) : '',
-  rowFields: spBlockColumns(b.fullBlock),
-}));
+function spTableDefs(secteur: string): ArrayFieldDefinition[] {
+  return spTableBlocks(secteur).map((b) => ({
+    id: b.arrayId,
+    label: b.label,
+    description: 'hint' in b && b.hint ? (b.hint as string) : '',
+    rowFields: spBlockColumns(b.fullBlock),
+  }));
+}
 
 // Colonnes télécom communes pour les tableaux fusionnés (mobiles/fixes/internet).
 const SP_MERGED_TABLE_ROWFIELDS: ArrayFieldDefinition['rowFields'] = [
@@ -579,7 +590,7 @@ export function Step2UploadTemplate({
   ];
 
   const spArrayDefs: ArrayFieldDefinition[] = [
-    ...SP_TABLE_DEFS,
+    ...spTableDefs(secteur),
     ...spMergedTables.map((t) => ({
       id: t.id,
       label: `Tableau fusionné — ${t.label}`,
@@ -2533,7 +2544,7 @@ export function Step2UploadTemplate({
 
               <div className="space-y-4">
                 <p className="text-sm text-gray-600 font-medium">Tableaux dynamiques</p>
-                {SP_TABLE_BLOCKS.map((block) => (
+                {spTableBlocks(secteur).map((block) => (
                   <div key={block.arrayId} className="border border-gray-200 rounded-lg p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-medium text-gray-800">{block.label}</p>

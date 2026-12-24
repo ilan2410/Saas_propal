@@ -17,6 +17,7 @@ import type {
   WordConfig,
 } from '@/types';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 
 const CATEGORIE_LABELS: Record<CatalogueCategorie, string> = {
   mobile: 'Mobile',
@@ -220,6 +221,7 @@ interface Props {
 
 export function SpProduitPreferencesManager({ templates, adminOrgId }: Props) {
   const wordTemplates = getWordTemplates(templates);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const { products: allProducts, isLoading } = useSpCatalogue(templateId, adminOrgId);
@@ -341,7 +343,9 @@ export function SpProduitPreferencesManager({ templates, adminOrgId }: Props) {
           <ShieldCheck className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
           <div className="text-sm text-green-800 space-y-1">
             <p className="font-medium">Produits inclus systématiquement</p>
-            <p className="text-green-700">Ces produits sont toujours présents dans le panier SP, quelle que soit la configuration du questionnaire. Ils apparaissent dans le document Word généré.</p>
+            <p className="text-green-700">{sansQuestions
+              ? 'Ces produits sont toujours présents dans le panier SP. Ils apparaissent dans le document Word généré.'
+              : 'Ces produits sont toujours présents dans le panier SP, quelle que soit la configuration du questionnaire. Ils apparaissent dans le document Word généré.'}</p>
           </div>
         </div>
 
@@ -369,7 +373,9 @@ export function SpProduitPreferencesManager({ templates, adminOrgId }: Props) {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-gray-900">Règles d&apos;ajout conditionnel</h3>
-            <p className="text-sm text-gray-500">Produits ajoutés automatiquement au panier selon les réponses du questionnaire.</p>
+            <p className="text-sm text-gray-500">{sansQuestions
+                ? 'Produits ajoutés automatiquement au panier selon les conditions que vous définissez.'
+                : 'Produits ajoutés automatiquement au panier selon les réponses du questionnaire.'}</p>
           </div>
           <Button size="sm" onClick={addRegle}>
             <Plus className="w-4 h-4 mr-1" />
@@ -379,7 +385,9 @@ export function SpProduitPreferencesManager({ templates, adminOrgId }: Props) {
 
         {config.regles_auto.length === 0 && (
           <div className="rounded-lg border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">
-            Aucune règle configurée. Ajoutez une règle pour déclencher des produits selon les réponses.
+            {sansQuestions
+              ? 'Aucune règle configurée. Ajoutez une règle pour déclencher des produits automatiquement.'
+              : 'Aucune règle configurée. Ajoutez une règle pour déclencher des produits selon les réponses.'}
           </div>
         )}
 

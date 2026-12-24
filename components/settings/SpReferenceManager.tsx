@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import type { PropositionTemplate, SepaRumConfig, SpConfigResumeRef, WordConfig } from '@/types';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { estEnModeDirect, tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 import { SepaRumManager } from '@/components/settings/SepaRumManager';
 
 interface Props {
@@ -38,6 +39,7 @@ const MOMENT_CALCUL_OPTIONS: { value: NonNullable<SpConfigResumeRef['moment_calc
 
 export function SpReferenceManager({ templates, initialRumConfig }: Props) {
   const wordTemplates = getWordTemplates(templates);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [config, setConfig] = useState<SpConfigResumeRef>(() =>
     getResumeRefConfig(wordTemplates[0]),
@@ -122,8 +124,14 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
             Référence de la proposition
           </h4>
           <p className="text-sm text-gray-500">
-            Configurez la référence affichée dans le popup récapitulatif (question SP de type &quot;Résumé + Référence&quot;).
-            Elle n&apos;apparaît que si cette question est placée dans votre questionnaire SP.
+            {sansQuestions ? (
+              <>Configurez la référence de la proposition, reprise dans vos documents via la variable {'{{sp_reference}}'}.</>
+            ) : (
+              <>
+                Configurez la référence affichée dans le popup récapitulatif (question SP de type &quot;Résumé + Référence&quot;).
+                Elle n&apos;apparaît que si cette question est placée dans votre questionnaire SP.
+              </>
+            )}
           </p>
         </div>
 
@@ -183,7 +191,7 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
         )}
 
         {/* Moment du calcul de la partie variable */}
-        {config.partie_variable && (
+        {config.partie_variable && !estEnModeDirect(selectedTemplate) && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-gray-700">Moment du calcul de la partie variable</label>
             <p className="text-xs text-gray-400">
@@ -212,7 +220,9 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
             <p className="text-sm text-blue-900 font-semibold">{exempleRef}</p>
             {config.partie_variable && (
               <p className="text-xs text-blue-500 mt-0.5">
-                La valeur réelle sera calculée au moment de l&apos;affichage.
+                {sansQuestions
+                  ? 'La valeur réelle sera calculée à la génération du document.'
+                  : 'La valeur réelle sera calculée au moment de l’affichage.'}
               </p>
             )}
           </div>
@@ -220,7 +230,9 @@ export function SpReferenceManager({ templates, initialRumConfig }: Props) {
 
         {!hasFixe && (
           <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-            La référence ne s&apos;affichera pas dans le popup si la partie fixe est vide.
+            {sansQuestions
+              ? 'La référence ne s’affichera pas dans vos documents si la partie fixe est vide.'
+              : 'La référence ne s’affichera pas dans le popup si la partie fixe est vide.'}
           </p>
         )}
       </div>

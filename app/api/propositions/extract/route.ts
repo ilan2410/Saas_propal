@@ -521,6 +521,7 @@ EXHAUSTIVITÉ DU PARC MATÉRIEL BUREAUTIQUE:
 - Parcours l'intégralité des documents fournis (factures leaser, factures de maintenance/copies, contrats, bons de commande, échéanciers, annexes de parc) et extrais TOUS les matériels identifiés (copieurs, imprimantes, multifonctions, scanners, traceurs, équipements de finition).
 - Crée une entrée distincte par machine dans materiels (identifiée par son numéro de série, ou à défaut par son modèle et son site/service) et rattache-lui ses entrées correspondantes dans locations, maintenance, facturation_clics, releves_compteurs, options et engagements.
 - N'omets aucune machine présente dans les documents, même si elle n'apparaît que sur une facture de maintenance, un relevé compteur ou une annexe. N'invente jamais d'objet vide ni de machine fictive.
+- Quand les documents le permettent (plusieurs relevés compteurs datés d'une même machine, ou volumes de copies facturés sur une période connue), renseigne volume_mensuel_noir et volume_mensuel_couleur — le nombre de pages réellement tirées par mois — sur le relevé le plus récent de chaque matériel dans releves_compteurs. Mentionne aussi le volume mensuel total de copies du client (N&B et couleur) dans le champ resume. Laisse ces volumes à null si aucune base ne permet de les estimer.
 `;
     }
 

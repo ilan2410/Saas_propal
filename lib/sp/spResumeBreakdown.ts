@@ -48,7 +48,10 @@ export function buildSpResumeBreakdown(
     });
   };
 
-  add('total_mensuel', values.total_mensuel, { defaultLabel: 'Abonnements', allowZero: true });
+  add('total_mensuel', values.total_mensuel, {
+    defaultLabel: secteur === 'bureautique' ? undefined : 'Abonnements',
+    allowZero: true,
+  });
   add('fixe', values.fixe, { detail: true });
   add('mobile', values.mobile, { detail: true });
   add('internet', values.internet, { detail: true });
@@ -68,7 +71,9 @@ export function buildSpResumeBreakdown(
   add('montant_annee_lissee', values.montant_annee_lissee, { ...loyerSection, allowZero: true });
   add('base_loyer', values.base_loyer, { ...loyerSection, allowZero: true });
   add('loyer_mensuel', loyerMensuel ?? undefined, {
-    ...loyerSection, defaultLabel: modeTotalMensuel === 'separe' ? 'Loyer matériel' : undefined, allowZero: true,
+    ...loyerSection,
+    defaultLabel: modeTotalMensuel === 'separe' && secteur !== 'bureautique' ? 'Loyer matériel' : undefined,
+    allowZero: true,
   });
   add('loyer_trimestriel', values.loyer_trimestriel, { ...loyerSection, allowZero: true });
   add('montant_finance', values.montant_finance, { ...loyerSection, allowZero: true });

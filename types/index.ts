@@ -1272,7 +1272,8 @@ export type SpLibelleKey =
   | 'base_loyer'
   | 'loyer_mensuel'
   | 'loyer_trimestriel'
-  | 'montant_finance';
+  | 'montant_finance'
+  | 'copies_mensuelles';
 
 export interface SpLibelleOverride {
   /** Libellé affiché dans le panier. Vide/absent = libellé par défaut. */

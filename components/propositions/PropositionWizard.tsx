@@ -262,7 +262,7 @@ export function PropositionWizard({
               if (propositionData.suggestions_sp_completes) {
                 return <Step5EditSp propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} canDownloadComparatifSaSp={canDownloadComparatifForTemplate} />;
               }
-              return <Step5SpQuestions propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
+              return <Step5SpQuestions secteur={selectedSecteur} propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
             })()}
           </div>
         )}

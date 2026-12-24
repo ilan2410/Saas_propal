@@ -5,17 +5,11 @@ import { parseExcelNumber } from './excel-values';
 import { deepApplyTitleCase, multiplyMonthlyForQuarter, toTitleCase } from '@/lib/generators/word-data-utils';
 import { normalizePhoneNumber } from '@/lib/utils/formatting';
 import { withTableTotals } from './table-row-total';
-import { buildSpBudgetTables, type SpBudgetSource } from './sp-budget-tables';
+import { buildSpBudgetTables, type SpBudgetDisplay, type SpBudgetSource } from './sp-budget-tables';
 
-export interface SpWordDisplayOptions {
-  /** Ordre SP de l'organisation (Internet, Fixe, Mobile, Matériel, Remises). */
-  order?: SpOrderItem[] | null;
-  /** `separees` : bloc « Remise » à sa position ; `categorie` : une remise après chaque catégorie. */
-  remisesMode?: SpRemisesMode | null;
+export interface SpWordDisplayOptions extends SpBudgetDisplay {
   /** Ordres produits par template : un tableau ainsi configuré garde l'ordre choisi produit par produit. */
   productOrders?: SpTableProductOrders | null;
-  /** Libellé personnalisé de la ligne loyer (file_config.sp_libelles.loyer_mensuel.label). */
-  loyerLabel?: string | null;
 }
 
 /** Tableaux SP qui mélangent plusieurs catégories (télécom, matériel, ligne de remise). */

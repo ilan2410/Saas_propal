@@ -3,11 +3,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Trash2, Edit2, Copy, ToggleLeft, ToggleRight, ChevronDown, ChevronRight, HelpCircle, Play, X, GripVertical, Download, Upload, Package, FileText, PenLine, Layers, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { SpQuestion, SpCondition, SpVariableCustom, WordConfig } from '@/types';
+import type { SpQuestion, SpCondition, SpVariableCustom } from '@/types';
 import { SpQuestionBuilder } from './SpQuestionBuilder';
 
 import { SpWorkflowSimulatorModal } from './SpWorkflowSimulatorModal';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { estEnModeDirect } from '@/lib/templates/modeDirect';
+import { ModeDirectNotice } from '@/components/settings/ModeDirectNotice';
 
 interface Template { id: string; nom: string; file_type: string; file_config?: unknown; }
 
@@ -895,7 +897,7 @@ export function SpQuestionsManager({ templates, adminOrgId }: Props) {
           );
         };
 
-        const isModeDirect = Boolean((t.file_config as WordConfig | undefined)?.sp_config_mode_direct?.actif);
+        const isModeDirect = estEnModeDirect(t);
 
         return (
           <div key={t.id} className="border border-gray-200 rounded-lg overflow-hidden">
@@ -914,6 +916,8 @@ export function SpQuestionsManager({ templates, adminOrgId }: Props) {
                     </span>
                   </Tooltip>
                 )}
+                {!isModeDirect && (
+                <>
                 <Tooltip text={`${questions.length} question${questions.length !== 1 ? 's' : ''} au total, ${activeCount} active${activeCount !== 1 ? 's' : ''}${conditionalCount > 0 ? `, ${conditionalCount} conditionnelle${conditionalCount > 1 ? 's' : ''}` : ''}`}>
                   <span className="text-xs text-gray-500 cursor-help">
                     ({activeCount}/{questions.length} active{activeCount !== 1 ? 's' : ''})
@@ -935,10 +939,18 @@ export function SpQuestionsManager({ templates, adminOrgId }: Props) {
                 >
                   {hideInactive ? 'Afficher inactives' : 'Masquer inactives'}
                 </div>
+                </>
+                )}
               </div>
             </button>
 
-            {isExpanded && (
+            {isExpanded && isModeDirect && (
+              <div className="p-4">
+                <ModeDirectNotice />
+              </div>
+            )}
+
+            {isExpanded && !isModeDirect && (
               <div className="p-4 space-y-3">
                 {questions.length === 0 && (
                   <p className="text-sm text-gray-400 italic">

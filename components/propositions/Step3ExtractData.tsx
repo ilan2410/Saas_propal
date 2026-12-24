@@ -455,7 +455,7 @@ export function Step3ExtractData({
                   </div>
                 </div>
                 <div className="p-6">
-                  <SaResumeRenderer text={resume} donneesExtraites={extractedData} />
+                  <SaResumeRenderer text={resume} donneesExtraites={extractedData} secteur={secteur} />
                 </div>
               </div>
             )}

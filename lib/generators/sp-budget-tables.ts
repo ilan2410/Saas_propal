@@ -1,4 +1,6 @@
-import type { SpModeTotalMensuel, SpOrderItem, SpRemisesMode, SuggestionsSpCompletes } from '@/types';
+import type { SpLibellesConfig, SpModeTotalMensuel, SpOrderItem, SpRemisesMode, SuggestionsSpCompletes } from '@/types';
+import { resolveLibelle } from '@/lib/sp/libelles';
+import { multiplyMonthlyForQuarter } from './word-data-utils';
 import { isSpOrder, resolveSpOrder } from '@/lib/sp/categoryOrder';
 import type { SpCartSummary } from '@/lib/sp/calculateCart';
 import { formatEuro, resolveTotalMensuelFinal } from '@/lib/sp/calculLoyer';
@@ -16,6 +18,8 @@ export interface SpBudgetDisplay {
   remisesMode?: SpRemisesMode | null;
   /** Libellé personnalisé de la ligne loyer (file_config.sp_libelles.loyer_mensuel.label). */
   loyerLabel?: string | null;
+  /** Présent pour les synthèses bureautiques, même sans personnalisation. */
+  bureautiqueLibelles?: SpLibellesConfig;
 }
 
 function cents(value: unknown): number | undefined {
@@ -61,7 +65,15 @@ export function buildSpBudgetTables(
   const modeSepare = modeTotalMensuel === 'separe';
   // Même logique que le récapitulatif éditable : libellé personnalisé > « Loyer matériel »
   // en mode séparé > « Loyer mensuel ».
-  const designations = { ...categories, loyer: display.loyerLabel?.trim() || (modeSepare ? 'Loyer matériel' : categories.loyer) };
+  const labels = display.bureautiqueLibelles;
+  const designations = labels ? {
+    fixe: resolveLibelle(labels, 'fixe', 'bureautique'),
+    mobile: resolveLibelle(labels, 'mobile', 'bureautique'),
+    internet: resolveLibelle(labels, 'internet', 'bureautique'),
+    equipement: resolveLibelle(labels, 'materiel', 'bureautique'),
+    loyer: resolveLibelle(labels, 'loyer_trimestriel', 'bureautique'),
+    autre: resolveLibelle(labels, 'autres_mensuels', 'bureautique'),
+  } : { ...categories, loyer: display.loyerLabel?.trim() || (modeSepare ? 'Loyer matériel' : categories.loyer) };
   const inclureAbonnements = loyer === undefined || (
     !cart && totalEnregistre !== undefined
       ? totalEnregistre !== loyer || (modeSepare && cents(sp.sp_total_recurrent) === 0)
@@ -117,13 +129,22 @@ export function buildSpBudgetTables(
     items.splice(lastCategory + 1, 0, 'loyer', 'autre');
   }
   const categoryItems = items.filter((item): item is Category => item !== 'remises');
-  const format = (rows: { designation: string; montant: number }[]) => rows
+  const quarterlyRent = cents(cart?.loyer?.loyer_trimestriel ?? sp.sp_loyer_trimestriel);
+  const format = (rows: { designation: string; montant: number; category?: Category }[]) => rows
     .filter(({ montant }) => montant !== 0)
-    .map(({ designation, montant }) => ({ designation, prix_mensuel_ht: formatEuro(montant / 100) }));
-  const avantRemise = (category: Category) => ({ designation: designations[category], montant: rows[category].net + rows[category].remise });
+    .map(({ designation, montant, category }) => ({
+      designation,
+      prix_mensuel_ht: formatEuro(montant / 100),
+      ...(labels && {
+        prix_trimestriel_ht: formatEuro(category === 'loyer' && quarterlyRent !== undefined
+          ? quarterlyRent / 100
+          : multiplyMonthlyForQuarter(montant / 100)),
+      }),
+    }));
+  const avantRemise = (category: Category) => ({ category, designation: designations[category], montant: rows[category].net + rows[category].remise });
   return {
     totalMensuel: total === undefined ? '' : formatEuro(total / 100),
-    sp_synthese_categories: format(categoryItems.map((category) => ({ designation: designations[category], montant: rows[category].net }))),
+    sp_synthese_categories: format(categoryItems.map((category) => ({ category, designation: designations[category], montant: rows[category].net }))),
     sp_synthese_categories_avec_remises: format(display.remisesMode === 'categorie'
       ? categoryItems.flatMap((category) => [
           avantRemise(category),

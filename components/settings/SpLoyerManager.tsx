@@ -27,6 +27,7 @@ import {
   DEFAULT_MULTIPLICATEUR_ANNEE_LISSEE,
 } from '@/lib/sp/calculLoyer';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { estEnModeDirect, tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 import { MARGE_FORMULE_DEFAUT, MARGE_OPERANDES, validerFormuleMarge } from '@/lib/sp/calculMargeAuto';
 import { resolveLibelle, SP_LIBELLES_DEFAUT } from '@/lib/sp/libelles';
 
@@ -229,6 +230,10 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
     );
   }
 
+  // Sans questionnaire, la durée ne peut pas venir d'une réponse.
+  const modeDirect = estEnModeDirect(selectedTemplate);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
+  const dureeParQuestion = !modeDirect && (loyerConfig.duree_depends_question ?? false);
   const widgetMarge = loyerConfig.widget_marge;
   const formuleErreur = validerFormuleMarge(loyerConfig);
   const updateWidgetMarge = (patch: Partial<NonNullable<SpConfigLoyer['widget_marge']>>) =>
@@ -263,28 +268,30 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
           <p className="text-xs text-gray-500 mt-1">Elle détermine le taux et le nombre de trimestres appliqués par le barème.</p>
         </div>
 
-        <label className="flex items-start gap-3 text-sm text-gray-800 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={loyerConfig.duree_depends_question ?? false}
-            onChange={(e) =>
-              setLoyerConfig((prev) => ({
-                ...prev,
-                duree_depends_question: e.target.checked,
-              }))
-            }
-            className="mt-0.5"
-          />
-          <span>
-            Déterminer la durée depuis une question SP
-            <span className="block text-xs text-gray-500 font-normal mt-0.5">
-              La première durée en mois trouvée dans la réponse sera utilisée.
+        {!modeDirect && (
+          <label className="flex items-start gap-3 text-sm text-gray-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={loyerConfig.duree_depends_question ?? false}
+              onChange={(e) =>
+                setLoyerConfig((prev) => ({
+                  ...prev,
+                  duree_depends_question: e.target.checked,
+                }))
+              }
+              className="mt-0.5"
+            />
+            <span>
+              Déterminer la durée depuis une question SP
+              <span className="block text-xs text-gray-500 font-normal mt-0.5">
+                La première durée en mois trouvée dans la réponse sera utilisée.
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
 
-        <div className={`grid gap-4 ${loyerConfig.duree_depends_question ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
-          {loyerConfig.duree_depends_question && (
+        <div className={`grid gap-4 ${dureeParQuestion ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
+          {dureeParQuestion && (
             <label className="space-y-1 text-xs text-gray-600">
               <span className="block">Question SP</span>
               <select
@@ -309,7 +316,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
 
           <label className="space-y-1 text-xs text-gray-600">
             <span className="block">
-              {loyerConfig.duree_depends_question ? 'Durée de secours' : 'Durée du contrat'}
+              {dureeParQuestion ? 'Durée de secours' : 'Durée du contrat'}
             </span>
             <span className="flex items-center gap-2">
               <input
@@ -327,7 +334,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
               />
               <span className="text-sm text-gray-500">mois</span>
             </span>
-            {loyerConfig.duree_depends_question && (
+            {dureeParQuestion && (
               <span className="block text-xs text-gray-500">Utilisée si la question n’a pas de réponse exploitable.</span>
             )}
           </label>
@@ -385,7 +392,7 @@ export function SpLoyerManager({ templates, adminOrgId }: Props) {
           <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Montant année lissée</h4>
           <p className="text-xs text-gray-500 mt-1">
             Montant année lissée = total mensuel des abonnements × multiplicateur. La ligne s&apos;affiche
-            dans le panier une fois activée dans Questions SP → Libellés.
+            dans le panier une fois activée dans {sansQuestions ? 'SP situation proposée' : 'Questions SP'} → Libellés.
           </p>
         </div>
         <label className="space-y-1 text-xs text-gray-600 block max-w-[10rem]">

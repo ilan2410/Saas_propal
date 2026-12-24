@@ -203,12 +203,14 @@ export const SIMPLE_QUESTIONS = {
     {
       id: 'releves_compteurs',
       question: '📈 Relevés compteurs',
-      description: 'Relevés et compteurs (noir/couleur)',
+      description: 'Relevés, compteurs et volumes mensuels (noir/couleur)',
       fields: [
         'releves_compteurs[].materiel',
         'releves_compteurs[].date_releve',
         'releves_compteurs[].compteur_noir',
         'releves_compteurs[].compteur_couleur',
+        'releves_compteurs[].volume_mensuel_noir',
+        'releves_compteurs[].volume_mensuel_couleur',
       ],
     },
     {
@@ -555,6 +557,8 @@ export const BUREAUTIQUE_FIELDS = {
     'releves_compteurs[].date_releve',
     'releves_compteurs[].compteur_noir',
     'releves_compteurs[].compteur_couleur',
+    'releves_compteurs[].volume_mensuel_noir',
+    'releves_compteurs[].volume_mensuel_couleur',
   ],
 
   options: [

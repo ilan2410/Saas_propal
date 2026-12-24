@@ -161,7 +161,7 @@ export function DirectSaEditor({ propositionId, data, resiliationConfig, referen
       </button>}
     </div>}
     <div aria-live="polite">
-      <SaResumeRenderer text={typeof preview.resume === 'string' ? preview.resume : ''} donneesExtraites={preview}
+      <SaResumeRenderer text={typeof preview.resume === 'string' ? preview.resume : ''} donneesExtraites={preview} secteur={effectiveSecteur}
         action={<button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
           className="whitespace-nowrap rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-900 hover:bg-indigo-50">
           Modifier la SA

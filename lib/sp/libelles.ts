@@ -30,6 +30,7 @@ export const SP_LIBELLES_DEFAUT: Record<SpLibelleKey, string> = {
   loyer_mensuel: 'Mensuel',
   loyer_trimestriel: 'Trimestriel',
   montant_finance: 'Montant financé',
+  copies_mensuelles: 'Copies/mois',
 };
 
 /** Lignes masquées tant qu'elles ne sont pas activées explicitement. */
@@ -55,6 +56,7 @@ export const SP_LIBELLES_GROUPES: { titre: string; cles: SpLibelleKey[] }[] = [
       'montant_finance',
     ],
   },
+  { titre: 'Parc bureautique', cles: ['copies_mensuelles'] },
 ];
 
 export const SP_LIBELLES_BUREAUTIQUE_DEFAUT: Partial<Record<SpLibelleKey, string>> = {
@@ -77,6 +79,7 @@ export const SP_LIBELLES_BUREAUTIQUE_DEFAUT: Partial<Record<SpLibelleKey, string
   loyer_trimestriel: 'Loyer trimestriel',
   montant_annee_lissee: 'Montant année lissée',
   montant_finance: 'Montant financé',
+  copies_mensuelles: 'Copies/mois',
 };
 
 export function resolveLibelle(

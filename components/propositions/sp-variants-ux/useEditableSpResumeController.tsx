@@ -40,6 +40,7 @@ import {
   calculateCartSummary,
   DIRECT_REMISE_PRODUITS_QUESTION_ID,
   DUREE_SP_QUESTION_ID,
+  estimateSaMonthlyCopies,
   extractCatalogueBureautiqueSpecs,
   getBureautiqueSpecsOverride,
   MANUAL_PRODUCT_PREFIX,
@@ -105,6 +106,10 @@ export function parseEuroValue(value: unknown): number {
 
 export function formatEuroValue(value: number): string {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(value);
+}
+
+export function formatCopiesCount(value: number): string {
+  return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(value);
 }
 
 export function formatFieldName(key: string): string {
@@ -1520,6 +1525,10 @@ export function useEditableSpResumeController({
       ? calculerMontantAnneeLissee(abosTotal, effectiveSpConfigLoyer?.multiplicateur_annee_lissee)
       : undefined;
   const montantFinance = calculerMontantFinance(cart.loyer, effectiveSpConfigLoyer?.formule) ?? undefined;
+  const saCopiesMensuelles = useMemo(
+    () => (effectiveSecteur === 'bureautique' ? estimateSaMonthlyCopies(donneesExtraites) : null),
+    [donneesExtraites, effectiveSecteur],
+  );
 
   const breakdown = useMemo(
     () =>
@@ -2039,6 +2048,7 @@ export function useEditableSpResumeController({
     totalMensuelFinal,
     montantAnneeLissee,
     montantFinance,
+    saCopiesMensuelles,
     breakdown,
     firstLoyerRow,
     economieMensuelle,
@@ -2127,6 +2137,46 @@ export function CompactTopKpiBanner({
   onOpenDetailsModal?: () => void;
 }) {
   const [showAllBreakdown, setShowAllBreakdown] = useState(false);
+  const [showNoirMachines, setShowNoirMachines] = useState(false);
+  const [showCouleurMachines, setShowCouleurMachines] = useState(false);
+  const [moisRestantsDraft, setMoisRestantsDraft] = useState('');
+
+  const deduplicatedBreakdown = useMemo(() => {
+    const headerVisibleKeys = new Set<SpLibelleKey>();
+    if (ctrl.visible('total_mensuel')) headerVisibleKeys.add('total_mensuel');
+    if (ctrl.visible('total_ponctuel')) headerVisibleKeys.add('total_ponctuel');
+    if (ctrl.loyerMensuel != null && ctrl.visible('loyer_mensuel')) headerVisibleKeys.add('loyer_mensuel');
+    if (ctrl.visible('marge')) headerVisibleKeys.add('marge');
+
+    const seenLabelValue = new Set<string>();
+    return ctrl.breakdown.filter((row) => {
+      if (headerVisibleKeys.has(row.key)) return false;
+      if (
+        row.key === 'loyer_total_ponctuel' &&
+        headerVisibleKeys.has('total_ponctuel') &&
+        row.value === ctrl.totalPonctuelFinal
+      ) {
+        return false;
+      }
+      const signature = `${row.label.toLowerCase().trim()}::${row.value}`;
+      if (seenLabelValue.has(signature)) return false;
+      seenLabelValue.add(signature);
+      return true;
+    });
+  }, [ctrl]);
+
+  const showCopiesBanner =
+    ctrl.saCopiesMensuelles != null &&
+    ctrl.saCopiesMensuelles.total > 0 &&
+    ctrl.visible('copies_mensuelles');
+  const copiesMachines = ctrl.saCopiesMensuelles?.machines ?? [];
+  const hasMultipleMachines = copiesMachines.length > 1;
+  const moisRestants = useMemo(() => {
+    const parsed = parseInt(moisRestantsDraft.replace(',', '.'), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [moisRestantsDraft]);
+  const copiesMultiplier = moisRestants ?? 1;
+  const copiesUnit = moisRestants ? `/ ${moisRestants} mois` : '/ mois';
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -2256,9 +2306,144 @@ export function CompactTopKpiBanner({
         </div>
       </div>
 
+      {showCopiesBanner && ctrl.saCopiesMensuelles && (
+        <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+            <div className="flex items-start gap-2 pt-1">
+              <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                Estimé d&apos;après la SA
+              </span>
+              <span className="text-xs font-medium text-slate-600 pt-0.5">
+                {ctrl.lbl('copies_mensuelles')} constatées sur le parc actuel
+                {hasMultipleMachines ? ` (${copiesMachines.length} machines)` : ''}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-start gap-2 sm:gap-3">
+              {/* Bouton Copies Noir & Blanc + flèche en dessous si plusieurs machines */}
+              <div className="flex flex-col items-stretch">
+                <button
+                  type="button"
+                  disabled={!hasMultipleMachines}
+                  onClick={() => hasMultipleMachines && setShowNoirMachines((v) => !v)}
+                  className={`flex flex-col items-center rounded-lg bg-white border px-3 py-1.5 transition-colors ${
+                    hasMultipleMachines
+                      ? showNoirMachines
+                        ? 'border-slate-400 bg-slate-50/80 cursor-pointer'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 cursor-pointer'
+                      : 'border-slate-200 cursor-default'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                      <span className="w-2 h-2 rounded-full bg-slate-800 shrink-0" />
+                      Copies Noir &amp; Blanc
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-900 tabular-nums">
+                      {formatCopiesCount(ctrl.saCopiesMensuelles.noir * copiesMultiplier)}{' '}
+                      <span className="text-[11px] font-normal text-slate-500">{copiesUnit}</span>
+                    </span>
+                  </div>
+                  {hasMultipleMachines && (
+                    <span className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] text-slate-400">
+                      <span>Détail par machine</span>
+                      <ChevronDown
+                        className={`w-3 h-3 transition-transform ${showNoirMachines ? 'rotate-180 text-slate-700' : ''}`}
+                      />
+                    </span>
+                  )}
+                </button>
+
+                {hasMultipleMachines && showNoirMachines && (
+                  <div className="mt-1.5 rounded-lg bg-white border border-slate-200 divide-y divide-slate-100 text-xs shadow-xs">
+                    {copiesMachines.map((m, idx) => (
+                      <div key={`${m.materiel}-nb-${idx}`} className="px-2.5 py-1.5 flex items-center justify-between gap-3">
+                        <span className="text-[11px] text-slate-700 font-medium truncate" title={m.materiel}>
+                          {m.materiel}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-900 tabular-nums shrink-0">
+                          {formatCopiesCount(m.noir * copiesMultiplier)} <span className="font-normal text-slate-400">{copiesUnit}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Bouton Copies Couleur + flèche en dessous si plusieurs machines */}
+              <div className="flex flex-col items-stretch">
+                <button
+                  type="button"
+                  disabled={!hasMultipleMachines}
+                  onClick={() => hasMultipleMachines && setShowCouleurMachines((v) => !v)}
+                  className={`flex flex-col items-center rounded-lg bg-white border px-3 py-1.5 transition-colors ${
+                    hasMultipleMachines
+                      ? showCouleurMachines
+                        ? 'border-sky-400 bg-sky-50/40 cursor-pointer'
+                        : 'border-slate-200 hover:border-sky-300 hover:bg-sky-50/30 cursor-pointer'
+                      : 'border-slate-200 cursor-default'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                      <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                      Copies Couleur
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-sky-700 tabular-nums">
+                      {formatCopiesCount(ctrl.saCopiesMensuelles.couleur * copiesMultiplier)}{' '}
+                      <span className="text-[11px] font-normal text-slate-500">{copiesUnit}</span>
+                    </span>
+                  </div>
+                  {hasMultipleMachines && (
+                    <span className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] text-sky-600/80">
+                      <span>Détail par machine</span>
+                      <ChevronDown
+                        className={`w-3 h-3 transition-transform ${showCouleurMachines ? 'rotate-180 text-sky-700' : ''}`}
+                      />
+                    </span>
+                  )}
+                </button>
+
+                {hasMultipleMachines && showCouleurMachines && (
+                  <div className="mt-1.5 rounded-lg bg-white border border-sky-200/80 divide-y divide-slate-100 text-xs shadow-xs">
+                    {copiesMachines.map((m, idx) => (
+                      <div key={`${m.materiel}-coul-${idx}`} className="px-2.5 py-1.5 flex items-center justify-between gap-3">
+                        <span className="text-[11px] text-slate-700 font-medium truncate" title={m.materiel}>
+                          {m.materiel}
+                        </span>
+                        <span className="text-[11px] font-bold text-sky-700 tabular-nums shrink-0">
+                          {formatCopiesCount(m.couleur * copiesMultiplier)} <span className="font-normal text-slate-400">{copiesUnit}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Champ mois restants : multiplie les volumes par la durée saisie */}
+            <label className="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-1.5 sm:ml-auto">
+              <span className="text-[11px] text-slate-500 whitespace-nowrap">Mois restants</span>
+              <input
+                type="number"
+                min={0}
+                max={999}
+                step={1}
+                inputMode="numeric"
+                placeholder="—"
+                value={moisRestantsDraft}
+                onChange={(e) => setMoisRestantsDraft(e.target.value)}
+                className="w-16 text-right text-sm font-bold text-slate-900 tabular-nums outline-none bg-transparent placeholder:text-slate-300"
+                title="Multiplie les volumes mensuels estimés par le nombre de mois restants du contrat SA"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {showAllBreakdown && (
         <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-          {ctrl.breakdown.map((row) => (
+          {deduplicatedBreakdown.map((row) => (
             <div
               key={row.key}
               className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-1.5 flex flex-col justify-between"
@@ -3919,6 +4104,12 @@ export function SpInteractiveCartAndChecklist({
             <p className="text-2xl font-extrabold tabular-nums leading-none">
               {formatEuroValue(ctrl.totalMensuelFinal)}
               <span className="text-xs font-normal text-slate-300 ml-1">/mois</span>
+              {ctrl.visible('loyer_trimestriel') && ctrl.cart.loyer && (
+                <span className="mt-1.5 block" title={ctrl.lbl('loyer_trimestriel')}>
+                  {formatEuroValue(ctrl.cart.loyer.loyer_trimestriel)}
+                  <span className="text-xs font-normal text-slate-300 ml-1">/trimestre</span>
+                </span>
+              )}
             </p>
             {ctrl.cart.loyer && (
               <p
@@ -3953,16 +4144,24 @@ export function SpInteractiveCartAndChecklist({
           </div>
 
           {ctrl.economieMensuelle !== null && Math.abs(ctrl.economieMensuelle) >= 0.01 && (
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+            <div
+              className={`shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 text-right text-[11px] font-semibold tabular-nums ${
                 ctrl.economieMensuelle > 0
                   ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
                   : 'bg-red-500/20 text-red-200 border border-red-400/30'
               }`}
             >
-              {ctrl.economieMensuelle > 0 ? 'Éco.' : 'Surcoût'}{' '}
-              {formatEuroValue(Math.abs(ctrl.economieMensuelle))}/m
-            </span>
+              <p>
+                {ctrl.economieMensuelle > 0 ? 'Éco.' : 'Surcoût'}{' '}
+                {formatEuroValue(Math.abs(ctrl.economieMensuelle))}/mois
+              </p>
+              {ctrl.secteur === 'bureautique' && (
+                <p>
+                  {ctrl.economieMensuelle > 0 ? 'Éco.' : 'Surcoût'}{' '}
+                  {formatEuroValue(Math.abs(ctrl.economieMensuelle) * 3)}/trimestre
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>

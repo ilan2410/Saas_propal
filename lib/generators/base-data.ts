@@ -94,6 +94,7 @@ export function buildPropositionBaseData(options: GenerateOptions): UnknownRecor
     remisesMode: options.sp_remises_mode,
     productOrders: wordCfg.sp_table_product_orders,
     loyerLabel: wordCfg.sp_libelles?.loyer_mensuel?.label,
+    bureautiqueLibelles: template.secteur === 'bureautique' ? wordCfg.sp_libelles ?? {} : undefined,
   });
   // Clauses conditionnelles rendues : { sp_clause_<cle>: "texte" }.
   const clausesData = options.sp_clauses_rendered ?? {};

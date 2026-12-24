@@ -6,6 +6,7 @@ import { allowedSecteurs, resolveOrgContext } from '@/lib/auth/org-context';
 import { DEFAULT_CLAUDE_MODEL } from '@/lib/ai/claude-models';
 import { safeStorageFileName } from '@/lib/security/validate-upload';
 import { withRequiredTemplateFields } from '@/lib/templates/required-fields';
+import { avecModeDirectParDefaut, conserverModeDirect, estEnModeDirect } from '@/lib/templates/modeDirect';
 import { BUREAUTIQUE_DEFAULT_PROMPT } from '@/lib/templates/bureautique-prompt';
 import { updateExpectedJsonStructureFromFields } from '@/lib/utils/prompt';
 import type { OrganizationPreferences, SpObjectifConfig, SpQuestion } from '@/types';
@@ -180,6 +181,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (selected.has('sous_templates') && typeof original.file_config?.sub_templates_enabled === 'boolean') newFileConfig.sub_templates_enabled = original.file_config.sub_templates_enabled;
 
+    // Copie en Mode direct par défaut, sauf si elle reprend le questionnaire d'un template qui l'utilise.
+    let fileConfigCopie = newFileConfig;
+    if (estEnModeDirect(original)) fileConfigCopie = conserverModeDirect(newFileConfig, sourceConfig);
+    else if (sourceQuestions.length === 0) fileConfigCopie = avecModeDirectParDefaut(newFileConfig);
+
     const insertData: Record<string, unknown> = {
       organization_id: ctx.organizationId,
       secteur: original.secteur,
@@ -190,7 +196,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       file_name: fileName,
       file_size_mb: fileSizeMb,
       champs_actifs: withRequiredTemplateFields(original.secteur ?? 'telephonie', selected.has('champs') ? original.champs_actifs ?? [] : []),
-      file_config: remapQuestionRefs(newFileConfig, idMap),
+      file_config: remapQuestionRefs(fileConfigCopie, idMap),
       statut: 'brouillon',
       test_result: null,
       claude_model:

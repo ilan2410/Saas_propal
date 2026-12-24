@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import type { PropositionTemplate, SpConfigResiliation, WordConfig } from '@/types';
 import { DEFAULT_SP_CONFIG_RESILIATION } from '@/lib/sp/resiliation';
 import { supportsSp } from '@/lib/templates/supportsSp';
+import { tousLesTemplatesSpEnModeDirect } from '@/lib/templates/modeDirect';
 
 interface Props {
   templates: PropositionTemplate[];
@@ -62,6 +63,7 @@ function getElementOptions(secteur?: string): Array<{
 
 export function SpResiliationManager({ templates }: Props) {
   const wordTemplates = useMemo(() => getWordTemplates(templates), [templates]);
+  const sansQuestions = tousLesTemplatesSpEnModeDirect(templates);
   const [templateId, setTemplateId] = useState<string>(wordTemplates[0]?.id ?? '');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -196,7 +198,8 @@ export function SpResiliationManager({ templates }: Props) {
           <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
             <p className="text-xs font-semibold text-blue-800">Rappel produit</p>
             <p className="text-xs text-blue-700 mt-1">
-              La question SP d&apos;indemnité reste manuelle. Cette configuration sert uniquement à calculer l&apos;estimation affichable depuis la SA.
+              {!sansQuestions && 'La question SP d’indemnité reste manuelle. '}
+              Cette configuration sert uniquement à calculer l&apos;estimation affichable depuis la SA.
             </p>
           </div>
         </div>

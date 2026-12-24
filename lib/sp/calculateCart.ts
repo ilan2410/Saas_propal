@@ -287,6 +287,164 @@ export function toWordBureautiqueFields(specs?: SpBureautiqueSpecs): SpBureautiq
   };
 }
 
+// ── Volumes de copies constatés en SA ────────────────────────────────
+
+export interface SaMachineCopiesEstimate {
+  materiel: string;
+  noir: number;
+  couleur: number;
+  total: number;
+}
+
+export interface SaMonthlyCopiesEstimate {
+  noir: number;
+  couleur: number;
+  total: number;
+  machines?: SaMachineCopiesEstimate[];
+}
+
+const DAYS_PER_MONTH = 30.44;
+const MS_PER_DAY = 86400000;
+
+/** Dates JJ/MM/AAAA (format imposé par le prompt), tolère - et . ainsi que l'ISO. */
+function parseReleveCompteurDate(raw: unknown): number | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const s = raw.trim();
+  const fr = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
+  if (fr) {
+    const year = Number(fr[3].length === 2 ? `20${fr[3]}` : fr[3]);
+    const t = new Date(year, Number(fr[2]) - 1, Number(fr[1])).getTime();
+    return Number.isNaN(t) ? null : t;
+  }
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    const t = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])).getTime();
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+}
+
+/** Compteurs/volumes : entiers, tolère les espaces de milliers (« 12 345 »). */
+function parseCompteurValue(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (typeof raw !== 'string') return 0;
+  const n = Number(raw.replace(/[^\d]/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Volume mensuel de copies constaté en SA (pages/mois, tout le parc).
+ * Priorité aux volume_mensuel_* extraits par le modèle ; sinon dérivation à
+ * partir des relevés compteurs datés d'une même machine (delta / durée).
+ */
+export function estimateSaMonthlyCopies(
+  donneesExtraites: Record<string, unknown> | null | undefined,
+): SaMonthlyCopiesEstimate | null {
+  if (!donneesExtraites) return null;
+  const sa =
+    donneesExtraites.situation_actuelle !== null &&
+    typeof donneesExtraites.situation_actuelle === 'object' &&
+    !Array.isArray(donneesExtraites.situation_actuelle)
+      ? (donneesExtraites.situation_actuelle as Record<string, unknown>)
+      : {};
+  // Les relevés peuvent exister à la racine et sous situation_actuelle (source
+  // dupliquée par buildLegacySaData) : le regroupement par matériel absorbe ce
+  // doublon — un seul volume est retenu par machine dans les deux cas.
+  const entries = [donneesExtraites.releves_compteurs, sa.releves_compteurs]
+    .flatMap((arr) => (Array.isArray(arr) ? arr : []))
+    .filter((e): e is Record<string, unknown> => e !== null && typeof e === 'object' && !Array.isArray(e));
+  if (entries.length === 0) return null;
+
+  const materielsList = [donneesExtraites.materiels, sa.materiels]
+    .flatMap((arr) => (Array.isArray(arr) ? arr : []))
+    .filter((m): m is Record<string, unknown> => m !== null && typeof m === 'object' && !Array.isArray(m));
+
+  const stripParenthesizedSerial = (value: string): string =>
+    value.replace(/\s*\([^)]*\d[^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const resolveMachineLabel = (rawName: string, index: number): string => {
+    const trimmed = rawName.trim();
+    const keyLower = trimmed.toLowerCase();
+    for (const m of materielsList) {
+      const marque = String(m.marque ?? '').trim();
+      const modele = String(m.modele ?? '').trim();
+      const serie = String(m.numero_serie ?? '').trim();
+      const fullModel = [marque, modele].filter(Boolean).join(' ').trim();
+      const candidates = [serie, modele, fullModel].map((s) => s.toLowerCase()).filter(Boolean);
+      if (keyLower && candidates.some((c) => c === keyLower || c.includes(keyLower) || keyLower.includes(c))) {
+        return stripParenthesizedSerial(fullModel || modele || trimmed) || serie || `Machine ${index + 1}`;
+      }
+    }
+    return stripParenthesizedSerial(trimmed) || trimmed || `Machine ${index + 1}`;
+  };
+
+  type Releve = { rawLabel: string; noir: number; couleur: number; volNoir: number; volCouleur: number; date: number | null };
+  const byMateriel = new Map<string, Releve[]>();
+  for (const e of entries) {
+    const rawLabel = String(e.materiel ?? e.numero_serie ?? e.modele ?? '').trim();
+    const materiel = rawLabel.toLowerCase() || '__inconnu__';
+    const list = byMateriel.get(materiel) ?? [];
+    list.push({
+      rawLabel,
+      noir: parseCompteurValue(e.compteur_noir),
+      couleur: parseCompteurValue(e.compteur_couleur),
+      volNoir: parseCompteurValue(e.volume_mensuel_noir),
+      volCouleur: parseCompteurValue(e.volume_mensuel_couleur),
+      date: parseReleveCompteurDate(e.date_releve),
+    });
+    byMateriel.set(materiel, list);
+  }
+
+  let noir = 0;
+  let couleur = 0;
+  let found = false;
+  const machines: SaMachineCopiesEstimate[] = [];
+  let machineIndex = 0;
+  for (const releves of byMateriel.values()) {
+    const dated = releves.filter((r) => r.date !== null).sort((a, b) => a.date! - b.date!);
+    const ordered = dated.length > 0 ? dated : releves;
+    const label = resolveMachineLabel(ordered[ordered.length - 1]?.rawLabel ?? '', machineIndex);
+    machineIndex += 1;
+    // Un relevé sans date (non imprimée sur la facture) peut être le seul à porter
+    // le volume : il passe après les relevés datés, sans être écarté.
+    const undated = releves.filter((r) => r.date === null);
+    const withVolume = [...undated, ...dated].reverse().find((r) => r.volNoir > 0 || r.volCouleur > 0);
+    if (withVolume) {
+      const mNoir = Math.round(withVolume.volNoir);
+      const mCouleur = Math.round(withVolume.volCouleur);
+      noir += mNoir;
+      couleur += mCouleur;
+      machines.push({ materiel: label, noir: mNoir, couleur: mCouleur, total: mNoir + mCouleur });
+      found = true;
+      continue;
+    }
+    if (dated.length >= 2) {
+      const first = dated[0];
+      const last = dated[dated.length - 1];
+      const months = (last.date! - first.date!) / (MS_PER_DAY * DAYS_PER_MONTH);
+      if (months >= 0.5 && (last.noir > first.noir || last.couleur > first.couleur)) {
+        const mNoir = Math.max(0, last.noir - first.noir) / months;
+        const mCouleur = Math.max(0, last.couleur - first.couleur) / months;
+        noir += mNoir;
+        couleur += mCouleur;
+        const rNoir = Math.round(mNoir);
+        const rCouleur = Math.round(mCouleur);
+        machines.push({ materiel: label, noir: rNoir, couleur: rCouleur, total: rNoir + rCouleur });
+        found = true;
+      }
+    }
+  }
+  if (!found) return null;
+  noir = Math.round(noir);
+  couleur = Math.round(couleur);
+  return {
+    noir,
+    couleur,
+    total: noir + couleur,
+    ...(machines.length > 0 ? { machines } : {}),
+  };
+}
+
 function defaultPrixUnitaire(p: CatalogueProduit): number {
   if (p.type_frequence === 'mensuel') return p.prix_mensuel ?? 0;
   return p.prix_vente ?? 0;

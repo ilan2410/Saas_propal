@@ -51,6 +51,7 @@ import {
   SpInteractiveCartAndChecklist,
   useEditableSpResumeController,
 } from '@/components/propositions/sp-variants-ux/useEditableSpResumeController';
+import { HeaderSpTotal } from '@/components/propositions/HeaderTotals';
 import { SaCategoryReference } from '@/components/propositions/sp-variants-ux/SaReference';
 import { SpGuidedWizard } from '@/components/propositions/sp-variants-ux/SpGuidedWizard';
 import { SA_CATEGORIES_BY_STEP } from '@/lib/sp/saReference';
@@ -350,6 +351,8 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
           );
         })}
       </div>
+
+      <HeaderSpTotal mensuel={ctrl.totalMensuelFinal} secteur={ctrl.secteur} />
 
       {/* 3. Zone centrale (8 col) + Colonne sticky avec ascenseur de navigation interne (4 col) */}
       <div ref={stepTopAnchorRef} className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start scroll-mt-28">
