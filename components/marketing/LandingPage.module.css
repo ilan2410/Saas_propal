@@ -17,7 +17,7 @@
 .page :is(main, section, figure, [id="exemple"]) { scroll-margin-top: 88px; }
 .skip { position: fixed; top: -100px; left: 12px; background: white; padding: 12px; z-index: 60; }
 .skip:focus { top: 12px; }
-.wrap, .split, .steps { width: min(89%, 1250px); margin-inline: auto; }
+.wrap, .split { width: min(89%, 1250px); margin-inline: auto; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 7%; align-items: center; }
 .page :is(h1, h2) { font-weight: 610; text-wrap: balance; }
 .page h2 { font-size: clamp(36px, 3.55vw, 54px); line-height: 1.08; letter-spacing: -.048em; }
@@ -64,11 +64,6 @@
 .watch small { font-size: 13px; font-weight: 450; color: var(--muted); }
 @keyframes enter { from { opacity: .45; transform: translateY(5px); } }
 .process figcaption { font-size: 13px; color: var(--muted); }
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3%; padding: 38px 0; }
-.steps li { display: flex; gap: 16px; }
-.steps span { color: var(--teal); font-weight: 600; font-size: 13px; margin-top: 4px; }
-.steps strong { font-size: 18px; letter-spacing: -.025em; font-weight: 620; }
-.steps p { font-size: 14px; color: var(--muted); margin-top: 5px; }
 
 .process, .models, .simulator, .team, .faq, .contact { padding-block: var(--space); }
 .process, .faq { background: #f6f9fb; border-block: 1px solid #e7eef1; }
@@ -159,7 +154,7 @@
 .contact { text-align: center; }
 .contact .lead { max-width: 590px; margin-inline: auto; margin-bottom: 30px; }
 .footer { background: var(--navy); color: #dce8ee; font-size: 14px; }
-.footer .wrap { display: flex; align-items: center; gap: 30px; padding-block: 32px; }
+.footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 30px; padding-block: 32px; }
 .footer .logo { margin-right: auto; }
 .footer a:hover { color: #6ce3d4; }
 
@@ -204,11 +199,58 @@
   .actions { gap: 14px; }
   .actions .primary { font-size: 14px; padding: 0 15px; gap: 10px; }
   .watch { font-size: 14px; }
-  .steps strong { font-size: 16px; }
   .header nav { gap: 19px; }
   .features { grid-template-columns: 1fr 1fr; }
 }
+.captures { padding-block: var(--space); border-bottom: 1px solid var(--line); }
+.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.gallery a {
+  display: grid; align-items: center; aspect-ratio: 1.56; cursor: zoom-in;
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 8px 28px #081f3c0d;
+}
+.gallery img { width: 100%; height: auto; }
+.gallery figcaption { margin-top: 16px; font-weight: 550; font-size: 15px; }
 @media (max-width: 950px) {
+  .captures .wrap { max-width: 610px; }
+  .gallery { grid-template-columns: 1fr; }
+}
+.comparison, .security { padding-block: var(--space); border-bottom: 1px solid var(--line); }
+.comparison .split { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 6%; }
+.choices { display: flex; gap: 6px; }
+.choices button { padding: 10px 16px; border-radius: 24px; font-weight: 600; background: #eef4f6; }
+.choices button[aria-pressed="true"] { color: white; background: var(--navy); }
+.comparison table { width: 100%; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+.comparison caption, .proof { color: var(--muted); text-align: left; font-size: 14px; padding: 16px 0; }
+.comparison :is(th, td) { padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.comparison th:first-child { text-align: left; }
+.comparison tbody th { font-weight: 450; }
+.comparison tfoot { font-weight: 700; }
+.comparison tr > :last-child { color: #006566; }
+.saving { padding: 18px; margin-top: 18px; background: #e1f8f4; border-radius: 14px; color: #005455; }
+.saving strong { font-size: 19px; }
+.quotes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 36px; }
+.quotes figure { display: flex; flex-direction: column; padding: clamp(20px, 2vw, 32px); background: #f6f9fb; border-radius: 18px; }
+.quotes h3 { font-size: 21px; line-height: 1.25; font-weight: 620; letter-spacing: -.025em; }
+.quotes blockquote { margin: 18px 0 24px; color: var(--muted); line-height: 1.65; }
+.quotes figcaption { margin-top: auto; border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; font-weight: 550; }
+@media (max-width: 950px) {
+  .quotes { grid-template-columns: 1fr; gap: 16px; }
+}
+.person { display: grid; justify-items: center; gap: 6px; margin: 20px auto; font-style: normal; }
+.person a { text-decoration: underline; }
+@media (min-width: 650px) and (max-height: 850px) {
+  .form { gap: 10px; padding: 22px 28px; }
+  .form details label { margin-top: 6px; }
+  .form p { margin-top: 4px; }
+}
+@media (max-width: 600px) {
+  .comparison table { font-size: clamp(11px, 3.36vw, 15px); }
+  .comparison :is(th, td) { padding: 10px 2px; }
+  .saving strong { font-size: 16px; }
+}
+@media (max-width: 950px) {
+  .comparison .split { grid-template-columns: 1fr; gap: 32px; }
   .header a:not(:first-child):not(:last-of-type) { display: none; }
   .header nav { height: 70px; }
   .hero .wrap { flex-direction: column; gap: 36px; }
@@ -217,8 +259,7 @@
   .copy h1 { font-size: clamp(32px, 7.9vw, 58px); }
   .hero::before { width: 100%; top: 50%; }
   .hero { background: linear-gradient(white 20%, #e2f6f4 88%); }
-  .steps, .split, .faq .split, .team .wrap, .simulator .wrap { max-width: 610px; }
-  .steps { grid-template-columns: 1fr; gap: 23px; }
+  .split, .faq .split, .team .wrap, .simulator .wrap { max-width: 610px; }
   .split, .faq .split, .calculator { grid-template-columns: 1fr; gap: 36px; }
   .documents { order: 1; }
   .result { border-left: 0; border-top: 1px solid #ffffff33; padding: 28px 0 0; }
@@ -238,7 +279,6 @@
   .actions { margin-top: 20px; flex-direction: column; gap: 5px; }
   .actions .primary, .result .primary, .contact .primary { min-height: 49px; width: 100%; font-size: 16px; }
   .watch span { width: 25px; height: 25px; }
-  .steps { padding-block: 28px; }
   .page h2 { font-size: clamp(31px, 8.3vw, 40px); }
   .poster span { width: 48px; height: 48px; }
   .features { grid-template-columns: 1fr; gap: 21px; margin-top: 26px; }

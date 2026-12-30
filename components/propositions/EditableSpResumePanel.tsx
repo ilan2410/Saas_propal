@@ -465,6 +465,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                       frameLabel={ctrl.lbl('mobile')}
                       catalogue={ctrl.catalogue}
                       onAddProduct={ctrl.handleAddProduct}
+                      onCreateProduct={ctrl.handleCreateAndAddProduct}
+                      secteur={ctrl.secteur}
+                      defaultFournisseur={ctrl.fournisseurPropose}
                     />
                   </div>
                 )}
@@ -524,6 +527,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                       frameLabel={ctrl.lbl('fixe')}
                       catalogue={ctrl.catalogue}
                       onAddProduct={ctrl.handleAddProduct}
+                      onCreateProduct={ctrl.handleCreateAndAddProduct}
+                      secteur={ctrl.secteur}
+                      defaultFournisseur={ctrl.fournisseurPropose}
                     />
                   </div>
                 )}
@@ -577,6 +583,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                     frameLabel={ctrl.lbl('internet')}
                     catalogue={ctrl.catalogue}
                     onAddProduct={ctrl.handleAddProduct}
+                    onCreateProduct={ctrl.handleCreateAndAddProduct}
+                    secteur={ctrl.secteur}
+                    defaultFournisseur={ctrl.fournisseurPropose}
                   />
                 </div>
               )}
@@ -650,6 +659,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                     frameLabel={ctrl.lbl('materiel')}
                     catalogue={ctrl.catalogue}
                     onAddProduct={ctrl.handleAddProduct}
+                    onCreateProduct={ctrl.handleCreateAndAddProduct}
+                    secteur={ctrl.secteur}
+                    defaultFournisseur={ctrl.fournisseurPropose}
                   />
                 </div>
               )}
@@ -695,6 +707,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                     frameLabel={ctrl.lbl('installations')}
                     catalogue={ctrl.catalogue}
                     onAddProduct={ctrl.handleAddProduct}
+                    onCreateProduct={ctrl.handleCreateAndAddProduct}
+                    secteur={ctrl.secteur}
+                    defaultFournisseur={ctrl.fournisseurPropose}
                   />
                 </div>
               )}
@@ -841,6 +856,9 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                     frameLabel={ctrl.lbl('cadeaux')}
                     catalogue={ctrl.catalogue}
                     onAddProduct={ctrl.handleAddProduct}
+                    onCreateProduct={ctrl.handleCreateAndAddProduct}
+                    secteur={ctrl.secteur}
+                    defaultFournisseur={ctrl.fournisseurPropose}
                   />
                 </div>
               )}

@@ -1,6 +1,13 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { countAudience } from '@/lib/marketing/count';
 import { POST } from './route';
+
+vi.mock('next/server', async importOriginal => ({
+  ...await importOriginal<typeof import('next/server')>(),
+  after: (callback: () => void) => callback(),
+}));
+vi.mock('@/lib/marketing/count', () => ({ countAudience: vi.fn() }));
 
 const { insert, sendEmail } = vi.hoisted(() => ({ insert: vi.fn(), sendEmail: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({
@@ -37,6 +44,7 @@ describe('Demandes de démo', () => {
       sector, email: 'camille@example.org', phone: null, confirmation_requested: false,
     }));
     expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(countAudience).toHaveBeenCalledWith('submitted');
   });
 
   it('accepte un téléphone seul en bureautique', async () => {
@@ -49,12 +57,14 @@ describe('Demandes de démo', () => {
 
   it.each([{ sector: 'autre' }, { sector: 'bureautique', consent: false }])('refuse %o', async data => {
     expect((await POST(request(data))).status).toBe(400);
+    expect(countAudience).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it('ignore les demandes avec le champ anti-robot rempli', async () => {
     expect((await POST(request({ sector: 'les_deux', website: 'example.com' }))).status).toBe(200);
+    expect(countAudience).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });

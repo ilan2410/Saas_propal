@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { countAudience } from '@/lib/marketing/count';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resolveOrigin } from '@/lib/email/auth-emails';
 import { sendEmail } from '@/lib/email/resend';
@@ -66,6 +67,8 @@ export async function POST(request: NextRequest) {
     console.error('Erreur enregistrement contact:', insertError);
     return NextResponse.json({ error: "Impossible d'enregistrer votre demande." }, { status: 500 });
   }
+
+  after(() => countAudience('submitted'));
 
   // La demande est enregistrée : un échec d'envoi d'email ne doit pas la faire échouer.
   const origin = resolveOrigin(request);

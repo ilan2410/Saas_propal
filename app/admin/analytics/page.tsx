@@ -1,3 +1,4 @@
+import { audienceLabels } from '@/lib/marketing/audience';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { BarChart3, Coins, Database, Hash } from 'lucide-react';
@@ -67,7 +68,7 @@ export default async function AdminAnalyticsPage({
 
   // Lectures paginées : PostgREST tronque à 1000 lignes en silence, ce qui
   // ferait cesser de croître le coût cumulé sans le moindre signe.
-  const [monthRows, allTimeRows, organizationsResult, settingsResult, storage] =
+  const [monthRows, allTimeRows, organizationsResult, settingsResult, storage, audience] =
     await Promise.all([
       fetchAllRows<UsageRow>(async (from, to) => {
         const { data } = await service.from('ai_usage_events').select(COLUMNS)
@@ -86,8 +87,10 @@ export default async function AdminAnalyticsPage({
       service.from('organizations').select('id, nom, tarif_par_proposition'),
       service.from('platform_settings').select('key, value'),
       fetchStorageUsage(service),
+      service.from('landing_audience').select('event_name, total').eq('month_start', month.key + '-01'),
     ]);
 
+  const counts = new Map(audience.data?.map(row => [row.event_name, Number(row.total)]));
   const rate = parseUsdToEurRate(
     (settingsResult.data ?? []).find((setting) => setting.key === 'usd_to_eur_rate')?.value,
   );
@@ -162,7 +165,7 @@ export default async function AdminAnalyticsPage({
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold text-gray-900">Coûts &amp; stockage</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Audience, coûts et stockage</h1>
         <p className="text-gray-600 mt-2">
           Coût réel des extractions en tokens Claude et volumétrie occupée par chaque client.
           Les coûts sont comptabilisés depuis la mise en service de cet écran ; le stockage
@@ -185,6 +188,23 @@ export default async function AdminAnalyticsPage({
           </Link>
         ))}
       </div>
+
+      <section className="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 className="text-lg font-semibold">Audience de la page d’accueil · {month.key}</h2>
+        {audience.error ? <p>Les compteurs d’audience sont indisponibles.</p> : <>
+          <p className="mt-1 text-sm text-gray-600">
+            Chaque interaction est comptée une fois par chargement de page. Les demandes sont comptées après enregistrement.
+          </p>
+          <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Object.entries(audienceLabels).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between gap-3 border-b py-2">
+                <dt className="text-sm text-gray-700">{label}</dt>
+                <dd className="font-semibold tabular-nums">{(counts.get(key) ?? 0).toLocaleString('fr-FR')}</dd>
+              </div>
+            ))}
+          </dl>
+        </>}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
         {cards.map((card) => (

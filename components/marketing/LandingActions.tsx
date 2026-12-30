@@ -1,14 +1,19 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Play, X } from 'lucide-react';
 import { ContactForm } from './ContactForm';
 import s from './LandingPage.module.css';
+
+export type Sector = 'telephonie' | 'bureautique';
+export const SectorChoice = createContext<(sector: Sector) => void>(() => {});
 
 type Action = 'demo' | 'video';
 const OpenDialog = createContext<(action: Action) => void>(() => {});
 
 export function LandingActions({ children }: { children: ReactNode }) {
+  const [sector, setSector] = useState<Sector>('telephonie');
+  const [ended, setEnded] = useState(false);
   const demo = useRef<HTMLDialogElement>(null);
   const movie = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -34,12 +39,12 @@ export function LandingActions({ children }: { children: ReactNode }) {
 
   return (
     <OpenDialog.Provider value={open}>
-      {children}
+      <SectorChoice.Provider value={setSector}>{children}</SectorChoice.Provider>
       <dialog ref={demo} aria-labelledby="demo-title" className={s.dialog}
         onClick={e => { if (e.target === e.currentTarget) demo.current?.close(); }}>
         <div>
           <button className={s.close} aria-label="Fermer" onClick={() => demo.current?.close()}><X /></button>
-          <ContactForm />
+          <ContactForm sector={sector} />
         </div>
       </dialog>
       <dialog ref={movie} className={s.film} aria-label="Présentation de Proboost"
@@ -47,12 +52,12 @@ export function LandingActions({ children }: { children: ReactNode }) {
         onClick={e => { if (e.target === e.currentTarget) movie.current?.close(); }}>
         <div>
           <button className={s.close} aria-label="Fermer" onClick={() => movie.current?.close()}><X /></button>
-          <video ref={video} playsInline controls preload="none" src="/videos/proboost-promo.mp4" aria-label="Exemple de proposition télécom en 1 min 12">
-            <a href="/videos/proboost-promo.mp4">Télécharger la vidéo</a>
+          <video ref={video} onEnded={() => setEnded(true)} onPlay={() => setEnded(false)} playsInline controls preload="none" src="/videos/proboost-presentation-v3.mp4" aria-label="Exemples télécom et bureautique en 1 min 22">
+            <a href="/videos/proboost-presentation-v3.mp4">Télécharger la vidéo</a>
           </video>
-          <button className={s.primary} onClick={() => { movie.current?.close(); open('demo'); }}>
+          {ended && <button className={s.primary} onClick={() => { movie.current?.close(); open('demo'); }}>
             Demander une démo <ArrowRight />
-          </button>
+          </button>}
         </div>
       </dialog>
     </OpenDialog.Provider>
@@ -72,10 +77,10 @@ export function VideoButton({ children }: { children?: ReactNode }) {
   const open = useContext(OpenDialog);
   return (
     <button className={children ? s.poster : s.watch} onClick={() => open('video')}
-      aria-label="Voir la vidéo de présentation, 1 minute 12" aria-haspopup="dialog">
+      aria-label="Voir la vidéo de présentation, 1 minute 22" aria-haspopup="dialog">
       {children}
       <span><Play fill="currentColor" aria-hidden="true" /></span>
-      {children ? <small>1 min 12</small> : <>Voir la vidéo <small>1 min 12</small></>}
+      {children ? <small>1 min 22</small> : <>Voir la vidéo <small>1 min 22</small></>}
     </button>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { SectorChoice } from './LandingActions';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   Check, FileSignature, FileText, Files, Palette, Pause, PhoneCall,
   Play, Printer, ScanText, Signal, Smartphone,
@@ -23,7 +24,7 @@ const dossiers = {
     icon: Printer,
     documents: ['Contrat de location', 'Relevé de compteurs'],
     fields: [
-      { icon: Printer, name: 'imageFORCE C5100', detail: 'Location', quantity: '3', price: '249 €', unit: 'trimestre' },
+      { icon: Printer, name: 'Copieur A3 couleur', detail: 'Location', quantity: '3', price: '249 €', unit: 'trimestre' },
       { icon: Palette, name: 'Copies couleur', detail: 'Moyenne trimestrielle', quantity: '4 500', price: '0,045 €', unit: 'copie' },
       { icon: Files, name: 'Copies N&B', detail: 'Moyenne trimestrielle', quantity: '12 000', price: '0,005 €', unit: 'copie' },
     ],
@@ -31,6 +32,7 @@ const dossiers = {
 } as const;
 
 export function ProposalPreview() {
+  const choose = useContext(SectorChoice);
   const [activity, setActivity] = useState<keyof typeof dossiers>('telephonie');
   const [cycle, setCycle] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -40,6 +42,7 @@ export function ProposalPreview() {
   const action = paused ? 'Reprendre l’animation' : 'Mettre l’animation en pause';
 
   function selectActivity(key: keyof typeof dossiers) {
+    choose(key);
     if (key === activity) return;
     setActivity(key);
     if (!paused) setCycle(value => value + 1);

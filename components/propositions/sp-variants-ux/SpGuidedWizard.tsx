@@ -249,6 +249,9 @@ function GuidedProductCategory({
           frameLabel={label}
           catalogue={ctrl.catalogue}
           onAddProduct={ctrl.handleAddProduct}
+          onCreateProduct={ctrl.handleCreateAndAddProduct}
+          secteur={ctrl.secteur}
+          defaultFournisseur={ctrl.fournisseurPropose}
         />
       </div>
     </div>

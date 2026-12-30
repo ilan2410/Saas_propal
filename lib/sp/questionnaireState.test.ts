@@ -17,7 +17,9 @@ function makeQuestion(overrides: Partial<SpQuestion> & { id: string }): SpQuesti
     actif: true,
     obligatoire: true,
     affichage: 'texte_court',
-    source: 'manuel',
+    source: 'aucune',
+    consequences: [],
+    priorite_ia: 'normale',
     ...overrides,
   };
 }

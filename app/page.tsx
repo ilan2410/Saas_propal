@@ -6,10 +6,18 @@ import { LandingPage } from '@/components/marketing/LandingPage';
 import { PUBLIC_SITE_URL } from '@/lib/marketing/site';
 import type { Metadata } from 'next';
 
+const title = 'Logiciel de propositions commerciales télécom et bureautique | Proboost';
+const description = 'Préparez vos offres télécom et bureautique à partir de factures et de contrats. Vérifiez les données et générez vos propositions dans vos modèles Word ou Excel.';
+const image = new URL('marketing/presentation.jpg', PUBLIC_SITE_URL).href;
+
 export const metadata: Metadata = {
-  title: 'Propositions commerciales télécom et bureautique | Proboost',
-  description:
-    'Préparez vos offres télécom et bureautique à partir de factures et de contrats. Vérifiez les données et générez vos propositions dans vos modèles Word ou Excel.',
+  title,
+  description,
+  openGraph: {
+    title, description, url: PUBLIC_SITE_URL, locale: 'fr_FR', type: 'website',
+    images: [{ url: image, width: 1200, height: 630, alt: 'Présentation de Proboost' }],
+  },
+  twitter: { card: 'summary_large_image', title, description, images: [image] },
   alternates: { canonical: PUBLIC_SITE_URL },
   verification: {
     other: { 'msvalidate.01': '95829C8A4B48A3D397ADB55EAEBE3198' },
