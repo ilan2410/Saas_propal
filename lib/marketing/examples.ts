@@ -1,4 +1,4 @@
 export function estimateHours(team: number, weeklyOffers: number, minutes: number) {
-  const weekly = team * weeklyOffers * minutes / 60;
-  return { weekly, monthly: weekly * 52 / 12, yearly: weekly * 52 };
+  const weekly = team * weeklyOffers * Math.max(0, minutes) / 60;
+  return { weekly, monthly: weekly * 45 / 12, yearly: weekly * 45 };
 }

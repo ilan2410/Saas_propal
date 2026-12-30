@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
 import { CONTACT_SECTORS, CONTACT_TEAM_SIZES } from '@/lib/contact/schema';
+import { landing } from '@/lib/marketing/landing';
+import type { Sector } from './LandingActions';
 import styles from './LandingPage.module.css';
 
-export function ContactForm() {
+export function ContactForm({ sector }: { sector: Sector }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -64,7 +66,7 @@ export function ContactForm() {
     <form className={styles.form} onSubmit={onSubmit}>
       <div>
         <h2 id="demo-title">Demander une démo</h2>
-        <p>Nous vous recontactons pour organiser une présentation adaptée à votre activité.</p>
+        <p>{landing.DELAI_REPONSE ? 'Réponse sous 24 h ouvrées, sans engagement' : 'Sans engagement'}</p>
       </div>
       <div className={styles.fields}>
         <label>Nom et prénom
@@ -74,12 +76,12 @@ export function ContactForm() {
           <input name="company" required minLength={2} maxLength={160} autoComplete="organization" placeholder="Mon entreprise" />
         </label>
       </div>
-      <fieldset>
+      <fieldset key={sector}>
         <legend>Votre activité</legend>
         <div className={styles.options}>
           {CONTACT_SECTORS.map(({ value, label }) => (
             <label key={value}>
-              <input className="sr-only" type="radio" name="sector" required value={value} />
+              <input className="sr-only" type="radio" name="sector" defaultChecked={value === sector} required value={value} />
               {value === 'telephonie' ? 'Télécom' : label}
             </label>
           ))}

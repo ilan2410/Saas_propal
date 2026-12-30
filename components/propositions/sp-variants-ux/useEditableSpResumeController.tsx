@@ -81,6 +81,7 @@ import {
   syncLinkedAddresses,
 } from '@/lib/sp/questionVariables';
 import { maskPhoneInput, normalizePhoneNumber } from '@/lib/utils/formatting';
+import { QuickCreateProductModal } from '@/components/propositions/sp-variants-ux/QuickCreateProductModal';
 
 export const TELECOM_CATEGORIES = new Set<CatalogueCategorie>(['fixe', 'mobile']);
 
@@ -688,7 +689,7 @@ export function useEditableSpResumeController({
   initialSp,
   initialReponses,
   questions,
-  catalogue,
+  catalogue: initialCatalogue,
   initialDonneesExtraites,
   saTotalMensuel,
   spConfigLoyer,
@@ -707,6 +708,13 @@ export function useEditableSpResumeController({
   sepaMandatActif = false,
   secteur: secteurProp,
 }: EditableSpResumePanelProps) {
+  const [catalogue, setCatalogue] = useState<CatalogueProduit[]>(initialCatalogue);
+  const catalogueRef = useRef<CatalogueProduit[]>(initialCatalogue);
+  useEffect(() => {
+    catalogueRef.current = initialCatalogue;
+    setCatalogue(initialCatalogue);
+  }, [initialCatalogue]);
+
   const effectiveSecteur = useMemo<'telephonie' | 'bureautique'>(() => {
     if (secteurProp === 'bureautique' || secteurProp === 'telephonie') return secteurProp;
     if (catalogue.length > 0 && catalogue.every((p) => p.secteur_catalogue === 'bureautique')) return 'bureautique';
@@ -935,7 +943,7 @@ export function useEditableSpResumeController({
             initialSp,
             nextReponses,
             questions,
-            catalogue,
+            catalogueRef.current,
             nextDonnees,
             effectiveSpConfigLoyer,
             spConfigMoisOfferts,
@@ -1020,7 +1028,7 @@ export function useEditableSpResumeController({
       if (modeRemisesOperateur === 'automatique') {
         const eligibles = getEligibleDiscountProducts({
           rules: effectiveDiscountRules,
-          products: catalogue,
+          products: catalogueRef.current,
           reponses: nextReponses,
           donneesExtraites,
           spPreferencesProduits,
@@ -1057,7 +1065,7 @@ export function useEditableSpResumeController({
         const nextCart = calculateCartSummary(
           nextReponses,
           questions,
-          catalogue,
+          catalogueRef.current,
           donneesExtraites,
           effectiveSpConfigLoyer,
           spConfigMoisOfferts,
@@ -1237,11 +1245,12 @@ export function useEditableSpResumeController({
       if (!visible(libelleKey)) return false;
       const currentLines = grouped[frame] ?? [];
       if (currentLines.length > 0) return true;
+      if (modeDirect) return true;
       return catalogue.some(
         (p) => p.actif !== false && matchesFrameCategory(p, frame, effectiveSecteur),
       );
     },
-    [effectiveSecteur, visible, grouped, catalogue],
+    [effectiveSecteur, visible, grouped, catalogue, modeDirect],
   );
 
   const hasFasFrame = useMemo(() => {
@@ -1403,6 +1412,16 @@ export function useEditableSpResumeController({
       });
     }
     applyReponsesUpdate(next);
+  };
+
+  const handleCreateAndAddProduct = (produit: CatalogueProduit) => {
+    const updatedCatalogue = [
+      ...catalogueRef.current.filter((p) => p.id !== produit.id),
+      produit,
+    ];
+    catalogueRef.current = updatedCatalogue;
+    setCatalogue(updatedCatalogue);
+    handleAddProduct(produit);
   };
 
   const indemQuestion = useMemo(
@@ -2403,6 +2422,7 @@ export function useEditableSpResumeController({
     handleUpdateBureautiqueSpecs,
     handleDeleteLine,
     handleAddProduct,
+    handleCreateAndAddProduct,
     handleUpdateIndemnites,
     autoMargeMode,
     loyerModifiable,
@@ -3164,21 +3184,37 @@ export function CategoryProductAdder({
   frameLabel,
   catalogue,
   onAddProduct,
+  onCreateProduct,
+  secteur,
+  defaultFournisseur,
   defaultOpen = false,
 }: {
   frameCategory: FrameCategory;
   frameLabel: string;
   catalogue: CatalogueProduit[];
   onAddProduct: (product: CatalogueProduit) => void;
+  onCreateProduct?: (product: CatalogueProduit) => void;
+  secteur?: 'telephonie' | 'bureautique';
+  defaultFournisseur?: string;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [search, setSearch] = useState('');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+
+  const resolvedSecteur: 'telephonie' | 'bureautique' = useMemo(() => {
+    if (secteur === 'bureautique' || secteur === 'telephonie') return secteur;
+    if (frameCategory === 'options') return 'bureautique';
+    if (catalogue.length > 0 && catalogue.every((p) => p.secteur_catalogue === 'bureautique')) {
+      return 'bureautique';
+    }
+    return 'telephonie';
+  }, [secteur, frameCategory, catalogue]);
 
   const eligibleProducts = useMemo(
     () =>
       catalogue
-        .filter((p) => p.actif !== false && matchesFrameCategory(p, frameCategory))
+        .filter((p) => p.actif !== false && matchesFrameCategory(p, frameCategory, resolvedSecteur))
         .filter((p) => {
           const q = search.trim().toLowerCase();
           if (!q) return true;
@@ -3188,21 +3224,52 @@ export function CategoryProductAdder({
             (p.description ?? '').toLowerCase().includes(q)
           );
         }),
-    [catalogue, frameCategory, search],
+    [catalogue, frameCategory, resolvedSecteur, search],
   );
+
+  const handleCreated = (product: CatalogueProduit) => {
+    if (onCreateProduct) {
+      onCreateProduct(product);
+    } else {
+      onAddProduct(product);
+    }
+    setSearch('');
+    setOpen(false);
+  };
 
   if (!open) {
     return (
-      <div className="px-3.5 py-2 bg-slate-50/50 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Ajouter un produit ({frameLabel})
-        </button>
-      </div>
+      <>
+        <div className="px-3.5 py-2 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Ajouter un produit ({frameLabel})
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreateModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+          >
+            <Plus className="w-3 h-3" />
+            Créer un produit
+          </button>
+        </div>
+
+        <QuickCreateProductModal
+          open={createModalOpen}
+          onClose={() => setCreateModalOpen(false)}
+          secteur={resolvedSecteur}
+          lockedFrameCategory={frameCategory}
+          frameLabel={frameLabel}
+          initialName=""
+          defaultFournisseur={defaultFournisseur}
+          onProductCreated={handleCreated}
+        />
+      </>
     );
   }
 
@@ -3222,6 +3289,14 @@ export function CategoryProductAdder({
         </div>
         <button
           type="button"
+          onClick={() => setCreateModalOpen(true)}
+          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Créer un produit
+        </button>
+        <button
+          type="button"
           onClick={() => {
             setOpen(false);
             setSearch('');
@@ -3235,9 +3310,19 @@ export function CategoryProductAdder({
 
       <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
         {eligibleProducts.length === 0 ? (
-          <p className="px-3 py-2.5 text-xs text-slate-400 italic">
-            Aucun produit {frameLabel.toLowerCase()} trouvé dans le catalogue.
-          </p>
+          <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+            <p className="text-xs text-slate-400 italic">
+              Aucun produit {frameLabel.toLowerCase()} trouvé dans le catalogue.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Créer « {search.trim() || frameLabel} »
+            </button>
+          </div>
         ) : (
           eligibleProducts.map((p) => {
             const unitPrice = p.type_frequence === 'mensuel' ? (p.prix_mensuel ?? 0) : (p.prix_vente ?? 0);
@@ -3269,6 +3354,17 @@ export function CategoryProductAdder({
           })
         )}
       </div>
+
+      <QuickCreateProductModal
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        secteur={resolvedSecteur}
+        lockedFrameCategory={frameCategory}
+        frameLabel={frameLabel}
+        initialName={search.trim()}
+        defaultFournisseur={defaultFournisseur}
+        onProductCreated={handleCreated}
+      />
     </div>
   );
 }
@@ -4276,6 +4372,7 @@ export function SpInteractiveCartAndChecklist({
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [addingInCart, setAddingInCart] = useState(false);
   const [cartSearch, setCartSearch] = useState('');
+  const [createInCartOpen, setCreateInCartOpen] = useState(false);
   const [remiseMoisOffertsDraft, setRemiseMoisOffertsDraft] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loyerSectionRef = useRef<HTMLDivElement | null>(null);
@@ -4796,6 +4893,9 @@ export function SpInteractiveCartAndChecklist({
                             frameLabel={cat.label}
                             catalogue={ctrl.catalogue}
                             onAddProduct={ctrl.handleAddProduct}
+                            onCreateProduct={ctrl.handleCreateAndAddProduct}
+                            secteur={ctrl.secteur}
+                            defaultFournisseur={ctrl.fournisseurPropose}
                           />
                         </div>
                       )}
@@ -4806,14 +4906,24 @@ export function SpInteractiveCartAndChecklist({
               {/* Bouton global d'ajout de produit dans le panier (comme SpRealTimeCart) */}
               <div className="pt-1">
                 {!addingInCart ? (
-                  <button
-                    type="button"
-                    onClick={() => setAddingInCart(true)}
-                    className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 transition-colors"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Ajouter un produit
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAddingInCart(true)}
+                      className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 transition-colors"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Ajouter un produit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateInCartOpen(true)}
+                      className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Créer un produit
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/30 p-2">
                     <div className="flex items-center gap-1">
@@ -4830,6 +4940,14 @@ export function SpInteractiveCartAndChecklist({
                       </div>
                       <button
                         type="button"
+                        onClick={() => setCreateInCartOpen(true)}
+                        className="shrink-0 inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 transition-colors"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Créer
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setAddingInCart(false);
                           setCartSearch('');
@@ -4842,9 +4960,19 @@ export function SpInteractiveCartAndChecklist({
                     </div>
                     <div className="max-h-40 overflow-y-auto rounded border border-slate-200 bg-white divide-y divide-slate-100">
                       {cartSearchResults.length === 0 ? (
-                        <p className="px-2.5 py-2 text-[11px] italic text-slate-400">
-                          Aucun produit trouvé.
-                        </p>
+                        <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+                          <p className="text-[11px] italic text-slate-400">
+                            Aucun produit trouvé.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setCreateInCartOpen(true)}
+                            className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Créer un produit
+                          </button>
+                        </div>
                       ) : (
                         cartSearchResults.map((p) => {
                           const unitPrice =
@@ -4880,6 +5008,18 @@ export function SpInteractiveCartAndChecklist({
                     </div>
                   </div>
                 )}
+                <QuickCreateProductModal
+                  open={createInCartOpen}
+                  onClose={() => setCreateInCartOpen(false)}
+                  secteur={ctrl.secteur}
+                  initialName={cartSearch.trim()}
+                  defaultFournisseur={ctrl.fournisseurPropose}
+                  onProductCreated={(product) => {
+                    ctrl.handleCreateAndAddProduct(product);
+                    setCartSearch('');
+                    setAddingInCart(false);
+                  }}
+                />
               </div>
             </div>
 
