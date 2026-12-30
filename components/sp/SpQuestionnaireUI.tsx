@@ -27,6 +27,14 @@ import { estimateResiliationFromSA } from '@/lib/sp/resiliation';
 import { evaluateObjectifsForRender } from '@/lib/sp/evaluateObjectifs';
 import SpObjectifsAccomplis from '@/components/sp/SpObjectifsAccomplis';
 import { PopupPortal } from '@/components/ui/PopupPortal';
+import {
+  getDraftReponseValue,
+  isDraftReponseId,
+  mergeBackSnapshotReponses,
+  restoreQuestionnaireState,
+  setDraftReponseValue,
+  stripDraftReponses,
+} from '@/lib/sp/questionnaireState';
 
 export interface SpQuestionnaireUIProps {
   questions: SpQuestion[];
@@ -464,6 +472,9 @@ function CatalogueMultipleChoiceInput({
   hidePrice = false,
   hidePrixEditing = false,
   hideCategorie = false,
+  initialSelectedNames,
+  initialReponses,
+  instanceId,
 }: {
   products: CatalogueProduit[];
   catalogue?: CatalogueProduit[];
@@ -473,26 +484,124 @@ function CatalogueMultipleChoiceInput({
   hidePrice?: boolean;
   hidePrixEditing?: boolean;
   hideCategorie?: boolean;
+  initialSelectedNames?: string[];
+  initialReponses?: SpQuestionReponse[];
+  instanceId?: string;
 }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string[]>>({});
-  const [optionQuantityValues, setOptionQuantityValues] = useState<Record<string, string>>({});
-  const [freeEntryEnabled, setFreeEntryEnabled] = useState(false);
-  const [freeEntryDraft, setFreeEntryDraft] = useState<FreeEntryDraft>(() => buildDefaultFreeEntryDraft(products));
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    const names = (initialSelectedNames ?? []).filter((n) => n !== FREE_ENTRY_MARKER);
+    return new Set(names);
+  });
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string[]>>(() => {
+    if (!instanceId || !initialReponses) return {};
+    const optRep = initialReponses.find((r) => r.question_id === `options_${instanceId}`);
+    if (!optRep || typeof optRep.valeur !== 'string') return {};
+    try {
+      const parsed = JSON.parse(optRep.valeur);
+      if (Array.isArray(parsed)) {
+        const result: Record<string, string[]> = {};
+        products.forEach((p) => {
+          const matching = (p.options_produits_ids ?? []).filter((oid) => parsed.includes(oid));
+          if (matching.length > 0) result[p.nom] = matching;
+        });
+        return result;
+      }
+    } catch { /* ignore */ }
+    return {};
+  });
+  const [optionQuantityValues, setOptionQuantityValues] = useState<Record<string, string>>(() => {
+    if (!instanceId || !initialReponses) return {};
+    const qtyOptRep = initialReponses.find((r) => r.question_id === `quantite_options_${instanceId}`);
+    if (!qtyOptRep || typeof qtyOptRep.valeur !== 'string') return {};
+    try {
+      const parsed = JSON.parse(qtyOptRep.valeur);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string>;
+      }
+    } catch { /* ignore */ }
+    return {};
+  });
+  const [freeEntryEnabled, setFreeEntryEnabled] = useState<boolean>(
+    () => (initialSelectedNames ?? []).includes(FREE_ENTRY_MARKER),
+  );
+  const [freeEntryDraft, setFreeEntryDraft] = useState<FreeEntryDraft>(() => {
+    if (instanceId && initialReponses) {
+      const libreRep = initialReponses.find((r) => r.question_id === `libre_${instanceId}`);
+      if (libreRep && typeof libreRep.valeur === 'string') {
+        try {
+          const parsed = JSON.parse(libreRep.valeur) as SpProduitLibre;
+          if (parsed && typeof parsed === 'object') {
+            return {
+              label: parsed.label ?? '',
+              prix: String(parsed.prix ?? ''),
+              categorie: parsed.categorie ?? 'equipement',
+              type_frequence: parsed.type_frequence ?? 'unique',
+            };
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    return buildDefaultFreeEntryDraft(products);
+  });
   const [search, setSearch] = useState('');
+  const [quantityValues, setQuantityValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    products.forEach((p) => { init[p.nom] = '1'; });
+    if (instanceId && initialReponses) {
+      const qRep = initialReponses.find((r) => r.question_id === `quantite_${instanceId}`);
+      if (qRep && typeof qRep.valeur === 'string') {
+        try {
+          const parsed = JSON.parse(qRep.valeur) as Record<string, string>;
+          if (parsed && typeof parsed === 'object') {
+            Object.entries(parsed).forEach(([k, v]) => { init[k] = String(v); });
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    return init;
+  });
   const [fasValues, setFasValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     products.forEach((p) => { init[p.nom] = p.prix_installation != null ? p.prix_installation.toString() : '0'; });
+    if (instanceId && initialReponses) {
+      const fRep = initialReponses.find((r) => r.question_id === `fas_${instanceId}`);
+      if (fRep && typeof fRep.valeur === 'string') {
+        try {
+          const parsed = JSON.parse(fRep.valeur) as Record<string, string>;
+          if (parsed && typeof parsed === 'object') {
+            products.forEach((p) => {
+              if (parsed[p.nom] !== undefined) {
+                const qty = getQuantityValue(quantityValues[p.nom]);
+                const totalFas = Number(parsed[p.nom]) || 0;
+                init[p.nom] = String(shouldMultiplyFas(p) && qty > 0 ? totalFas / qty : totalFas);
+              }
+            });
+          }
+        } catch { /* ignore */ }
+      }
+    }
     return init;
   });
   const [prixValues, setPrixValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     products.forEach((p) => { init[p.nom] = getProduitPrixValue(p); });
-    return init;
-  });
-  const [quantityValues, setQuantityValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    products.forEach((p) => { init[p.nom] = '1'; });
+    if (instanceId && initialReponses) {
+      const pRep = initialReponses.find((r) => r.question_id === `prix_${instanceId}`);
+      if (pRep && typeof pRep.valeur === 'string') {
+        try {
+          const parsed = JSON.parse(pRep.valeur) as Record<string, string>;
+          if (parsed && typeof parsed === 'object') {
+            products.forEach((p) => {
+              if (parsed[p.nom] !== undefined) {
+                const qty = getQuantityValue(quantityValues[p.nom]);
+                const totalPrix = Number(parsed[p.nom]) || 0;
+                init[p.nom] = String(qty > 0 ? totalPrix / qty : totalPrix);
+              }
+            });
+          }
+        } catch { /* ignore */ }
+      }
+    }
     return init;
   });
   const [editingPrixFor, setEditingPrixFor] = useState<string | null>(null);
@@ -811,11 +920,13 @@ function CatalogueMultipleChoiceInput({
 function MultipleChoiceInput({
   options,
   onSubmit,
+  initialSelected,
 }: {
   options: string[];
   onSubmit: (selected: string[]) => void;
+  initialSelected?: string[];
 }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(initialSelected ?? []));
 
   const toggle = (opt: string) => {
     setSelected((prev) => {
@@ -856,11 +967,13 @@ function MultipleChoiceInput({
 function MultipleSelectInput({
   options,
   onSubmit,
+  initialSelected,
 }: {
   options: string[];
   onSubmit: (selected: string[]) => void;
+  initialSelected?: string[];
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => initialSelected ?? []);
 
   return (
     <div className="space-y-2">
@@ -1000,7 +1113,7 @@ export function SpQuestionnaireUI({
   // Dernière valeur émise vers le parent : permet d'ignorer l'echo de nos propres
   // éditions (qui reviennent via la prop) pour ne pas écraser le snapshot baseline.
   const lastEmittedRef = useRef<unknown>(null);
-  const lastReportedReponsesRef = useRef<SpQuestionReponse[] | null>(null);
+  const lastReportedReponsesRef = useRef<SpQuestionReponse[] | null>(reponses);
   const onReponsesChangeRef = useRef(onReponsesChange);
   useEffect(() => {
     const fresh = donneesExtraitesProp ?? {};
@@ -1016,6 +1129,13 @@ export function SpQuestionnaireUI({
     lastReportedReponsesRef.current = reponses;
     onReponsesChangeRef.current?.(reponses);
   }, [reponses]);
+  useEffect(() => {
+    if (reponses.length === 0 && (initialReponses?.length ?? 0) > 0) {
+      hasInitialized.current = false;
+      lastReportedReponsesRef.current = initialReponses!;
+      setReponses(initialReponses!);
+    }
+  }, [initialReponses, reponses.length]);
   const handleUpdateSaData = useCallback(
     (situationActuelle: Record<string, unknown>) => {
       const next = { ...donneesExtraites, situation_actuelle: situationActuelle };
@@ -1138,7 +1258,9 @@ export function SpQuestionnaireUI({
       showTimerRef.current = null;
     }
     hasInitialized.current = false;
-    setReponses(initialReponses ?? []);
+    const initReps = initialReponses ?? [];
+    lastReportedReponsesRef.current = initReps;
+    setReponses(initReps);
     setCurrentIdx(0);
     setMessages([]);
     setIsTyping(false);
@@ -1370,24 +1492,29 @@ export function SpQuestionnaireUI({
   useEffect(() => {
     if (questions.length > 0 && expandedQuestions.length > 0 && !hasInitialized.current) {
       hasInitialized.current = true;
-      const initReponses = initialReponses ?? [];
-      let startIdx = -1;
-      if (startFromQuestionId) {
-        startIdx = expandedQuestions.findIndex((eq) => eq.question.id === startFromQuestionId);
-      }
-      if (startIdx < 0) {
-        startIdx = expandedQuestions.findIndex((eq) =>
-          isQuestionVisibleWith(eq, initReponses, new Set(), new Set())
-        );
-      }
-      if (startIdx >= 0) {
-        showQuestion(startIdx);
+      const initReponses = reponses.length > 0 ? reponses : (initialReponses ?? []);
+      const restored = restoreQuestionnaireState({
+        expandedQuestions,
+        initialReponses: initReponses,
+        isQuestionVisibleWith,
+        resolveQuestionText: (eq, reps) =>
+          resolveTemplateText(eq.displayLabel, donneesExtraites, reps, eq.iterationIndex),
+        formatReponseText,
+        startFromQuestionId,
+      });
+      setHistory(restored.history);
+      setHiddenByConsequence(restored.hiddenByConsequence);
+      setShownByConsequence(restored.shownByConsequence);
+      setDynamicFilters(restored.dynamicFilters);
+      setMessages(restored.messages);
+      if (restored.currentIdx >= 0 && restored.currentIdx < expandedQuestions.length) {
+        showQuestion(restored.currentIdx, initReponses);
       } else {
         setCurrentIdx(expandedQuestions.length);
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [questions, expandedQuestions.length]);
+  }, [questions, expandedQuestions.length, reponses.length]);
 
   // Mode chat : auto-scroll vers le bas du fil de discussion.
   useEffect(() => {
@@ -1600,18 +1727,29 @@ export function SpQuestionnaireUI({
       }
     }
 
-    // Nettoyer les réponses auxiliaires prix_* si on revient sur une question de type remise_produits
+    const targetEq = expandedQuestions[snapshot.currentIdx];
+    const mergedSnapshotReponses = mergeBackSnapshotReponses(
+      snapshot.reponses,
+      reponses,
+      targetEq?.instanceId,
+    );
+    // Nettoyer les réponses auxiliaires prix_* si on revient depuis ou sur une question de type remise_produits
     const eq = expandedQuestions[currentIdx];
-    if (eq && eq.question.affichage === 'remise_produits') {
-      const nextReponses = reponses.filter((r) => !r.question_id.startsWith('prix_' + eq.instanceId));
-      setReponses(nextReponses);
-    }
+    const cleanedReponses = mergedSnapshotReponses.filter((r) => {
+      if (eq && eq.question.affichage === 'remise_produits' && r.question_id.startsWith('prix_' + eq.instanceId)) {
+        return false;
+      }
+      if (targetEq && targetEq.question.affichage === 'remise_produits' && r.question_id.startsWith('prix_' + targetEq.instanceId)) {
+        return false;
+      }
+      return true;
+    });
 
     setHistory(stack);
     const client = donneesExtraites.client;
     setReponses(client && typeof client === 'object' && !Array.isArray(client)
-      ? syncLinkedAddresses(questions, snapshot.reponses, client as Record<string, unknown>)
-      : snapshot.reponses);
+      ? syncLinkedAddresses(questions, cleanedReponses, client as Record<string, unknown>)
+      : cleanedReponses);
     setMessages(snapshot.messages);
     setHiddenByConsequence(snapshot.hiddenByConsequence);
     setShownByConsequence(snapshot.shownByConsequence);
@@ -1630,8 +1768,13 @@ export function SpQuestionnaireUI({
   const skipCurrentQuestion = () => {
     if (!currentExpanded || !currentQuestion || currentQuestion.obligatoire) return;
 
+    const cleanReponses = setDraftReponseValue(reponses, currentExpanded.instanceId, null);
+    if (cleanReponses !== reponses) {
+      setReponses(cleanReponses);
+    }
+
     setHistory((prev) => [...prev, {
-      reponses: [...reponses],
+      reponses: [...cleanReponses],
       messages: [...messages],
       hiddenByConsequence: new Set(hiddenByConsequence),
       shownByConsequence: new Set(shownByConsequence),
@@ -1652,18 +1795,19 @@ export function SpQuestionnaireUI({
     cancelPromoPopupLoading();
     setPromoError('');
 
-    const nextIdx = findNextVisibleIndex(currentIdx, reponses, hiddenByConsequence, shownByConsequence);
+    const nextIdx = findNextVisibleIndex(currentIdx, cleanReponses, hiddenByConsequence, shownByConsequence);
     if (nextIdx < expandedQuestions.length) {
-      showQuestion(nextIdx);
+      showQuestion(nextIdx, cleanReponses);
     } else {
       setCurrentIdx(expandedQuestions.length);
     }
   };
 
   const recordAnswer = (instanceId: string, valeur: SpQuestionReponse['valeur'], extraReponses?: SpQuestionReponse[]) => {
+    const preAnswerReponses = setDraftReponseValue(reponses, instanceId, null);
     // Save snapshot before changing state so "back" can restore this exact moment
     setHistory((prev) => [...prev, {
-      reponses: [...reponses],
+      reponses: [...preAnswerReponses],
       messages: [...messages],
       hiddenByConsequence: new Set(hiddenByConsequence),
       shownByConsequence: new Set(shownByConsequence),
@@ -1673,7 +1817,7 @@ export function SpQuestionnaireUI({
 
     const rep: SpQuestionReponse = { question_id: instanceId, valeur };
     const extra = extraReponses ?? [];
-    const auxiliaryQuestionIds = [`fas_${instanceId}`, `prix_${instanceId}`, `prix_panier_${instanceId}`, `quantite_${instanceId}`, `options_${instanceId}`, `quantite_options_${instanceId}`];
+    const auxiliaryQuestionIds = [`fas_${instanceId}`, `prix_${instanceId}`, `prix_panier_${instanceId}`, `quantite_${instanceId}`, `options_${instanceId}`, `quantite_options_${instanceId}`, `libre_${instanceId}`, `draft_${instanceId}`];
     const eq = expandedQuestions[currentIdx];
     // Build updated reponses synchronously
     let nextReps = [
@@ -1762,14 +1906,143 @@ export function SpQuestionnaireUI({
     return () => cancelAnimationFrame(frame);
   }, [currentExpanded?.instanceId, currentQuestion, isChat]);
 
-  // Sync inputValue when landing on a "marge" question (bidirectional sync with widget)
+  // Sync inputValue when landing on a "marge" or "indemnite_resiliation" question (bidirectional sync with widgets)
   useEffect(() => {
-    if (!currentQuestion || currentQuestion.affichage !== 'marge') return;
-    const margeRep = reponses.find((r) => r.question_id === 'sp_marge_calculee');
-    if (margeRep) {
-      setInputValue(String(margeRep.valeur));
+    if (!currentQuestion || !currentExpanded) return;
+    if (currentQuestion.affichage === 'marge') {
+      const margeRep = reponses.find((r) => r.question_id === 'sp_marge_calculee')
+        ?? reponses.find((r) => r.question_id === currentExpanded.instanceId);
+      if (margeRep) {
+        setInputValue(String(margeRep.valeur));
+      }
+      return;
     }
-  }, [currentQuestion, reponses]);
+    if (
+      currentQuestion.affichage === 'nombre' &&
+      currentQuestion.nombre_config?.suggestion_source === 'indemnite_resiliation'
+    ) {
+      const indemRep =
+        reponses.find((r) => r.question_id === 'sp_total_indemnites') ??
+        reponses.find((r) => r.question_id === currentExpanded.instanceId);
+      if (indemRep && String(indemRep.valeur).trim() !== '') {
+        setInputValue(String(indemRep.valeur));
+      }
+    }
+  }, [currentQuestion, currentExpanded, reponses]);
+
+  // Restore draft / previous answer when landing on a question (e.g. after reload or "Revenir à la question précédente")
+  useEffect(() => {
+    if (!currentQuestion || !currentExpanded) return;
+    const instanceId = currentExpanded.instanceId;
+    const draftVal = getDraftReponseValue(reponses, instanceId);
+    const savedVal = reponses.find((r) => r.question_id === instanceId)?.valeur;
+
+    if (
+      currentQuestion.affichage === 'nombre' ||
+      currentQuestion.affichage === 'texte_court' ||
+      currentQuestion.affichage === 'texte_long' ||
+      currentQuestion.affichage === 'date' ||
+      currentQuestion.affichage === 'code_promo'
+    ) {
+      const candidate =
+        draftVal ??
+        savedVal ??
+        (currentQuestion.affichage === 'nombre' &&
+        currentQuestion.nombre_config?.suggestion_source === 'indemnite_resiliation'
+          ? reponses.find((r) => r.question_id === 'sp_total_indemnites')?.valeur
+          : undefined);
+      setInputValue(candidate !== undefined && candidate !== null ? String(candidate) : '');
+      return;
+    }
+
+    if (currentQuestion.affichage === 'marge') {
+      const candidate =
+        draftVal ??
+        reponses.find((r) => r.question_id === 'sp_marge_calculee')?.valeur ??
+        savedVal;
+      setInputValue(candidate !== undefined && candidate !== null ? String(candidate) : '');
+      return;
+    }
+
+    if (
+      (currentQuestion.affichage === 'boutons_choix_unique' ||
+        currentQuestion.affichage === 'liste_deroulante') &&
+      currentQuestion.source === 'catalogue'
+    ) {
+      const prevSelection = draftVal ?? savedVal;
+      if (prevSelection === FREE_ENTRY_MARKER) {
+        const libreRep = reponses.find((r) => r.question_id === `libre_${instanceId}`);
+        if (libreRep && typeof libreRep.valeur === 'string') {
+          try {
+            const parsed = JSON.parse(libreRep.valeur) as SpProduitLibre;
+            if (parsed && typeof parsed === 'object') {
+              setPendingFreeEntry({
+                instanceId,
+                draft: {
+                  label: parsed.label ?? '',
+                  prix: String(parsed.prix ?? ''),
+                  categorie: parsed.categorie ?? 'equipement',
+                  type_frequence: parsed.type_frequence ?? 'unique',
+                },
+              });
+            }
+          } catch { /* ignore */ }
+        }
+        return;
+      }
+      if (typeof prevSelection === 'string' && prevSelection.trim()) {
+        const prod = catalogue.find((p) => p.nom === prevSelection);
+        if (prod) {
+          const qtyRep = reponses.find((r) => r.question_id === `quantite_${instanceId}`);
+          const qtyNum = getQuantityValue(qtyRep ? String(qtyRep.valeur) : '1');
+          const prixRep = reponses.find((r) => r.question_id === `prix_${instanceId}`);
+          const fasRep = reponses.find((r) => r.question_id === `fas_${instanceId}`);
+          const optRep = reponses.find((r) => r.question_id === `options_${instanceId}`);
+          const optQtyRep = reponses.find((r) => r.question_id === `quantite_options_${instanceId}`);
+
+          let selectedOptions: string[] = [];
+          if (optRep && typeof optRep.valeur === 'string') {
+            try {
+              const parsed = JSON.parse(optRep.valeur);
+              if (Array.isArray(parsed)) selectedOptions = parsed.map(String);
+            } catch { /* ignore */ }
+          }
+          let optionQuantityValues: Record<string, string> = {};
+          if (optQtyRep && typeof optQtyRep.valeur === 'string') {
+            try {
+              const parsed = JSON.parse(optQtyRep.valeur);
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                optionQuantityValues = parsed as Record<string, string>;
+              }
+            } catch { /* ignore */ }
+          }
+
+          const unitPrix = prixRep
+            ? String((Number(prixRep.valeur) || 0) / qtyNum)
+            : getProduitPrixValue(prod);
+          const unitFas = fasRep
+            ? String(
+                shouldMultiplyFas(prod)
+                  ? (Number(fasRep.valeur) || 0) / qtyNum
+                  : Number(fasRep.valeur) || 0,
+              )
+            : (prod.prix_installation != null ? prod.prix_installation.toString() : '0');
+
+          setPendingCatalogueSelection({
+            instanceId,
+            product: prod,
+            fasValue: unitFas,
+            prixValue: unitPrix,
+            quantityValue: String(qtyNum),
+            prixEditing: false,
+            selectedOptions,
+            optionQuantityValues,
+          });
+        }
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentExpanded?.instanceId]);
 
   useEffect(() => {
     if (!currentQuestion || currentQuestion.affichage !== 'adresse_complete') return;
@@ -1777,7 +2050,8 @@ export function SpQuestionnaireUI({
       const v = getNestedValue(donneesExtraites, path);
       return typeof v === 'string' ? v : (v != null ? String(v) : '');
     };
-    const saved = reponses.find((r) => r.question_id === currentExpanded?.instanceId)?.valeur;
+    const draftVal = currentExpanded ? getDraftReponseValue(reponses, currentExpanded.instanceId) : undefined;
+    const saved = draftVal ?? reponses.find((r) => r.question_id === currentExpanded?.instanceId)?.valeur;
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
       const savedAdresse = saved as SpAdresse;
       setAdresseEdit({ ...savedAdresse, nom: savedAdresse.nom ?? savedAdresse.contact ?? '' });
@@ -1898,7 +2172,8 @@ export function SpQuestionnaireUI({
   useEffect(() => {
     if (!isSimulation || !isDone || hasReportedCompletion.current || autoSummaryMarge?.margeErreur) return;
     hasReportedCompletion.current = true;
-    onComplete(autoSummaryMarge ? synchroniserMargeAuto(reponses, autoSummaryMarge, questionMargeIds) : reponses);
+    const cleaned = stripDraftReponses(reponses);
+    onComplete(autoSummaryMarge ? synchroniserMargeAuto(cleaned, autoSummaryMarge, questionMargeIds) : cleaned);
   }, [isSimulation, isDone, onComplete, reponses, autoSummaryMarge, questionMargeIds]);
 
   // Popups déclenchés par une question (resume_ref / affichage_loyer) : on affiche
@@ -2711,8 +2986,10 @@ export function SpQuestionnaireUI({
             </div>
           )}
 
-          {currentQuestion.affichage === 'boutons_choix_multiple' && (
-            currentCatalogueOptions.length > 0 ? (
+          {currentQuestion.affichage === 'boutons_choix_multiple' && (() => {
+            const draftVal = getDraftReponseValue(reponses, currentExpanded.instanceId);
+            const initialArr = Array.isArray(draftVal) ? draftVal.map(String) : undefined;
+            return currentCatalogueOptions.length > 0 ? (
               <CatalogueMultipleChoiceInput
                 key={currentExpanded.instanceId}
                 products={currentCatalogueOptions}
@@ -2721,6 +2998,9 @@ export function SpQuestionnaireUI({
                 hidePrice={modeClientActif && (spConfigModeClient?.masquer_prix_produits ?? true)}
                 hidePrixEditing={modeClientActif && (spConfigModeClient?.masquer_bouton_modifier_prix ?? true)}
                 hideCategorie={modeClientActif && (spConfigModeClient?.masquer_categorie_saisie_libre ?? false)}
+                initialSelectedNames={initialArr}
+                initialReponses={reponses}
+                instanceId={currentExpanded.instanceId}
                 onSubmit={(selectedNames, extraReponses) => {
                   const nextExtras = (extraReponses ?? []).map((r) => {
                     if (r.question_id === '__fas_placeholder__') {
@@ -2750,13 +3030,16 @@ export function SpQuestionnaireUI({
               <MultipleChoiceInput
                 key={currentExpanded.instanceId}
                 options={currentQuestion.options_manuelles ?? (isCatalogueQuestion ? [] : fournisseurs)}
+                initialSelected={initialArr}
                 onSubmit={(selected) => recordAnswer(currentExpanded.instanceId, selected)}
               />
-            )
-          )}
+            );
+          })()}
 
-          {currentQuestion.affichage === 'liste_deroulante_choix_multiple' && (
-            currentCatalogueOptions.length > 0 ? (
+          {currentQuestion.affichage === 'liste_deroulante_choix_multiple' && (() => {
+            const draftVal = getDraftReponseValue(reponses, currentExpanded.instanceId);
+            const initialArr = Array.isArray(draftVal) ? draftVal.map(String) : undefined;
+            return currentCatalogueOptions.length > 0 ? (
               <CatalogueMultipleChoiceInput
                 key={currentExpanded.instanceId}
                 products={currentCatalogueOptions}
@@ -2766,6 +3049,9 @@ export function SpQuestionnaireUI({
                 hidePrice={modeClientActif && (spConfigModeClient?.masquer_prix_produits ?? true)}
                 hidePrixEditing={modeClientActif && (spConfigModeClient?.masquer_bouton_modifier_prix ?? true)}
                 hideCategorie={modeClientActif && (spConfigModeClient?.masquer_categorie_saisie_libre ?? false)}
+                initialSelectedNames={initialArr}
+                initialReponses={reponses}
+                instanceId={currentExpanded.instanceId}
                 onSubmit={(selectedNames, extraReponses) => {
                   const nextExtras = (extraReponses ?? []).map((r) => {
                     if (r.question_id === '__fas_placeholder__') {
@@ -2795,15 +3081,24 @@ export function SpQuestionnaireUI({
               <MultipleSelectInput
                 key={currentExpanded.instanceId}
                 options={currentQuestion.options_manuelles ?? (isCatalogueQuestion ? [] : fournisseurs)}
+                initialSelected={initialArr}
                 onSubmit={(selected) => recordAnswer(currentExpanded.instanceId, selected)}
               />
-            )
-          )}
+            );
+          })()}
 
           {currentQuestion.affichage === 'date' && (
             <div className="flex gap-2">
-              <input value={inputValue} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setInputValue(e.target.value)}
-                type="date" className="h-8 text-sm border border-gray-300 rounded px-2" />
+              <input
+                value={inputValue}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  const v = e.target.value;
+                  setInputValue(v);
+                  setReponses((prev) => setDraftReponseValue(prev, currentExpanded.instanceId, v));
+                }}
+                type="date"
+                className="h-8 text-sm border border-gray-300 rounded px-2"
+              />
               <Button size="sm" onClick={() => { if (inputValue.trim()) { recordAnswer(currentExpanded.instanceId, inputValue.trim()); setInputValue(''); } }}>
                 Valider
               </Button>
@@ -3032,14 +3327,57 @@ export function SpQuestionnaireUI({
               )}
 
               <div className="flex gap-2">
-                <input value={inputValue} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setInputValue(e.target.value)}
+                <input
+                  value={inputValue}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    const v = e.target.value;
+                    setInputValue(v);
+                    setReponses((prev) => {
+                      let next = setDraftReponseValue(prev, currentExpanded.instanceId, v);
+                      if (
+                        currentQuestion.affichage === 'nombre' &&
+                        currentQuestion.nombre_config?.suggestion_source === 'indemnite_resiliation'
+                      ) {
+                        const num = Number(v) || 0;
+                        next = next.filter((r) => r.question_id !== 'sp_total_indemnites');
+                        if (v.trim() !== '' && num > 0) {
+                          next = [...next, { question_id: 'sp_total_indemnites', valeur: String(num) }];
+                        }
+                      }
+                      return next;
+                    });
+                  }}
                   placeholder={currentQuestion.affichage === 'nombre' && resiliationEstimation?.montant_retenu != null ? String(resiliationEstimation.montant_retenu) : 'Votre réponse...'}
                   type={currentQuestion.affichage === 'nombre' ? 'number' : 'text'}
                   className="h-8 text-sm border border-gray-300 rounded px-2 flex-1"
                   onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                    if (e.key === 'Enter' && inputValue.trim()) { recordAnswer(currentExpanded.instanceId, inputValue.trim()); setInputValue(''); }
-                  }} />
-                <Button size="sm" onClick={() => { if (inputValue.trim()) { recordAnswer(currentExpanded.instanceId, inputValue.trim()); setInputValue(''); } }}>
+                    if (e.key === 'Enter' && inputValue.trim()) {
+                      const val = inputValue.trim();
+                      const extras =
+                        currentQuestion.affichage === 'nombre' &&
+                        currentQuestion.nombre_config?.suggestion_source === 'indemnite_resiliation'
+                          ? [{ question_id: 'sp_total_indemnites', valeur: val }]
+                          : undefined;
+                      recordAnswer(currentExpanded.instanceId, val, extras);
+                      setInputValue('');
+                    }
+                  }}
+                />
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (inputValue.trim()) {
+                      const val = inputValue.trim();
+                      const extras =
+                        currentQuestion.affichage === 'nombre' &&
+                        currentQuestion.nombre_config?.suggestion_source === 'indemnite_resiliation'
+                          ? [{ question_id: 'sp_total_indemnites', valeur: val }]
+                          : undefined;
+                      recordAnswer(currentExpanded.instanceId, val, extras);
+                      setInputValue('');
+                    }
+                  }}
+                >
                   Valider
                 </Button>
               </div>
@@ -3048,8 +3386,17 @@ export function SpQuestionnaireUI({
 
           {currentQuestion.affichage === 'texte_long' && (
             <div className="space-y-2">
-              <textarea value={inputValue} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInputValue(e.target.value)}
-                placeholder="Votre réponse..." rows={3} className="text-sm border border-gray-300 rounded px-2 py-1 w-full" />
+              <textarea
+                value={inputValue}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                  const v = e.target.value;
+                  setInputValue(v);
+                  setReponses((prev) => setDraftReponseValue(prev, currentExpanded.instanceId, v));
+                }}
+                placeholder="Votre réponse..."
+                rows={3}
+                className="text-sm border border-gray-300 rounded px-2 py-1 w-full"
+              />
               <Button size="sm" onClick={() => { if (inputValue.trim()) { recordAnswer(currentExpanded.instanceId, inputValue.trim()); setInputValue(''); } }}>
                 Valider
               </Button>
@@ -3127,7 +3474,42 @@ export function SpQuestionnaireUI({
                     type="number"
                     step="1"
                     value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setInputValue(v);
+                      const nextMargeNum = Number(v) || 0;
+                      const nextBaseLoyer = calculerBaseLoyer({
+                        materiel: baseSummary.materiel,
+                        cadeaux: baseSummary.cadeaux,
+                        installations: baseSummary.installations,
+                        fas: baseSummary.fas,
+                        autres_ponctuels: baseSummary.autresPonctuels,
+                        mois_offerts: remisePourCalculLoyer,
+                        indemnites: baseSummary.indemnites,
+                        marge: nextMargeNum,
+                        annee_lissee: calculerMontantAnneeLissee(baseSummary.abonnements.totalMensuel, configLoyer.multiplicateur_annee_lissee),
+                      }, configLoyer);
+                      const nextLoyer = baremeFinancement
+                        ? calculerLoyer(baremeFinancement, nextBaseLoyer, dureeMois, undefined, configLoyer.formule, moisOfferts)
+                        : null;
+                      setReponses((prev) => {
+                        const filtered = setDraftReponseValue(prev, currentExpanded.instanceId, v).filter(
+                          (r) =>
+                            r.question_id !== 'sp_marge_calculee' &&
+                            r.question_id !== 'sp_loyer_mensuel_calculee' &&
+                            r.question_id !== 'sp_loyer_trimestriel_calculee',
+                        );
+                        if (v.trim() === '') return filtered;
+                        const extras: SpQuestionReponse[] = [
+                          { question_id: 'sp_marge_calculee', valeur: v === '-' ? '-' : String(nextMargeNum) },
+                        ];
+                        if (nextLoyer) {
+                          extras.push({ question_id: 'sp_loyer_mensuel_calculee', valeur: String(nextLoyer.loyer_mensuel) });
+                          extras.push({ question_id: 'sp_loyer_trimestriel_calculee', valeur: String(nextLoyer.loyer_trimestriel) });
+                        }
+                        return [...filtered, ...extras];
+                      });
+                    }}
                     placeholder="Ex : 500"
                     className={`h-8 w-32 text-sm border rounded px-2 ${
                       margeNum < 0 ? 'border-red-300 text-red-600 font-semibold' : 'border-gray-300'
@@ -3414,9 +3796,11 @@ export function SpQuestionnaireUI({
                   const mapped = { raison_sociale: 'societe', mobile: 'ligne_mobile', fixe: 'ligne_fixe' } as const;
                   const target = key in mapped ? mapped[key as keyof typeof mapped] : key;
                   const next = { ...previous, [target]: value };
-                  return key === 'nom' || key === 'prenom'
+                  const updated = key === 'nom' || key === 'prenom'
                     ? { ...next, contact: [next.nom, next.prenom].filter(Boolean).join(' ') }
                     : next;
+                  setReponses((prev) => setDraftReponseValue(prev, currentExpanded.instanceId, updated));
+                  return updated;
                 })}
               />
               <Button size="sm" disabled={!adresseEdit.adresse.trim() || !adresseEdit.code_postal.trim() || !adresseEdit.ville.trim()}
@@ -3679,7 +4063,7 @@ export function SpQuestionnaireUI({
               <p className="text-sm text-green-700">Résumé de la simulation :</p>
               <ul className="text-sm text-gray-700 space-y-1 max-h-40 overflow-y-auto">
                 {reponses
-                  .filter((r) => !r.question_id.startsWith('prix_') && !r.question_id.startsWith('fas_') && !r.question_id.startsWith('quantite_') && !r.question_id.startsWith('options_'))
+                  .filter((r) => !isDraftReponseId(r.question_id) && !r.question_id.startsWith('prix_') && !r.question_id.startsWith('fas_') && !r.question_id.startsWith('quantite_') && !r.question_id.startsWith('options_'))
                   .map((r) => {
                     const q = expandedQuestions.find((eq) => eq.instanceId === r.question_id);
                     const isRemiseQuestion = q?.question.affichage === 'remise_produits';
@@ -3745,7 +4129,10 @@ export function SpQuestionnaireUI({
               )}
             </div>
           ) : (
-            <Button onClick={() => onComplete(autoSummaryMarge ? synchroniserMargeAuto(reponses, autoSummaryMarge, questionMargeIds) : reponses)} disabled={!!autoSummaryMarge?.margeErreur} className="bg-green-600 hover:bg-green-700">
+            <Button onClick={() => {
+              const cleaned = stripDraftReponses(reponses);
+              onComplete(autoSummaryMarge ? synchroniserMargeAuto(cleaned, autoSummaryMarge, questionMargeIds) : cleaned);
+            }} disabled={!!autoSummaryMarge?.margeErreur} className="bg-green-600 hover:bg-green-700">
               <ChevronRight className="w-4 h-4 mr-2" />
               Générer la Situation Proposée
             </Button>
@@ -3808,7 +4195,7 @@ export function SpQuestionnaireUI({
               // que le garde-fou fonctionne comme celui de la marge.
               const indemTargetId = indemQuestion?.id ?? 'sp_total_indemnites';
               const indemRemplie = reponses.some(
-                (r) => r.question_id === indemTargetId && Number(r.valeur) > 0,
+                (r) => (r.question_id === indemTargetId || r.question_id === 'sp_total_indemnites') && Number(r.valeur) > 0,
               );
               const seuilIndemId = spConfigModeClient?.garde_fou_indemnite_seuil_question_id;
               const seuilIndemIdx = seuilIndemId

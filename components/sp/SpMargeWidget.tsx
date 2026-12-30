@@ -59,8 +59,12 @@ export function SpMargeWidget({
   // Derive input value directly from reponses (fully controlled)
   const margeInput = (() => {
     const rep = reponses.find((r) => r.question_id === 'sp_marge_calculee');
-    const val = rep ? Number(rep.valeur) || 0 : 0;
-    return rep ? String(val) : '';
+    if (!rep) return '';
+    const raw = String(rep.valeur ?? '');
+    if (raw.trim() === '') return '';
+    if (raw === '-') return '-';
+    const val = Number(raw);
+    return Number.isFinite(val) ? String(val) : '';
   })();
 
   // Helper: resolve contract duration
@@ -137,11 +141,31 @@ export function SpMargeWidget({
   [autoMode, reponses, questions, catalogue, donneesExtraites, spConfigLoyer, spConfigMoisOfferts, spPreferencesProduits]);
 
   const handleMargeChange = (value: string) => {
+    const answeredMargeQuestionIds = new Set(
+      questions
+        .filter((q) => q.affichage === 'marge' && reponses.some((r) => r.question_id === q.id))
+        .map((q) => q.id),
+    );
+    const filtered = reponses.filter(
+      (r) =>
+        r.question_id !== 'sp_marge_calculee' &&
+        r.question_id !== 'sp_loyer_mensuel_calculee' &&
+        r.question_id !== 'sp_loyer_trimestriel_calculee' &&
+        !answeredMargeQuestionIds.has(r.question_id),
+    );
+    if (value.trim() === '') {
+      onUpdateReponses(filtered);
+      return;
+    }
     const { loyer } = computeLoyer(value);
     const margeNum = Number(value) || 0;
+    const margeStr = value === '-' ? '-' : String(margeNum);
     const extras: SpQuestionReponse[] = [
-      { question_id: 'sp_marge_calculee', valeur: String(margeNum) },
+      { question_id: 'sp_marge_calculee', valeur: margeStr },
     ];
+    for (const qId of answeredMargeQuestionIds) {
+      extras.push({ question_id: qId, valeur: String(margeNum) });
+    }
 
     if (loyer) {
       extras.push({
@@ -154,12 +178,6 @@ export function SpMargeWidget({
       });
     }
 
-    const filtered = reponses.filter(
-      (r) =>
-        r.question_id !== 'sp_marge_calculee' &&
-        r.question_id !== 'sp_loyer_mensuel_calculee' &&
-        r.question_id !== 'sp_loyer_trimestriel_calculee',
-    );
     onUpdateReponses([...filtered, ...extras]);
   };
 

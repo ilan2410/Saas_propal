@@ -45,6 +45,7 @@ import {
   getBureautiqueSpecsOverride,
   MANUAL_PRODUCT_PREFIX,
   MOIS_OFFERTS_SP_QUESTION_ID,
+  parseBureautiqueNumber,
   type CartLine,
 } from '@/lib/sp/calculateCart';
 import { calculateSaCartSummary } from '@/lib/sp/calculateSaCart';
@@ -486,6 +487,201 @@ export interface ClientFieldsAudit {
   essentialMissing: string[];
 }
 
+export interface SaCopiesOption {
+  value: string;
+  label: string;
+}
+
+export interface SaCopiesSelectionContext {
+  isMultipleCopieurs: boolean;
+  noirOptions: SaCopiesOption[];
+  couleurOptions: SaCopiesOption[];
+  usedNoirCounts: Map<string, number>;
+  usedCouleurCounts: Map<string, number>;
+}
+
+function setLineBureautiqueSpecsInReponses(
+  reponses: SpQuestionReponse[],
+  line: CartLine,
+  catProd: CatalogueProduit | undefined,
+  patch: Partial<SpBureautiqueSpecs>,
+): SpQuestionReponse[] {
+  const qid = `bureautique_${line.instanceId}`;
+  const key = line.produitId ?? line.produitNom;
+  const currentOverride = getBureautiqueSpecsOverride(reponses, line.instanceId, line.produitNom, line.produitId) ?? {};
+  const baseSpecs = catProd ? extractCatalogueBureautiqueSpecs(catProd.caracteristiques) : {};
+  const nextSpecs: SpBureautiqueSpecs = { ...baseSpecs, ...currentOverride, ...patch };
+  const existingRep = reponses.find((r) => r.question_id === qid);
+  let rootMap: Record<string, unknown> = {};
+  if (existingRep && typeof existingRep.valeur === 'string') {
+    try {
+      const parsed = JSON.parse(existingRep.valeur);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        rootMap = { ...(parsed as Record<string, unknown>) };
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  rootMap[key] = nextSpecs;
+  const valStr = JSON.stringify(rootMap);
+  return existingRep
+    ? reponses.map((r) => (r.question_id === qid ? { ...r, valeur: valStr } : r))
+    : [...reponses, { question_id: qid, valeur: valStr }];
+}
+
+function inferInitialTrimestresRestants(
+  reponses: SpQuestionReponse[],
+  donneesExtraites: Record<string, unknown>,
+  secteur?: string,
+): string {
+  if (secteur !== 'bureautique') return '';
+  const estimate = estimateSaMonthlyCopies(donneesExtraites);
+  if (!estimate) return '';
+  const candidates = [
+    estimate.noir * 3,
+    estimate.couleur * 3,
+    ...(estimate.machines ?? []).flatMap((m) => [m.noir * 3, m.couleur * 3]),
+  ].filter((v) => v > 0);
+  if (candidates.length === 0) return '';
+  for (const r of reponses) {
+    if (!r.question_id.startsWith('bureautique_') || typeof r.valeur !== 'string') continue;
+    try {
+      const parsed = JSON.parse(r.valeur);
+      if (!parsed || typeof parsed !== 'object') continue;
+      for (const entry of Object.values(parsed as Record<string, unknown>)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const specs = entry as Record<string, unknown>;
+        for (const raw of [specs.volume_inclus_nb, specs.volume_inclus_couleur]) {
+          const num = parseBureautiqueNumber(typeof raw === 'string' ? raw : undefined);
+          if (!(num > 0)) continue;
+          for (const base of candidates) {
+            const ratio = num / base;
+            const rounded = Math.round(ratio);
+            if (rounded > 1 && rounded <= 999 && Math.abs(ratio - rounded) < 1e-6) {
+              return String(rounded);
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return '';
+}
+
+function getAvailableCopiesOptions(
+  options: SaCopiesOption[],
+  usedCounts: Map<string, number>,
+  ownRawValue?: string,
+): SaCopiesOption[] {
+  const ownNum = parseBureautiqueNumber(ownRawValue);
+  const ownNormalized = ownNum > 0 ? String(Math.round(ownNum)) : (ownRawValue?.trim() ?? '');
+  const totalOccurrences = new Map<string, number>();
+  for (const o of options) {
+    totalOccurrences.set(o.value, (totalOccurrences.get(o.value) ?? 0) + 1);
+  }
+  const seenValues = new Set<string>();
+  return options.filter((o) => {
+    const usedByOthers = (usedCounts.get(o.value) ?? 0) - (ownNormalized === o.value ? 1 : 0);
+    const allowed = o.value === ownNormalized || usedByOthers < (totalOccurrences.get(o.value) ?? 1);
+    if (!allowed) return false;
+    if (seenValues.has(o.value)) return false;
+    seenValues.add(o.value);
+    return true;
+  });
+}
+
+function CopiesComboboxInput({
+  value,
+  placeholder,
+  options,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  placeholder: string;
+  options: SaCopiesOption[] | null;
+  onChange: (nextValue: string) => void;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [open]);
+
+  const hasOptions = options != null && options.length > 0;
+  const currentNum = parseBureautiqueNumber(value);
+  const currentNorm = currentNum > 0 ? String(Math.round(currentNum)) : value.trim();
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative w-24 shrink-0"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => hasOptions && setOpen(true)}
+        onChange={(e) => onChange(e.target.value)}
+        className={`w-full rounded border border-blue-300 bg-white ${
+          hasOptions ? 'pl-1.5 pr-5' : 'px-2'
+        } ${
+          compact ? 'py-0.5 text-[11px] font-semibold' : 'py-1 text-xs'
+        } text-slate-900 tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-blue-500`}
+      />
+      {hasOptions && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => setOpen((v) => !v)}
+          className="absolute inset-y-0 right-0 flex items-center pr-1 text-slate-400 hover:text-slate-600"
+          title="Choisir un volume estimé d'après la SA"
+        >
+          <ChevronDown className="w-3 h-3" />
+        </button>
+      )}
+      {hasOptions && open && (
+        <div className="absolute right-0 z-30 mt-1 w-full rounded-md border border-slate-200 bg-white py-1 shadow-lg text-xs">
+          {options.map((opt) => {
+            const isSelected = opt.value === currentNorm;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full px-2.5 py-1 text-right tabular-nums transition-colors ${
+                  isSelected
+                    ? 'bg-blue-50 font-semibold text-blue-700'
+                    : 'text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function useEditableSpResumeController({
   propositionId,
   spVariantId,
@@ -550,6 +746,13 @@ export function useEditableSpResumeController({
   const [editingDiscountProductId, setEditingDiscountProductId] = useState<string | null>(null);
   const [discountOverrides, setDiscountOverrides] = useState<Record<string, string>>({});
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [trimestresRestantsDraft, setTrimestresRestantsDraft] = useState<string>(() =>
+    inferInitialTrimestresRestants(
+      initialReponses.length > 0 ? initialReponses : buildFallbackReponsesFromSp(initialSp, catalogue),
+      initialDonneesExtraites,
+      effectiveSecteur,
+    ),
+  );
 
   const effectiveSpConfigLoyer = useMemo(
     () => sanitizeSpConfigLoyerForSecteur(spConfigLoyer, effectiveSecteur),
@@ -1070,29 +1273,12 @@ export function useEditableSpResumeController({
   };
 
   const handleUpdateBureautiqueSpecs = (line: CartLine, patch: Partial<SpBureautiqueSpecs>) => {
-    const qid = `bureautique_${line.instanceId}`;
-    const key = line.produitId ?? line.produitNom;
-    const currentOverride = getBureautiqueSpecsOverride(reponses, line.instanceId, line.produitNom, line.produitId) ?? {};
-    const catProd = resolveCatalogueProduct(line);
-    const baseSpecs = catProd ? extractCatalogueBureautiqueSpecs(catProd.caracteristiques) : {};
-    const nextSpecs: SpBureautiqueSpecs = { ...baseSpecs, ...currentOverride, ...patch };
-    const existingRep = reponses.find((r) => r.question_id === qid);
-    let rootMap: Record<string, unknown> = {};
-    if (existingRep && typeof existingRep.valeur === 'string') {
-      try {
-        const parsed = JSON.parse(existingRep.valeur);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          rootMap = { ...(parsed as Record<string, unknown>) };
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    rootMap[key] = nextSpecs;
-    const valStr = JSON.stringify(rootMap);
-    const nextReponses = existingRep
-      ? reponses.map((r) => (r.question_id === qid ? { ...r, valeur: valStr } : r))
-      : [...reponses, { question_id: qid, valeur: valStr }];
+    const nextReponses = setLineBureautiqueSpecsInReponses(
+      reponses,
+      line,
+      resolveCatalogueProduct(line),
+      patch,
+    );
     applyReponsesUpdate(nextReponses);
   };
 
@@ -1529,6 +1715,209 @@ export function useEditableSpResumeController({
     () => (effectiveSecteur === 'bureautique' ? estimateSaMonthlyCopies(donneesExtraites) : null),
     [donneesExtraites, effectiveSecteur],
   );
+  const trimestresRestants = useMemo(() => {
+    const parsed = parseInt(trimestresRestantsDraft.replace(',', '.'), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [trimestresRestantsDraft]);
+  const copiesMultiplier = 3 * (trimestresRestants ?? 1);
+  const copiesUnit = trimestresRestants
+    ? `/ ${trimestresRestants} trimestre${trimestresRestants > 1 ? 's' : ''}`
+    : '/ trimestre';
+
+  const copieurLines = useMemo(
+    () =>
+      effectiveSecteur === 'bureautique'
+        ? cart.lines.filter((l) => (resolveCatalogueProduct(l)?.categorie ?? l.categorie) === 'copieur')
+        : [],
+    [cart.lines, effectiveSecteur, resolveCatalogueProduct],
+  );
+
+  const saCopiesSelection = useMemo<SaCopiesSelectionContext | undefined>(() => {
+    if (effectiveSecteur !== 'bureautique' || !saCopiesMensuelles || saCopiesMensuelles.total <= 0) {
+      return undefined;
+    }
+    const machines = saCopiesMensuelles.machines ?? [];
+    const isMultipleCopieurs = copieurLines.length > 1 || machines.length > 1;
+    const noirOptions: SaCopiesOption[] = [];
+    const couleurOptions: SaCopiesOption[] = [];
+
+    if (machines.length > 1) {
+      for (const m of machines) {
+        if (m.noir > 0) {
+          const val = String(Math.round(m.noir * copiesMultiplier));
+          noirOptions.push({
+            value: val,
+            label: formatCopiesCount(Number(val)),
+          });
+        }
+        if (m.couleur > 0) {
+          const val = String(Math.round(m.couleur * copiesMultiplier));
+          couleurOptions.push({
+            value: val,
+            label: formatCopiesCount(Number(val)),
+          });
+        }
+      }
+    } else {
+      if (saCopiesMensuelles.noir > 0) {
+        const val = String(Math.round(saCopiesMensuelles.noir * copiesMultiplier));
+        noirOptions.push({
+          value: val,
+          label: formatCopiesCount(Number(val)),
+        });
+      }
+      if (saCopiesMensuelles.couleur > 0) {
+        const val = String(Math.round(saCopiesMensuelles.couleur * copiesMultiplier));
+        couleurOptions.push({
+          value: val,
+          label: formatCopiesCount(Number(val)),
+        });
+      }
+    }
+
+    const usedNoirCounts = new Map<string, number>();
+    const usedCouleurCounts = new Map<string, number>();
+    for (const l of copieurLines) {
+      const nb = parseBureautiqueNumber(l.bureautiqueSpecs?.volume_inclus_nb);
+      if (nb > 0) {
+        const k = String(Math.round(nb));
+        usedNoirCounts.set(k, (usedNoirCounts.get(k) ?? 0) + 1);
+      }
+      const coul = parseBureautiqueNumber(l.bureautiqueSpecs?.volume_inclus_couleur);
+      if (coul > 0) {
+        const k = String(Math.round(coul));
+        usedCouleurCounts.set(k, (usedCouleurCounts.get(k) ?? 0) + 1);
+      }
+    }
+
+    return {
+      isMultipleCopieurs,
+      noirOptions,
+      couleurOptions,
+      usedNoirCounts,
+      usedCouleurCounts,
+    };
+  }, [effectiveSecteur, saCopiesMensuelles, copieurLines, copiesMultiplier]);
+
+  useEffect(() => {
+    if (
+      effectiveSecteur !== 'bureautique' ||
+      !saCopiesMensuelles ||
+      saCopiesMensuelles.total <= 0 ||
+      (saCopiesMensuelles.machines?.length ?? 0) > 1 ||
+      copieurLines.length !== 1
+    ) {
+      return;
+    }
+    const line = copieurLines[0];
+    const hasNb = Boolean(line.bureautiqueSpecs?.volume_inclus_nb?.trim());
+    const hasCoul = Boolean(line.bureautiqueSpecs?.volume_inclus_couleur?.trim());
+    if (hasNb || hasCoul) return;
+
+    const patch: Partial<SpBureautiqueSpecs> = {};
+    if (saCopiesMensuelles.noir > 0) {
+      patch.volume_inclus_nb = String(Math.round(saCopiesMensuelles.noir * copiesMultiplier));
+    }
+    if (saCopiesMensuelles.couleur > 0) {
+      patch.volume_inclus_couleur = String(Math.round(saCopiesMensuelles.couleur * copiesMultiplier));
+    }
+    if (Object.keys(patch).length === 0) return;
+
+    const next = setLineBureautiqueSpecsInReponses(
+      reponses,
+      line,
+      resolveCatalogueProduct(line),
+      patch,
+    );
+    applyReponsesUpdate(next);
+  }, [
+    effectiveSecteur,
+    saCopiesMensuelles,
+    copieurLines,
+    copiesMultiplier,
+    reponses,
+    resolveCatalogueProduct,
+    applyReponsesUpdate,
+  ]);
+
+  const handleTrimestresRestantsChange = (nextDraft: string) => {
+    const prevMultiplier = copiesMultiplier;
+    const parsed = parseInt(nextDraft.replace(',', '.'), 10);
+    const nextTrimestres = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    const nextMultiplier = 3 * (nextTrimestres ?? 1);
+    setTrimestresRestantsDraft(nextDraft);
+
+    if (!saCopiesMensuelles || saCopiesMensuelles.total <= 0 || nextMultiplier === prevMultiplier) {
+      return;
+    }
+
+    const machines = saCopiesMensuelles.machines ?? [];
+    const isSingle = copieurLines.length === 1 && machines.length <= 1;
+
+    const noirMap = new Map<string, string>();
+    const couleurMap = new Map<string, string>();
+    if (saCopiesMensuelles.noir > 0) {
+      noirMap.set(
+        String(Math.round(saCopiesMensuelles.noir * prevMultiplier)),
+        String(Math.round(saCopiesMensuelles.noir * nextMultiplier)),
+      );
+    }
+    if (saCopiesMensuelles.couleur > 0) {
+      couleurMap.set(
+        String(Math.round(saCopiesMensuelles.couleur * prevMultiplier)),
+        String(Math.round(saCopiesMensuelles.couleur * nextMultiplier)),
+      );
+    }
+    for (const m of machines) {
+      if (m.noir > 0) {
+        noirMap.set(
+          String(Math.round(m.noir * prevMultiplier)),
+          String(Math.round(m.noir * nextMultiplier)),
+        );
+      }
+      if (m.couleur > 0) {
+        couleurMap.set(
+          String(Math.round(m.couleur * prevMultiplier)),
+          String(Math.round(m.couleur * nextMultiplier)),
+        );
+      }
+    }
+
+    let nextReponses = reponses;
+    let changed = false;
+    for (const line of copieurLines) {
+      const curNb = parseBureautiqueNumber(line.bureautiqueSpecs?.volume_inclus_nb);
+      const curCoul = parseBureautiqueNumber(line.bureautiqueSpecs?.volume_inclus_couleur);
+      const curNbKey = curNb > 0 ? String(Math.round(curNb)) : '';
+      const curCoulKey = curCoul > 0 ? String(Math.round(curCoul)) : '';
+
+      const patch: Partial<SpBureautiqueSpecs> = {};
+      if (isSingle && saCopiesMensuelles.noir > 0) {
+        patch.volume_inclus_nb = String(Math.round(saCopiesMensuelles.noir * nextMultiplier));
+      } else if (curNbKey && noirMap.has(curNbKey)) {
+        patch.volume_inclus_nb = noirMap.get(curNbKey);
+      }
+
+      if (isSingle && saCopiesMensuelles.couleur > 0) {
+        patch.volume_inclus_couleur = String(Math.round(saCopiesMensuelles.couleur * nextMultiplier));
+      } else if (curCoulKey && couleurMap.has(curCoulKey)) {
+        patch.volume_inclus_couleur = couleurMap.get(curCoulKey);
+      }
+
+      if (Object.keys(patch).length > 0) {
+        nextReponses = setLineBureautiqueSpecsInReponses(
+          nextReponses,
+          line,
+          resolveCatalogueProduct(line),
+          patch,
+        );
+        changed = true;
+      }
+    }
+    if (changed) {
+      applyReponsesUpdate(nextReponses);
+    }
+  };
 
   const breakdown = useMemo(
     () =>
@@ -2049,6 +2438,11 @@ export function useEditableSpResumeController({
     montantAnneeLissee,
     montantFinance,
     saCopiesMensuelles,
+    saCopiesSelection,
+    trimestresRestantsDraft,
+    handleTrimestresRestantsChange,
+    copiesMultiplier,
+    copiesUnit,
     breakdown,
     firstLoyerRow,
     economieMensuelle,
@@ -2139,7 +2533,6 @@ export function CompactTopKpiBanner({
   const [showAllBreakdown, setShowAllBreakdown] = useState(false);
   const [showNoirMachines, setShowNoirMachines] = useState(false);
   const [showCouleurMachines, setShowCouleurMachines] = useState(false);
-  const [moisRestantsDraft, setMoisRestantsDraft] = useState('');
 
   const deduplicatedBreakdown = useMemo(() => {
     const headerVisibleKeys = new Set<SpLibelleKey>();
@@ -2171,12 +2564,8 @@ export function CompactTopKpiBanner({
     ctrl.visible('copies_mensuelles');
   const copiesMachines = ctrl.saCopiesMensuelles?.machines ?? [];
   const hasMultipleMachines = copiesMachines.length > 1;
-  const moisRestants = useMemo(() => {
-    const parsed = parseInt(moisRestantsDraft.replace(',', '.'), 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }, [moisRestantsDraft]);
-  const copiesMultiplier = moisRestants ?? 1;
-  const copiesUnit = moisRestants ? `/ ${moisRestants} mois` : '/ mois';
+  const copiesMultiplier = ctrl.copiesMultiplier;
+  const copiesUnit = ctrl.copiesUnit;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -2308,25 +2697,25 @@ export function CompactTopKpiBanner({
 
       {showCopiesBanner && ctrl.saCopiesMensuelles && (
         <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 space-y-2">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
-            <div className="flex items-start gap-2 pt-1">
-              <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+          <div className="flex flex-col md:flex-row md:flex-nowrap md:items-start md:justify-between gap-2">
+            <div className="flex items-center gap-2 pt-1 min-w-0">
+              <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 whitespace-nowrap shrink-0">
                 Estimé d&apos;après la SA
               </span>
-              <span className="text-xs font-medium text-slate-600 pt-0.5">
+              <span className="text-xs font-medium text-slate-600 whitespace-nowrap truncate">
                 {ctrl.lbl('copies_mensuelles')} constatées sur le parc actuel
                 {hasMultipleMachines ? ` (${copiesMachines.length} machines)` : ''}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-start gap-2 sm:gap-3">
+            <div className="flex flex-nowrap items-start gap-2 shrink-0">
               {/* Bouton Copies Noir & Blanc + flèche en dessous si plusieurs machines */}
               <div className="flex flex-col items-stretch">
                 <button
                   type="button"
                   disabled={!hasMultipleMachines}
                   onClick={() => hasMultipleMachines && setShowNoirMachines((v) => !v)}
-                  className={`flex flex-col items-center rounded-lg bg-white border px-3 py-1.5 transition-colors ${
+                  className={`flex flex-col items-center rounded-lg bg-white border px-2.5 py-1.5 transition-colors ${
                     hasMultipleMachines
                       ? showNoirMachines
                         ? 'border-slate-400 bg-slate-50/80 cursor-pointer'
@@ -2334,7 +2723,7 @@ export function CompactTopKpiBanner({
                       : 'border-slate-200 cursor-default'
                   }`}
                 >
-                  <div className="flex items-center justify-between w-full gap-2.5">
+                  <div className="flex items-center justify-between w-full gap-2 whitespace-nowrap">
                     <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                       <span className="w-2 h-2 rounded-full bg-slate-800 shrink-0" />
                       Copies Noir &amp; Blanc
@@ -2376,7 +2765,7 @@ export function CompactTopKpiBanner({
                   type="button"
                   disabled={!hasMultipleMachines}
                   onClick={() => hasMultipleMachines && setShowCouleurMachines((v) => !v)}
-                  className={`flex flex-col items-center rounded-lg bg-white border px-3 py-1.5 transition-colors ${
+                  className={`flex flex-col items-center rounded-lg bg-white border px-2.5 py-1.5 transition-colors ${
                     hasMultipleMachines
                       ? showCouleurMachines
                         ? 'border-sky-400 bg-sky-50/40 cursor-pointer'
@@ -2384,7 +2773,7 @@ export function CompactTopKpiBanner({
                       : 'border-slate-200 cursor-default'
                   }`}
                 >
-                  <div className="flex items-center justify-between w-full gap-2.5">
+                  <div className="flex items-center justify-between w-full gap-2 whitespace-nowrap">
                     <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                       <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
                       Copies Couleur
@@ -2421,9 +2810,9 @@ export function CompactTopKpiBanner({
               </div>
             </div>
 
-            {/* Champ mois restants : multiplie les volumes par la durée saisie */}
-            <label className="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-1.5 sm:ml-auto">
-              <span className="text-[11px] text-slate-500 whitespace-nowrap">Mois restants</span>
+            {/* Champ trimestres restants : multiplie les volumes par la durée saisie */}
+            <label className="flex items-center gap-1.5 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 shrink-0">
+              <span className="text-[11px] text-slate-500 whitespace-nowrap">Trimestres restants</span>
               <input
                 type="number"
                 min={0}
@@ -2431,10 +2820,10 @@ export function CompactTopKpiBanner({
                 step={1}
                 inputMode="numeric"
                 placeholder="—"
-                value={moisRestantsDraft}
-                onChange={(e) => setMoisRestantsDraft(e.target.value)}
-                className="w-16 text-right text-sm font-bold text-slate-900 tabular-nums outline-none bg-transparent placeholder:text-slate-300"
-                title="Multiplie les volumes mensuels estimés par le nombre de mois restants du contrat SA"
+                value={ctrl.trimestresRestantsDraft}
+                onChange={(e) => ctrl.handleTrimestresRestantsChange(e.target.value)}
+                className="w-12 text-right text-sm font-bold text-slate-900 tabular-nums outline-none bg-transparent placeholder:text-slate-300"
+                title="Multiplie les volumes trimestriels estimés par le nombre de trimestres restants du contrat SA"
               />
             </label>
           </div>
@@ -2474,6 +2863,7 @@ export function ProductLineRow({
   badgeColorClass,
   saNumeros,
   usedNumeroDigits,
+  saCopiesSelection,
   onUpdate,
   onUpdateNumero,
   onUpdateBureautiqueSpecs,
@@ -2484,6 +2874,7 @@ export function ProductLineRow({
   badgeColorClass: string;
   saNumeros: string[];
   usedNumeroDigits: Set<string>;
+  saCopiesSelection?: SaCopiesSelectionContext;
   onUpdate: (field: 'prix' | 'quantite' | 'fas', value: number) => void;
   onUpdateNumero?: (numero: string) => void;
   onUpdateBureautiqueSpecs?: (patch: Partial<SpBureautiqueSpecs>) => void;
@@ -2497,6 +2888,22 @@ export function ProductLineRow({
   const isTelecom = TELECOM_CATEGORIES.has(line.categorie);
   const isCopieurProduct = (catalogueProduct?.categorie ?? line.categorie) === 'copieur';
   const specs = isCopieurProduct ? line.bureautiqueSpecs : undefined;
+  const availableNoir =
+    isCopieurProduct && saCopiesSelection?.isMultipleCopieurs && saCopiesSelection.noirOptions.length > 0
+      ? getAvailableCopiesOptions(
+          saCopiesSelection.noirOptions,
+          saCopiesSelection.usedNoirCounts,
+          specs?.volume_inclus_nb,
+        )
+      : null;
+  const availableCouleur =
+    isCopieurProduct && saCopiesSelection?.isMultipleCopieurs && saCopiesSelection.couleurOptions.length > 0
+      ? getAvailableCopiesOptions(
+          saCopiesSelection.couleurOptions,
+          saCopiesSelection.usedCouleurCounts,
+          specs?.volume_inclus_couleur,
+        )
+      : null;
   const fournisseur = catalogueProduct?.fournisseur;
   const img = catalogueProduct?.image_url;
   const desc = catalogueProduct?.description;
@@ -2708,22 +3115,20 @@ export function ProductLineRow({
             <>
               <div className="flex items-center justify-between gap-2">
                 <label className="text-slate-600 font-medium">Copies N&amp;B incluses</label>
-                <input
-                  type="text"
+                <CopiesComboboxInput
                   value={specs?.volume_inclus_nb ?? ''}
                   placeholder="Ex: 20 200"
-                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_nb: e.target.value })}
-                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  options={availableNoir}
+                  onChange={(val) => onUpdateBureautiqueSpecs({ volume_inclus_nb: val })}
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
                 <label className="text-slate-600 font-medium">Copies Couleur incl.</label>
-                <input
-                  type="text"
+                <CopiesComboboxInput
                   value={specs?.volume_inclus_couleur ?? ''}
                   placeholder="Ex: 6 000"
-                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: e.target.value })}
-                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  options={availableCouleur}
+                  onChange={(val) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: val })}
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -2733,7 +3138,7 @@ export function ProductLineRow({
                   value={specs?.prix_clic_nb ?? ''}
                   placeholder="Ex: 0,006 €"
                   onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_nb: e.target.value })}
-                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-24 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -2743,7 +3148,7 @@ export function ProductLineRow({
                   value={specs?.prix_clic_couleur ?? ''}
                   placeholder="Ex: 0,06 €"
                   onChange={(e) => onUpdateBureautiqueSpecs({ prix_clic_couleur: e.target.value })}
-                  className="w-28 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-24 rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </>
@@ -3549,6 +3954,7 @@ function CartEditableLineRow({
   suffix,
   saNumeros,
   usedNumeroDigits,
+  saCopiesSelection,
   onUpdate,
   onUpdateNumero,
   onUpdateBureautiqueSpecs,
@@ -3559,6 +3965,7 @@ function CartEditableLineRow({
   suffix?: string;
   saNumeros: string[];
   usedNumeroDigits: Set<string>;
+  saCopiesSelection?: SaCopiesSelectionContext;
   onUpdate: (field: 'prix' | 'quantite' | 'fas', value: number) => void;
   onUpdateNumero?: (numero: string) => void;
   onUpdateBureautiqueSpecs?: (patch: Partial<SpBureautiqueSpecs>) => void;
@@ -3574,6 +3981,22 @@ function CartEditableLineRow({
   const isTelecom = TELECOM_CATEGORIES.has(line.categorie);
   const isCopieurProduct = (catalogueProduct?.categorie ?? line.categorie) === 'copieur';
   const specs = isCopieurProduct ? line.bureautiqueSpecs : undefined;
+  const availableNoir =
+    isCopieurProduct && saCopiesSelection?.isMultipleCopieurs && saCopiesSelection.noirOptions.length > 0
+      ? getAvailableCopiesOptions(
+          saCopiesSelection.noirOptions,
+          saCopiesSelection.usedNoirCounts,
+          specs?.volume_inclus_nb,
+        )
+      : null;
+  const availableCouleur =
+    isCopieurProduct && saCopiesSelection?.isMultipleCopieurs && saCopiesSelection.couleurOptions.length > 0
+      ? getAvailableCopiesOptions(
+          saCopiesSelection.couleurOptions,
+          saCopiesSelection.usedCouleurCounts,
+          specs?.volume_inclus_couleur,
+        )
+      : null;
   const numeroListId = `cart-sa-numeros-${line.instanceId}-${line.produitId ?? line.produitNom}`;
   const ownDigits = (line.numero ?? '').replace(/\D/g, '');
   const availableNumeros = saNumeros.filter((n) => {
@@ -3715,24 +4138,22 @@ function CartEditableLineRow({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span>Copies N&amp;B incl.</span>
-                <input
-                  type="text"
+                <CopiesComboboxInput
                   value={specs?.volume_inclus_nb ?? ''}
                   placeholder="Ex: 20 200"
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_nb: e.target.value })}
-                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  options={availableNoir}
+                  onChange={(val) => onUpdateBureautiqueSpecs({ volume_inclus_nb: val })}
+                  compact
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>Copies Couleur incl.</span>
-                <input
-                  type="text"
+                <CopiesComboboxInput
                   value={specs?.volume_inclus_couleur ?? ''}
                   placeholder="Ex: 6 000"
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: e.target.value })}
-                  className="w-24 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  options={availableCouleur}
+                  onChange={(val) => onUpdateBureautiqueSpecs({ volume_inclus_couleur: val })}
+                  compact
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -4357,6 +4778,7 @@ export function SpInteractiveCartAndChecklist({
                                   suffix={cat.suffix || undefined}
                                   saNumeros={ctrl.saNumeros}
                                   usedNumeroDigits={ctrl.usedNumeroDigits}
+                                  saCopiesSelection={ctrl.saCopiesSelection}
                                   onUpdate={(field, value) => ctrl.handleUpdateLine(l, field, value)}
                                   onUpdateNumero={
                                     ctrl.secteur !== 'bureautique' && TELECOM_CATEGORIES.has(l.categorie)

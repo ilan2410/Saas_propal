@@ -7,9 +7,9 @@ import { PUBLIC_SITE_URL } from '@/lib/marketing/site';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Logiciel de propositions commerciales télécom | Proboost',
+  title: 'Propositions commerciales télécom et bureautique | Proboost',
   description:
-    'Pour les intégrateurs télécom : analysez les factures opérateurs et les contrats, préparez la situation actuelle et générez vos propositions dans vos modèles Word ou Excel.',
+    'Préparez vos offres télécom et bureautique à partir de factures et de contrats. Vérifiez les données et générez vos propositions dans vos modèles Word ou Excel.',
   alternates: { canonical: PUBLIC_SITE_URL },
   verification: {
     other: { 'msvalidate.01': '95829C8A4B48A3D397ADB55EAEBE3198' },

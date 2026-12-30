@@ -15,9 +15,6 @@ export const CONTACT_TEAM_SIZES = [
 
 export const CONTACT_STATUSES = ['nouveau', 'traite'] as const;
 
-/** Secteurs pas encore ouverts : affichés grisés, refusés côté serveur. */
-export const CONTACT_DISABLED_SECTORS: readonly string[] = ['bureautique'];
-
 export const CONTACT_PREFERENCES = [
   { value: 'email', label: 'Par email' },
   { value: 'phone', label: 'Par téléphone' },
@@ -54,13 +51,6 @@ export const contactSchema = z
     }
     if (d.contact_preference === 'phone' && !d.phone) {
       ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Indiquez votre numéro de téléphone.' });
-    }
-    if (CONTACT_DISABLED_SECTORS.includes(d.sector)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['sector'],
-        message: "Ce secteur d'activité arrive prochainement.",
-      });
     }
   });
 

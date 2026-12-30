@@ -1403,8 +1403,9 @@ export async function POST(request: NextRequest) {
       resiliationConfig,
       propositionCreatedAt,
     );
+    const directIndemRep = spReponses.find((r) => r.question_id === 'sp_total_indemnites');
     const montantIndemnites =
-      normalizeResiliationAmount(questionVariableValues.sp_total_indemnites)
+      normalizeResiliationAmount(directIndemRep?.valeur ?? questionVariableValues.sp_total_indemnites)
       ?? resiliationEstimation.montant_source
       ?? resiliationEstimation.montant_estime;
 

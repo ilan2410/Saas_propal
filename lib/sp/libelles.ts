@@ -30,7 +30,7 @@ export const SP_LIBELLES_DEFAUT: Record<SpLibelleKey, string> = {
   loyer_mensuel: 'Mensuel',
   loyer_trimestriel: 'Trimestriel',
   montant_finance: 'Montant financé',
-  copies_mensuelles: 'Copies/mois',
+  copies_mensuelles: 'Copies/trimestre',
 };
 
 /** Lignes masquées tant qu'elles ne sont pas activées explicitement. */
@@ -79,7 +79,7 @@ export const SP_LIBELLES_BUREAUTIQUE_DEFAUT: Partial<Record<SpLibelleKey, string
   loyer_trimestriel: 'Loyer trimestriel',
   montant_annee_lissee: 'Montant année lissée',
   montant_finance: 'Montant financé',
-  copies_mensuelles: 'Copies/mois',
+  copies_mensuelles: 'Copies/trimestre',
 };
 
 export function resolveLibelle(
@@ -94,6 +94,9 @@ export function resolveLibelle(
     }
     if (secteur === 'bureautique' && key === 'materiel' && custom === 'Copieurs & Options') {
       return 'Copieurs';
+    }
+    if (key === 'copies_mensuelles' && custom === 'Copies/mois') {
+      return 'Copies/trimestre';
     }
     return custom;
   }

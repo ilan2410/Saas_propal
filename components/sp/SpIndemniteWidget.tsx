@@ -214,11 +214,36 @@ export function SpIndemniteWidget({
   const calcTouched = useRef(false);
   const uid = useId();
 
-  const [calcPreavis, setCalcPreavis] = useState('3');
-  const [calcEngagements, setCalcEngagements] = useState<CalcEngagement[]>(() => [emptyEngagement()]);
-  const [calcFrais, setCalcFrais] = useState<CalcFrais>({
-    fraisFixes: '', penalites: '', fraisMateriel: '', servicesAnnexes: '',
-  });
+  const savedCalcState = useMemo(() => {
+    const rep = reponses.find((r) => r.question_id === 'sp_indemnites_calculette_state');
+    if (!rep || typeof rep.valeur !== 'string') return null;
+    try {
+      const parsed = JSON.parse(rep.valeur) as {
+        preavis?: string;
+        engagements?: CalcEngagement[];
+        frais?: CalcFrais;
+      };
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {
+      // ignore invalid JSON
+    }
+    return null;
+  }, [reponses]);
+
+  const [calcPreavis, setCalcPreavis] = useState(() => savedCalcState?.preavis ?? '3');
+  const [calcEngagements, setCalcEngagements] = useState<CalcEngagement[]>(() =>
+    Array.isArray(savedCalcState?.engagements) && savedCalcState.engagements.length > 0
+      ? savedCalcState.engagements
+      : [emptyEngagement()],
+  );
+  const [calcFrais, setCalcFrais] = useState<CalcFrais>(() =>
+    savedCalcState?.frais ?? {
+      fraisFixes: '', penalites: '', fraisMateriel: '', servicesAnnexes: '',
+    },
+  );
+  if (savedCalcState && !calcTouched.current) {
+    calcTouched.current = true;
+  }
 
   useEffect(() => {
     if (gardeFouVisible && !prevVisible.current) {
@@ -251,12 +276,37 @@ export function SpIndemniteWidget({
 
   // Quand aucune question d'indemnité n'existe dans le template, on stocke la
   // valeur sous l'id synthétique `sp_total_indemnites`, repris par
-  // `resolveIndemnites` (chemin #1).
+  // `resolveIndemnites` (chemin #1). Même lorsqu'une question d'indemnité existe,
+  // la saisie via le widget alimente `sp_total_indemnites` immédiatement sans
+  // marquer prématurément la question comme répondue tant que l'utilisateur n'y
+  // est pas arrivé.
   const targetQuestionId = indemQuestion?.id ?? 'sp_total_indemnites';
 
-  const currentRep = reponses.find((r) => r.question_id === targetQuestionId);
+  const currentRep =
+    reponses.find((r) => r.question_id === 'sp_total_indemnites') ??
+    reponses.find((r) => r.question_id === targetQuestionId);
   const currentMontantNum = montantActuel ?? (Number(currentRep?.valeur) || 0);
   const inputValue = currentMontantNum > 0 ? String(currentMontantNum) : '';
+
+  const persistCalcStateInReponses = (
+    baseReponses: SpQuestionReponse[],
+    nextPreavis: string,
+    nextEngagements: CalcEngagement[],
+    nextFrais: CalcFrais,
+  ): SpQuestionReponse[] => {
+    const filtered = baseReponses.filter((r) => r.question_id !== 'sp_indemnites_calculette_state');
+    return [
+      ...filtered,
+      {
+        question_id: 'sp_indemnites_calculette_state',
+        valeur: JSON.stringify({
+          preavis: nextPreavis,
+          engagements: nextEngagements,
+          frais: nextFrais,
+        }),
+      },
+    ];
+  };
 
   const handleChange = (value: string) => {
     const num = Number(value) || 0;
@@ -264,8 +314,30 @@ export function SpIndemniteWidget({
       onMontantChange(num);
       return;
     }
-    const filtered = reponses.filter((r) => r.question_id !== targetQuestionId);
-    onUpdateReponses([...filtered, { question_id: targetQuestionId, valeur: String(num) }]);
+    const hasAnsweredIndemQuestion =
+      targetQuestionId !== 'sp_total_indemnites' &&
+      reponses.some((r) => r.question_id === targetQuestionId);
+    const filtered = reponses.filter(
+      (r) =>
+        r.question_id !== 'sp_total_indemnites' &&
+        (hasAnsweredIndemQuestion ? r.question_id !== targetQuestionId : true),
+    );
+    if (value.trim() === '' || num <= 0) {
+      onUpdateReponses(
+        reponses.filter(
+          (r) => r.question_id !== 'sp_total_indemnites' && r.question_id !== targetQuestionId,
+        ),
+      );
+      return;
+    }
+    const next: SpQuestionReponse[] = [
+      ...filtered,
+      { question_id: 'sp_total_indemnites', valeur: String(num) },
+    ];
+    if (hasAnsweredIndemQuestion) {
+      next.push({ question_id: targetQuestionId, valeur: String(num) });
+    }
+    onUpdateReponses(next);
   };
 
   const groupedCalculation = estimation ? hasGroupedResiliationCalculation(estimation) : false;
@@ -317,6 +389,9 @@ export function SpIndemniteWidget({
     setCalcPreavis(saDefaults.preavis);
     setCalcEngagements(saDefaults.engagements.map((e) => ({ ...e, id: newEngagementId() })));
     setCalcFrais(saDefaults.frais);
+    if (reponses.some((r) => r.question_id === 'sp_indemnites_calculette_state')) {
+      onUpdateReponses(reponses.filter((r) => r.question_id !== 'sp_indemnites_calculette_state'));
+    }
   };
 
   // À l'ouverture, on repréremplit depuis la SA tant que l'utilisateur n'a rien
@@ -331,11 +406,15 @@ export function SpIndemniteWidget({
   };
   const updateEngagement = (id: string, patch: Partial<CalcEngagement>) => {
     touch();
-    setCalcEngagements((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+    const nextEngagements = calcEngagements.map((e) => (e.id === id ? { ...e, ...patch } : e));
+    setCalcEngagements(nextEngagements);
+    onUpdateReponses(persistCalcStateInReponses(reponses, calcPreavis, nextEngagements, calcFrais));
   };
   const updateFrais = (patch: Partial<CalcFrais>) => {
     touch();
-    setCalcFrais((prev) => ({ ...prev, ...patch }));
+    const nextFrais = { ...calcFrais, ...patch };
+    setCalcFrais(nextFrais);
+    onUpdateReponses(persistCalcStateInReponses(reponses, calcPreavis, calcEngagements, nextFrais));
   };
 
   const calcRefIso = saDefaults.refIso;
@@ -716,7 +795,9 @@ export function SpIndemniteWidget({
               value={calcPreavis}
               onChange={(e) => {
                 touch();
-                setCalcPreavis(e.target.value);
+                const nextPreavis = e.target.value;
+                setCalcPreavis(nextPreavis);
+                onUpdateReponses(persistCalcStateInReponses(reponses, nextPreavis, calcEngagements, calcFrais));
               }}
               className={INPUT_CLASS}
             />

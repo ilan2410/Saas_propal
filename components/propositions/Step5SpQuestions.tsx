@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Loader2, Database, X, Play, GripHorizontal, User, AlertTriangle } from 'lucide-react';
+import { Loader2, Database, X, Play, GripHorizontal, User, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FloatingModal } from '@/components/ui/floating-modal';
 import {
@@ -18,6 +18,7 @@ import { SpQuestionnaireUI } from '@/components/sp/SpQuestionnaireUI';
 import { FloatingSaInspector } from '@/components/propositions/FloatingSaInspector';
 import { FloatingClientCoordonnees } from '@/components/propositions/FloatingClientCoordonnees';
 import { buildQuestionnaireBgBackdrop } from '@/lib/sp/buildQuestionnaireBg';
+import { stripDraftReponses } from '@/lib/sp/questionnaireState';
 
 interface Props {
   secteur?: string;
@@ -98,22 +99,103 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
   // Persistance (debouncée) des éditions du panier SA dans `filled_data`.
   const saPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saPendingData = useRef<Record<string, unknown> | null>(null);
-  useEffect(() => () => {
-    if (saPersistTimer.current) clearTimeout(saPersistTimer.current);
+
+  // Persistance (debouncée + backup localStorage immédiat) des réponses SP dans `sp_reponses`.
+  const spPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spPendingReponses = useRef<SpQuestionReponse[] | null>(null);
+  const savedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const propIdRef = useRef(propositionData.proposition_id);
+  useEffect(() => {
+    propIdRef.current = propositionData.proposition_id;
+  }, [propositionData.proposition_id]);
+
+  const spStorageKey = propositionData.proposition_id
+    ? `propal:sp-reponses:${propositionData.proposition_id}`
+    : templateId
+      ? `propal:sp-reponses:draft:${templateId}`
+      : null;
+
+  const persistSpReponses = useCallback((reponsesToSave: SpQuestionReponse[], isUnloading = false) => {
+    const propId = propIdRef.current;
+    if (!propId) return;
+    if (!isUnloading) {
+      if (savedResetTimerRef.current) clearTimeout(savedResetTimerRef.current);
+      setSaveStatus('saving');
+    }
+    fetch(`/api/propositions/${propId}/update`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sp_reponses: reponsesToSave }),
+      keepalive: true,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Erreur sauvegarde SP');
+        try {
+          localStorage.removeItem(`propal:sp-reponses:${propId}:dirty`);
+        } catch {
+          // ignore storage errors
+        }
+        if (!isUnloading) {
+          setSaveStatus('saved');
+          savedResetTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2500);
+        }
+      })
+      .catch((e) => {
+        console.error('Erreur persistance réponses SP:', e);
+        if (!isUnloading) setSaveStatus('error');
+      });
   }, []);
 
-  const persistSaFilledData = (data: Record<string, unknown>) => {
-    const propId = propositionData.proposition_id;
+  const flushSpPersist = useCallback((isUnloading = false) => {
+    if (spPersistTimer.current) {
+      clearTimeout(spPersistTimer.current);
+      spPersistTimer.current = null;
+    }
+    if (spPendingReponses.current) {
+      const pending = spPendingReponses.current;
+      spPendingReponses.current = null;
+      persistSpReponses(pending, isUnloading);
+    }
+  }, [persistSpReponses]);
+
+  // Restauration éventuelle d'une sauvegarde locale non encore acquittée (ex: coupure brutale).
+  const hasRestoredLocalRef = useRef(false);
+  useEffect(() => {
+    if (hasRestoredLocalRef.current || !spStorageKey) return;
+    hasRestoredLocalRef.current = true;
+    try {
+      const raw = localStorage.getItem(spStorageKey);
+      const isDirty = localStorage.getItem(`${spStorageKey}:dirty`) === '1';
+      const existingCount = propositionData.sp_reponses?.length ?? 0;
+      if (raw && (isDirty || existingCount === 0)) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const restored = parsed as SpQuestionReponse[];
+          updatePropositionData({ sp_reponses: restored });
+          if (propositionData.proposition_id) {
+            persistSpReponses(restored);
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [spStorageKey, propositionData.sp_reponses?.length, propositionData.proposition_id, updatePropositionData, persistSpReponses]);
+
+  const persistSaFilledData = useCallback((data: Record<string, unknown>) => {
+    const propId = propIdRef.current;
     if (!propId) return;
     fetch(`/api/propositions/${propId}/update`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filled_data: data }),
+      keepalive: true,
     }).catch((e) => console.error('Erreur persistance panier SA:', e));
-  };
+  }, []);
 
   // Flush immédiat d'une sauvegarde SA en attente (avant génération / démontage).
-  const flushSaPersist = () => {
+  const flushSaPersist = useCallback(() => {
     if (saPersistTimer.current) {
       clearTimeout(saPersistTimer.current);
       saPersistTimer.current = null;
@@ -122,11 +204,46 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
       persistSaFilledData(saPendingData.current);
       saPendingData.current = null;
     }
-  };
+  }, [persistSaFilledData]);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      flushSpPersist(true);
+      flushSaPersist();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      if (savedResetTimerRef.current) clearTimeout(savedResetTimerRef.current);
+      flushSpPersist(true);
+      flushSaPersist();
+    };
+  }, [flushSpPersist, flushSaPersist]);
 
   const handleReponsesChange = useCallback(
-    (nextReponses: SpQuestionReponse[]) => updatePropositionData({ sp_reponses: nextReponses }),
-    [updatePropositionData],
+    (nextReponses: SpQuestionReponse[]) => {
+      updatePropositionData({ sp_reponses: nextReponses });
+      if (spStorageKey) {
+        try {
+          localStorage.setItem(spStorageKey, JSON.stringify(nextReponses));
+          localStorage.setItem(`${spStorageKey}:dirty`, '1');
+        } catch {
+          // ignore storage errors
+        }
+      }
+      if (!propIdRef.current) return;
+      spPendingReponses.current = nextReponses;
+      if (savedResetTimerRef.current) clearTimeout(savedResetTimerRef.current);
+      setSaveStatus('saving');
+      if (spPersistTimer.current) clearTimeout(spPersistTimer.current);
+      spPersistTimer.current = setTimeout(() => {
+        spPersistTimer.current = null;
+        const pending = spPendingReponses.current;
+        spPendingReponses.current = null;
+        if (pending) persistSpReponses(pending);
+      }, 350);
+    },
+    [updatePropositionData, spStorageKey, persistSpReponses],
   );
 
   const handleUpdateDonneesExtraites = (next: Record<string, unknown>) => {
@@ -155,11 +272,20 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
   }, []);
 
   const closeQuestionnaire = useCallback(() => {
+    flushSpPersist();
+    flushSaPersist();
     disarmBrowserGuard();
     setIsQuestionnaireOpen(false);
     setShowSaResume(false);
     setShowCoordonnees(false);
-  }, [disarmBrowserGuard]);
+  }, [disarmBrowserGuard, flushSpPersist, flushSaPersist]);
+
+  const handlePrevStep = useCallback(() => {
+    flushSpPersist();
+    flushSaPersist();
+    disarmBrowserGuard();
+    onPrev();
+  }, [disarmBrowserGuard, flushSpPersist, flushSaPersist, onPrev]);
 
   const requestQuestionnaireExit = useCallback((intent: ExitIntent) => {
     if (!hasQuestionnaireProgress || isGenerating) {
@@ -204,13 +330,15 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
     if (typeof window === 'undefined' || !shouldGuardQuestionnaireExit) return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      flushSpPersist(true);
+      flushSaPersist();
       event.preventDefault();
       event.returnValue = '';
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [shouldGuardQuestionnaireExit]);
+  }, [shouldGuardQuestionnaireExit, flushSpPersist, flushSaPersist]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -240,13 +368,27 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
     return () => window.removeEventListener('popstate', handlePopState);
   }, [shouldGuardQuestionnaireExit]);
 
-  const handleComplete = async (reponses: SpQuestionReponse[]) => {
-    // S'assurer que les dernières éditions du panier SA sont persistées avant la suite.
+  const handleComplete = async (rawReponses: SpQuestionReponse[]) => {
+    const reponses = stripDraftReponses(rawReponses);
+    // S'assurer que les dernières éditions du panier SA et des réponses SP sont persistées avant la suite.
+    if (spPersistTimer.current) {
+      clearTimeout(spPersistTimer.current);
+      spPersistTimer.current = null;
+    }
+    spPendingReponses.current = null;
     flushSaPersist();
 
     setIsGenerating(true);
     setGenerateError('');
     updatePropositionData({ sp_reponses: reponses });
+    if (spStorageKey) {
+      try {
+        localStorage.setItem(spStorageKey, JSON.stringify(reponses));
+        localStorage.removeItem(`${spStorageKey}:dirty`);
+      } catch {
+        // ignore storage errors
+      }
+    }
 
     try {
       const fournisseurRep = reponses.find((r) =>
@@ -378,7 +520,7 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
             </p>
           </div>
           <div className="flex gap-3">
-            <Button type="button" variant="outline" onClick={onPrev}>
+            <Button type="button" variant="outline" onClick={handlePrevStep}>
               Précédent
             </Button>
             <Button type="button" onClick={() => setIsQuestionnaireOpen(true)}>
@@ -450,11 +592,31 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
             }
             footer={
               <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
-                <p className="text-xs text-gray-400">
-                  {questions.length} question(s) configurée(s)
-                </p>
+                <div className="flex items-center gap-3">
+                  <p className="text-xs text-gray-400">
+                    {questions.length} question(s) configurée(s)
+                  </p>
+                  {saveStatus === 'saving' && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-blue-600">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Enregistrement…
+                    </span>
+                  )}
+                  {saveStatus === 'saved' && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Sauvegardé automatiquement
+                    </span>
+                  )}
+                  {saveStatus === 'error' && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-amber-600">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Sauvegardé localement
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={onPrev} disabled={isGenerating}>
+                  <Button size="sm" variant="outline" onClick={handlePrevStep} disabled={isGenerating}>
                     Précédent
                   </Button>
                   <Button
@@ -542,7 +704,7 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
                   <DialogTitle>Quitter le questionnaire ?</DialogTitle>
                 </div>
                 <DialogDescription>
-                  Vous avez un questionnaire SP en cours. Si vous quittez maintenant, vous risquez de perdre votre progression sur cette page.
+                  Votre progression est enregistrée automatiquement : vous pourrez reprendre le questionnaire là où vous vous êtes arrêté.
                 </DialogDescription>
               </DialogHeader>
 

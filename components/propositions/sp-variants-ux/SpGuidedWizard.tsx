@@ -230,6 +230,7 @@ function GuidedProductCategory({
                 badgeColorClass={ui.badge}
                 saNumeros={ctrl.saNumeros}
                 usedNumeroDigits={ctrl.usedNumeroDigits}
+                saCopiesSelection={ctrl.saCopiesSelection}
                 onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
                 onUpdateNumero={
                   ui.numero && ctrl.secteur !== 'bureautique'

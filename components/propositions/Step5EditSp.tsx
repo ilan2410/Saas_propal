@@ -11,6 +11,7 @@ interface Props {
   updatePropositionData: (data: Partial<PropositionData>) => void;
   onNext: () => void;
   onPrev: () => void;
+  onReopenQuestionnaire?: () => void;
   /** Permission de télécharger les comparatifs SA/SP (défaut : autorisé). */
   canDownloadComparatifSaSp?: boolean;
 }
@@ -146,7 +147,7 @@ function LigneTable({
   );
 }
 
-export function Step5EditSp({ propositionData, updatePropositionData, onNext, onPrev, canDownloadComparatifSaSp = true }: Props) {
+export function Step5EditSp({ propositionData, updatePropositionData, onNext, onPrev, onReopenQuestionnaire, canDownloadComparatifSaSp = true }: Props) {
   const [sp, setSp] = useState<SuggestionsSpCompletes | null>(
     propositionData.suggestions_sp_completes ?? null
   );
@@ -432,8 +433,13 @@ export function Step5EditSp({ propositionData, updatePropositionData, onNext, on
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <div className="flex gap-3 pt-4 border-t border-gray-200">
+      <div className="flex flex-wrap gap-3 pt-4 border-t border-gray-200">
         <Button variant="outline" onClick={onPrev}>Précédent</Button>
+        {onReopenQuestionnaire && (
+          <Button variant="outline" onClick={onReopenQuestionnaire}>
+            Revenir au questionnaire SP
+          </Button>
+        )}
         <Button onClick={handleValidate} disabled={isSaving}>
           {isSaving ? (
             <>

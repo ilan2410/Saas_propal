@@ -447,6 +447,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                             badgeColorClass="bg-blue-50 text-blue-700"
                             saNumeros={ctrl.saNumeros}
                             usedNumeroDigits={ctrl.usedNumeroDigits}
+                            saCopiesSelection={ctrl.saCopiesSelection}
                             onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
                             onUpdateNumero={
                               ctrl.secteur === 'bureautique'
@@ -505,6 +506,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                             badgeColorClass="bg-indigo-50 text-indigo-700"
                             saNumeros={ctrl.saNumeros}
                             usedNumeroDigits={ctrl.usedNumeroDigits}
+                            saCopiesSelection={ctrl.saCopiesSelection}
                             onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
                             onUpdateNumero={
                               ctrl.secteur === 'bureautique'
@@ -635,6 +637,7 @@ export function EditableSpResumePanel(props: EditableSpResumePanelProps) {
                           badgeColorClass="bg-orange-50 text-orange-700"
                           saNumeros={ctrl.saNumeros}
                           usedNumeroDigits={ctrl.usedNumeroDigits}
+                          saCopiesSelection={ctrl.saCopiesSelection}
                           onUpdate={(field, value) => ctrl.handleUpdateLine(line, field, value)}
                           onUpdateBureautiqueSpecs={(patch) => ctrl.handleUpdateBureautiqueSpecs(line, patch)}
                           onDelete={() => ctrl.handleDeleteLine(line)}

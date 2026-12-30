@@ -92,6 +92,7 @@ export default async function ResumePropositionPage({
     Object.keys(proposition.filled_data as Record<string, unknown>).length > 0;
   const hasSuggestions = !!proposition.suggestions_generees || !!proposition.suggestions_editees;
   const hasSpCompletes = !!proposition.suggestions_sp_completes;
+  const hasSpReponses = Array.isArray(proposition.sp_reponses) && proposition.sp_reponses.length > 0;
   const hasDocuments = documents_urls.length > 0;
   const extractionControl = dataToEdit._extraction_control;
   const requiresExtractionReview =
@@ -123,7 +124,7 @@ export default async function ResumePropositionPage({
     inferredStep = 3;
   } else if (hasSpCompletes) {
     inferredStep = 5;
-  } else if (hasSuggestions || hasExtractedData || hasFilledData) {
+  } else if (hasSuggestions || hasExtractedData || hasFilledData || hasSpReponses) {
     inferredStep = 4;
   } else if (hasDocuments) {
     inferredStep = 3;

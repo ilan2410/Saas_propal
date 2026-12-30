@@ -88,7 +88,11 @@
       "Bash(wc -l components/propositions/sp-variants-ux/*)",
       "PowerShell($ok=$false; for \\($i=0; $i -lt 40; $i++\\) { $v = docker info --format '{{.ServerVersion}}' 2>$null; if \\($LASTEXITCODE -eq 0 -and $v\\) { $ok=$true; \"ready $v\"; break }; Start-Sleep -Seconds 5 }; if \\(-not $ok\\) { \"timeout\" })",
       "Bash(python \"C:/Users/ilan/AppData/Local/Temp/claude/s/499520519302/scratchpad/p.py\")",
-      "mcp__plugin_supabase_supabase__list_projects"
+      "mcp__plugin_supabase_supabase__list_projects",
+      "Bash(grep -vE '\\\\.\\(png|jpg|svg|ico|pdf|docx|xlsx|woff2?\\)$')",
+      "Bash(xargs -d '\\\\n' wc -l)",
+      "Bash(sort -k2)",
+      "Bash(grep -Ev '\\\\.\\(png|jpg|svg|ico|docx|xlsx|pdf\\)$')"
     ],
     "additionalDirectories": [
       "\\tmp",

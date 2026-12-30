@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { Step1SelectTemplate } from './Step1SelectTemplate';
@@ -71,6 +71,7 @@ export function PropositionWizard({
   const [currentStep, setCurrentStep] = useState(
     Math.max(minStep, Number(initialStep || (singleTemplateId ? 2 : 1)))
   );
+  const [editingQuestionnaire, setEditingQuestionnaire] = useState(false);
   const [propositionData, setPropositionData] = useState<Partial<PropositionData>>(() => {
     const initial = initialData || {};
     return {
@@ -84,6 +85,25 @@ export function PropositionWizard({
   const updatePropositionData = useCallback((data: Partial<PropositionData>) => {
     setPropositionData((prev) => ({ ...prev, ...data }));
   }, []);
+
+  // Synchronise l'URL sur `/propositions/[id]/resume` dès que le brouillon atteint
+  // l'étape SP (hors tour d'onboarding) afin qu'un rafraîchissement ou une coupure
+  // recharge directement le brouillon et ses réponses SP depuis la base.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const propId = propositionData.proposition_id;
+    if (!propId || currentStep < 4) return;
+    if (
+      window.location.pathname === '/propositions/new' &&
+      !window.location.search.includes('tour=')
+    ) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `/propositions/${propId}/resume`,
+      );
+    }
+  }, [propositionData.proposition_id, currentStep]);
 
   const persistProgress = async (data: Record<string, unknown>) => {
     if (!propositionData.proposition_id) return;
@@ -259,10 +279,30 @@ export function PropositionWizard({
                 );
               }
 
-              if (propositionData.suggestions_sp_completes) {
-                return <Step5EditSp propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} canDownloadComparatifSaSp={canDownloadComparatifForTemplate} />;
+              if (propositionData.suggestions_sp_completes && !editingQuestionnaire) {
+                return (
+                  <Step5EditSp
+                    propositionData={propositionData}
+                    updatePropositionData={updatePropositionData}
+                    onNext={nextStep}
+                    onPrev={prevStep}
+                    onReopenQuestionnaire={() => setEditingQuestionnaire(true)}
+                    canDownloadComparatifSaSp={canDownloadComparatifForTemplate}
+                  />
+                );
               }
-              return <Step5SpQuestions secteur={selectedSecteur} propositionData={propositionData} updatePropositionData={updatePropositionData} onNext={nextStep} onPrev={prevStep} />;
+              return (
+                <Step5SpQuestions
+                  secteur={selectedSecteur}
+                  propositionData={propositionData}
+                  updatePropositionData={updatePropositionData}
+                  onNext={() => {
+                    setEditingQuestionnaire(false);
+                    nextStep();
+                  }}
+                  onPrev={prevStep}
+                />
+              );
             })()}
           </div>
         )}
