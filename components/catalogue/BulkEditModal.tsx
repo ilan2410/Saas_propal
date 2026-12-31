@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
-import type { CatalogueCategorie, CatalogueProduitTranche, ProduitDestinations } from '@/types';
+import type { CatalogueCategorie, CatalogueProduitTranche, CatalogueSecteur, ProduitDestinations } from '@/types';
+import { getCategorieOptions } from '@/lib/catalogue/categories';
 
 interface BulkEditModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface BulkEditModalProps {
   isAdmin?: boolean;
   onSuccess: () => void;
   fournisseurOptions: string[];
+  secteur?: CatalogueSecteur;
 }
 
 type BulkUpdateData = {
@@ -73,7 +75,9 @@ export function BulkEditModal({
   isAdmin = false,
   onSuccess,
   fournisseurOptions,
+  secteur,
 }: BulkEditModalProps) {
+  const categorieOptions = getCategorieOptions(secteur);
   const [isSaving, setIsSaving] = useState(false);
   
   const [updateFields, setUpdateFields] = useState<Record<BulkUpdateField, boolean>>({
@@ -109,7 +113,7 @@ export function BulkEditModal({
     tranches_actives: boolean;
     tranches: CatalogueProduitTranche[];
   }>({
-    categorie: 'mobile',
+    categorie: categorieOptions[0].value,
     fournisseur: '',
     description: '',
     type_frequence: 'mensuel',
@@ -127,17 +131,6 @@ export function BulkEditModal({
   });
 
   if (!isOpen) return null;
-
-  const categorieOptions: Array<{ value: CatalogueCategorie; label: string }> = [
-    { value: 'mobile', label: 'Mobile' },
-    { value: 'internet', label: 'Internet' },
-    { value: 'fixe', label: 'Fixe' },
-    { value: 'cloud', label: 'Cloud' },
-    { value: 'equipement', label: 'Équipement' },
-    { value: 'cadeau', label: 'Cadeau' },
-    { value: 'installation', label: 'Installation' },
-    { value: 'autre', label: 'Autre' },
-  ];
 
   const handleToggle = (field: BulkUpdateField) => {
     setUpdateFields(prev => ({ ...prev, [field]: !prev[field] }));

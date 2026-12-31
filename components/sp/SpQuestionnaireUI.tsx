@@ -3,7 +3,7 @@
 import { isSaConfirmed } from '@/lib/sa/direct-confirmation';
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, User, ChevronLeft, ChevronRight, ChevronDown, Pencil, Check, X, Loader2, GripHorizontal, Eye, EyeOff, Info, ExternalLink } from 'lucide-react';
+import { Bot, User, ChevronLeft, ChevronRight, ChevronDown, Pencil, Check, X, Loader2, GripHorizontal, Eye, EyeOff, Info, ExternalLink, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ExportSaSpButtons } from '@/components/propositions/ExportSaSpButtons';
 import { ClientCoordonneesFields, type ClientEdit } from '@/components/propositions/FloatingClientCoordonnees';
@@ -11,6 +11,10 @@ import { SpRealTimeCart } from '@/components/sp/SpRealTimeCart';
 import { SaRealTimeCart } from '@/components/sp/SaRealTimeCart';
 import { SpMargeWidget } from '@/components/sp/SpMargeWidget';
 import { SpIndemniteWidget } from '@/components/sp/SpIndemniteWidget';
+import {
+  QuickCreateProductModal,
+  resolveQuestionCatalogueCreateConfig,
+} from '@/components/propositions/sp-variants-ux/QuickCreateProductModal';
 import type { SpQuestion, SpQuestionReponse, SpAdresse, CatalogueProduit, CatalogueCategorie, SpFiltresCatalogue, SpConsequence, SpRegleRemise, SpCibleCodePromo, SpCodePromo, SpConfigLoyer, SpConfigRemises, SpConfigResiliation, SpProduitLibre, SpConfigMoisOfferts, SpObjectifConfig, SpConfigResumeRef, SpConfigModeClient, SpLibellesConfig, SpPreferencesProduits, SuggestionsSpCompletes } from '@/types';
 import { evaluateQuestionVisibility, filterCatalogueByFiltre } from '@/lib/sp/evaluateConditions';
 import { clientToSpAddress, findAddressQuestion, isDeliveryIdentical, spAddressToClient, syncLinkedAddresses } from '@/lib/sp/questionVariables';
@@ -70,6 +74,10 @@ export interface SpQuestionnaireUIProps {
   spPreferencesProduits?: SpPreferencesProduits;
   /** Apparence du questionnaire : 'wizard' (assistant guidé, défaut) ou 'chat' (conversation). */
   design?: 'wizard' | 'chat';
+  /** Secteur (téléphonie ou bureautique) pour la création rapide de produit. */
+  secteur?: 'telephonie' | 'bureautique';
+  /** Callback appelé lorsqu'un produit est créé à la volée depuis le questionnaire ou le panier. */
+  onCatalogueProductCreated?: (product: CatalogueProduit) => void;
 }
 
 type MessageBubble =
@@ -475,6 +483,8 @@ function CatalogueMultipleChoiceInput({
   initialSelectedNames,
   initialReponses,
   instanceId,
+  onOpenCreateProduct,
+  createdProducts,
 }: {
   products: CatalogueProduit[];
   catalogue?: CatalogueProduit[];
@@ -487,6 +497,8 @@ function CatalogueMultipleChoiceInput({
   initialSelectedNames?: string[];
   initialReponses?: SpQuestionReponse[];
   instanceId?: string;
+  onOpenCreateProduct?: (initialSearch?: string) => void;
+  createdProducts?: CatalogueProduit[];
 }) {
   const [selected, setSelected] = useState<Set<string>>(() => {
     const names = (initialSelectedNames ?? []).filter((n) => n !== FREE_ENTRY_MARKER);
@@ -605,6 +617,26 @@ function CatalogueMultipleChoiceInput({
     return init;
   });
   const [editingPrixFor, setEditingPrixFor] = useState<string | null>(null);
+  const seenCreatedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!createdProducts || createdProducts.length === 0) return;
+    for (const p of createdProducts) {
+      if (seenCreatedIdsRef.current.has(p.id)) continue;
+      seenCreatedIdsRef.current.add(p.id);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.add(p.nom);
+        return next;
+      });
+      setQuantityValues((prev) => ({ ...prev, [p.nom]: prev[p.nom] ?? '1' }));
+      setFasValues((prev) => ({
+        ...prev,
+        [p.nom]: prev[p.nom] ?? (p.prix_installation != null ? p.prix_installation.toString() : '0'),
+      }));
+      setPrixValues((prev) => ({ ...prev, [p.nom]: prev[p.nom] ?? getProduitPrixValue(p) }));
+    }
+  }, [createdProducts]);
 
   const toggle = (nom: string) =>
     setSelected((prev) => {
@@ -630,13 +662,25 @@ function CatalogueMultipleChoiceInput({
     <div className="space-y-3">
       {display === 'select' ? (
         <div className="space-y-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un produit (min. 2 caractères)..."
-            className="h-8 w-full text-sm border border-gray-300 rounded px-2 bg-white"
-          />
+          <div className="flex items-center gap-2">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher un produit (min. 2 caractères)..."
+              className="h-8 flex-1 text-sm border border-gray-300 rounded px-2 bg-white"
+            />
+            {onOpenCreateProduct && (
+              <button
+                type="button"
+                onClick={() => onOpenCreateProduct(search.trim())}
+                className="shrink-0 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2.5 h-8 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Créer un produit
+              </button>
+            )}
+          </div>
           {search.trim().length < 2 ? (
             <p className="text-sm text-gray-500">Saisissez au moins 2 caractères pour afficher les produits</p>
           ) : (
@@ -670,7 +714,19 @@ function CatalogueMultipleChoiceInput({
                 );
               })}
               {filteredProducts.length === 0 && (
-                <div className="px-3 py-2 text-sm text-gray-400">Aucun produit trouvé</div>
+                <div className="px-3 py-2 flex items-center justify-between gap-2 text-sm text-gray-400">
+                  <span>Aucun produit trouvé</span>
+                  {onOpenCreateProduct && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCreateProduct(search.trim())}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Créer « {search.trim()} »
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -702,6 +758,16 @@ function CatalogueMultipleChoiceInput({
               </button>
             );
           })}
+          {onOpenCreateProduct && (
+            <button
+              type="button"
+              onClick={() => onOpenCreateProduct('')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-blue-300 bg-blue-50/60 text-sm font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-400 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Créer un produit
+            </button>
+          )}
         </div>
       )}
 
@@ -1064,7 +1130,7 @@ function ReponsesRecapList({
 export function SpQuestionnaireUI({
   questions,
   donneesExtraites: donneesExtraitesProp,
-  catalogue,
+  catalogue: catalogueProp,
   discountRules = [],
   spConfigRemises,
   fournisseurs,
@@ -1092,9 +1158,33 @@ export function SpQuestionnaireUI({
   spLibelles,
   spPreferencesProduits,
   design = 'wizard',
+  secteur,
+  onCatalogueProductCreated,
 }: SpQuestionnaireUIProps) {
   const isChat = design === 'chat';
   const [reponses, setReponses] = useState<SpQuestionReponse[]>(initialReponses ?? []);
+  const [catalogue, setCatalogue] = useState<CatalogueProduit[]>(catalogueProp);
+  const [createdProductsByQuestion, setCreatedProductsByQuestion] = useState<
+    Record<string, CatalogueProduit[]>
+  >({});
+  const [quickCreateModalOpen, setQuickCreateModalOpen] = useState(false);
+  const [quickCreateInitialName, setQuickCreateInitialName] = useState('');
+
+  useEffect(() => {
+    setCatalogue((prev) => {
+      const incomingIds = new Set(catalogueProp.map((p) => p.id));
+      const localExtras = prev.filter((p) => !incomingIds.has(p.id));
+      return localExtras.length > 0 ? [...catalogueProp, ...localExtras] : catalogueProp;
+    });
+  }, [catalogueProp]);
+
+  const handleCatalogueProductCreated = useCallback(
+    (product: CatalogueProduit) => {
+      setCatalogue((prev) => (prev.some((p) => p.id === product.id) ? prev : [...prev, product]));
+      onCatalogueProductCreated?.(product);
+    },
+    [onCatalogueProductCreated],
+  );
   // Données SA éditables (panier SA). Initialisées depuis la prop, resynchronisées
   // si la prop change (ex : changement de site/proposition).
   const [donneesExtraites, setDonneesExtraites] = useState<Record<string, unknown>>(
@@ -2116,10 +2206,129 @@ export function SpQuestionnaireUI({
     const dynFilter = currentExpanded ? dynamicFilters.get(currentQuestion.id) ?? dynamicFilters.get(currentExpanded.instanceId) : undefined;
     if (dynFilter) filtered = filterCatalogueByFiltre(filtered, dynFilter);
     if (currentQuestion.nombre_max_resultats) filtered = filtered.slice(0, currentQuestion.nombre_max_resultats);
+    const createdForQuestion = currentExpanded
+      ? (createdProductsByQuestion[currentExpanded.instanceId] ?? createdProductsByQuestion[currentQuestion.id] ?? [])
+      : [];
+    if (createdForQuestion.length > 0) {
+      const existingIds = new Set(filtered.map((p) => p.id));
+      for (const cp of createdForQuestion) {
+        if (!existingIds.has(cp.id)) {
+          filtered = [...filtered, cp];
+          existingIds.add(cp.id);
+        }
+      }
+    }
     return filtered;
   })();
 
   const isCatalogueQuestion = currentQuestion?.source === 'catalogue';
+
+  const resolvedSecteur: 'telephonie' | 'bureautique' = useMemo(() => {
+    if (secteur === 'bureautique' || secteur === 'telephonie') return secteur;
+    const qCats = currentQuestion?.filtres_catalogue?.categories ?? [];
+    if (qCats.some((c) => c === 'copieur' || c === 'maintenance' || c === 'logiciel')) {
+      return 'bureautique';
+    }
+    if (catalogue.length > 0 && catalogue.every((p) => p.secteur_catalogue === 'bureautique')) {
+      return 'bureautique';
+    }
+    return 'telephonie';
+  }, [secteur, currentQuestion, catalogue]);
+
+  const currentQuestionCreateConfig = useMemo(() => {
+    let inferredFournisseur = '';
+    if (fournisseurs.length > 0) {
+      const fSet = new Set(fournisseurs.map((f) => f.toLowerCase()));
+      for (const r of reponses) {
+        if (typeof r.valeur === 'string' && fSet.has(r.valeur.trim().toLowerCase())) {
+          inferredFournisseur = r.valeur.trim();
+        }
+      }
+    }
+    if (!currentQuestion || currentQuestion.source !== 'catalogue') {
+      return {
+        lockedFrameCategory: undefined,
+        initialFrameCategory: undefined,
+        defaultFournisseur: inferredFournisseur,
+      };
+    }
+    const dynFilter = currentExpanded
+      ? dynamicFilters.get(currentQuestion.id) ?? dynamicFilters.get(currentExpanded.instanceId)
+      : undefined;
+    const categories = dynFilter?.categories?.length
+      ? dynFilter.categories
+      : currentQuestion.filtres_catalogue?.categories;
+    const typeFacturation =
+      dynFilter?.type_facturation && dynFilter.type_facturation !== 'tous'
+        ? dynFilter.type_facturation
+        : currentQuestion.filtres_catalogue?.type_facturation;
+    const filterFournisseurs = dynFilter?.fournisseurs?.length
+      ? dynFilter.fournisseurs
+      : currentQuestion.filtres_catalogue?.fournisseurs;
+
+    if (filterFournisseurs?.length === 1) {
+      inferredFournisseur = filterFournisseurs[0];
+    }
+
+    const frameCfg = resolveQuestionCatalogueCreateConfig({
+      secteur: resolvedSecteur,
+      categories,
+      typeFacturation,
+      candidateProducts: currentCatalogueOptions,
+    });
+
+    return {
+      ...frameCfg,
+      defaultFournisseur: inferredFournisseur,
+    };
+  }, [
+    currentQuestion,
+    currentExpanded,
+    dynamicFilters,
+    fournisseurs,
+    reponses,
+    resolvedSecteur,
+    currentCatalogueOptions,
+  ]);
+
+  const openQuickCreateForQuestion = useCallback((initialSearch = '') => {
+    setQuickCreateInitialName(initialSearch);
+    setQuickCreateModalOpen(true);
+  }, []);
+
+  const handleQuestionProductCreated = useCallback(
+    (createdProduct: CatalogueProduit) => {
+      handleCatalogueProductCreated(createdProduct);
+      if (!currentExpanded || !currentQuestion) return;
+      const instId = currentExpanded.instanceId;
+      setCreatedProductsByQuestion((prev) => ({
+        ...prev,
+        [instId]: [...(prev[instId] ?? []), createdProduct],
+      }));
+
+      if (
+        currentQuestion.affichage === 'boutons_choix_unique' ||
+        currentQuestion.affichage === 'choix_liste_manuelle' ||
+        currentQuestion.affichage === 'liste_deroulante'
+      ) {
+        setPendingCatalogueSelection({
+          instanceId: instId,
+          product: createdProduct,
+          fasValue:
+            createdProduct.prix_installation != null
+              ? createdProduct.prix_installation.toString()
+              : '0',
+          prixValue: getProduitPrixValue(createdProduct),
+          quantityValue: '1',
+          prixEditing: false,
+          selectedOptions: [],
+          optionQuantityValues: {},
+        });
+        setPendingFreeEntry(null);
+      }
+    },
+    [currentExpanded, currentQuestion, handleCatalogueProductCreated],
+  );
   const currentDiscountProducts = currentQuestion?.affichage === 'remise_produits'
     ? getEligibleDiscountProducts({
       rules: discountRules,
@@ -2872,78 +3081,120 @@ export function SpQuestionnaireUI({
                   ))}
                 </div>
               )}
-              {currentQuestion.options_libres && (
-                <button
-                  type="button"
-                  onClick={() => setPendingFreeEntry({
-                    instanceId: currentExpanded.instanceId,
-                    draft: buildDefaultFreeEntryDraft(currentCatalogueOptions),
-                  })}
-                  className={`text-left px-3 py-2 rounded-md border border-dashed transition-colors ${
-                    pendingFreeEntry?.instanceId === currentExpanded.instanceId
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-blue-700 border-blue-300 hover:border-blue-500'
-                  }`}
-                >
-                  <div className="text-sm font-medium">{FREE_ENTRY_LABEL}</div>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {currentQuestion.options_libres && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingFreeEntry({
+                      instanceId: currentExpanded.instanceId,
+                      draft: buildDefaultFreeEntryDraft(currentCatalogueOptions),
+                    })}
+                    className={`text-left px-3 py-2 rounded-md border border-dashed transition-colors ${
+                      pendingFreeEntry?.instanceId === currentExpanded.instanceId
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-blue-700 border-blue-300 hover:border-blue-500'
+                    }`}
+                  >
+                    <div className="text-sm font-medium">{FREE_ENTRY_LABEL}</div>
+                  </button>
+                )}
+                {isCatalogueQuestion && (
+                  <button
+                    type="button"
+                    onClick={() => openQuickCreateForQuestion('')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-blue-300 bg-blue-50/60 text-sm font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-400 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Créer un produit
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
           {currentQuestion.affichage === 'liste_deroulante' && (
             <div className="space-y-2">
-              {currentCatalogueOptions.length > 0 && (
-                <input
-                  type="search"
-                  value={catalogueSearch}
-                  onChange={(e) => setCatalogueSearch(e.target.value)}
-                  placeholder="Rechercher un produit (min. 2 caractères)..."
-                  className="h-8 w-full text-sm border border-gray-300 rounded px-2 bg-white"
-                />
+              {(currentCatalogueOptions.length > 0 || isCatalogueQuestion) && (
+                <div className="flex items-center gap-2">
+                  {currentCatalogueOptions.length > 0 && (
+                    <input
+                      type="search"
+                      value={catalogueSearch}
+                      onChange={(e) => setCatalogueSearch(e.target.value)}
+                      placeholder="Rechercher un produit (min. 2 caractères)..."
+                      className="h-8 flex-1 text-sm border border-gray-300 rounded px-2 bg-white"
+                    />
+                  )}
+                  {isCatalogueQuestion && (
+                    <button
+                      type="button"
+                      onClick={() => openQuickCreateForQuestion(catalogueSearch.trim())}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2.5 h-8 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Créer un produit
+                    </button>
+                  )}
+                </div>
               )}
               {currentCatalogueOptions.length > 0 && catalogueSearch.trim().length < 2 ? (
                 <p className="text-sm text-gray-500">Saisissez au moins 2 caractères pour afficher les produits</p>
               ) : currentCatalogueOptions.length > 0 ? (
                 <div className="max-h-48 overflow-y-auto rounded border border-gray-200 divide-y divide-gray-100">
-                  {filteredCatalogueOptions.map((p) => {
-                    const prix = !(modeClientActif && spConfigModeClient?.masquer_prix_produits) ? formatPrixProduit(p) : null;
-                    const fas = !(modeClientActif && spConfigModeClient?.masquer_prix_produits) && p.prix_installation != null ? `FAS: ${p.prix_installation.toFixed(2).replace('.', ',')} €` : null;
-                    const detail = extractDetailProduit(p.description);
-                    const isPending = pendingCatalogueSelection?.product.nom === p.nom
-                      && pendingCatalogueSelection?.instanceId === currentExpanded.instanceId;
-                    return (
-                      <button
-                        key={p.nom}
-                        type="button"
-                        onClick={() => setPendingCatalogueSelection({
-                          instanceId: currentExpanded.instanceId,
-                          product: p,
-                          fasValue: p.prix_installation != null ? p.prix_installation.toString() : '0',
-                          prixValue: getProduitPrixValue(p),
-                          quantityValue: '1',
-                          prixEditing: false,
-                          selectedOptions: [],
-                          optionQuantityValues: {},
-                        })}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                          isPending ? 'bg-blue-50 text-blue-700' : 'hover:bg-gray-50 text-gray-800'
-                        }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{p.nom}</span>
-                          {(prix || fas) && (
-                            <span className="block truncate text-xs text-gray-400">{[prix, fas].filter(Boolean).join(' · ')}</span>
-                          )}
-                          {detail && (
-                            <span className="block truncate text-[11px] italic text-gray-400">{detail}</span>
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {filteredCatalogueOptions.length === 0 ? (
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-sm text-gray-400">
+                      <span>Aucun produit trouvé</span>
+                      {isCatalogueQuestion && (
+                        <button
+                          type="button"
+                          onClick={() => openQuickCreateForQuestion(catalogueSearch.trim())}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Créer « {catalogueSearch.trim()} »
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    filteredCatalogueOptions.map((p) => {
+                      const prix = !(modeClientActif && spConfigModeClient?.masquer_prix_produits) ? formatPrixProduit(p) : null;
+                      const fas = !(modeClientActif && spConfigModeClient?.masquer_prix_produits) && p.prix_installation != null ? `FAS: ${p.prix_installation.toFixed(2).replace('.', ',')} €` : null;
+                      const detail = extractDetailProduit(p.description);
+                      const isPending = pendingCatalogueSelection?.product.nom === p.nom
+                        && pendingCatalogueSelection?.instanceId === currentExpanded.instanceId;
+                      return (
+                        <button
+                          key={p.nom}
+                          type="button"
+                          onClick={() => setPendingCatalogueSelection({
+                            instanceId: currentExpanded.instanceId,
+                            product: p,
+                            fasValue: p.prix_installation != null ? p.prix_installation.toString() : '0',
+                            prixValue: getProduitPrixValue(p),
+                            quantityValue: '1',
+                            prixEditing: false,
+                            selectedOptions: [],
+                            optionQuantityValues: {},
+                          })}
+                          className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors ${
+                            isPending ? 'bg-blue-50 text-blue-700' : 'hover:bg-gray-50 text-gray-800'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium">{p.nom}</span>
+                            {(prix || fas) && (
+                              <span className="block truncate text-xs text-gray-400">{[prix, fas].filter(Boolean).join(' · ')}</span>
+                            )}
+                            {detail && (
+                              <span className="block truncate text-[11px] italic text-gray-400">{detail}</span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
-              ) : (
+              ) : !isCatalogueQuestion ? (
                 <select
                   value={(() => {
                     if (pendingFreeEntry?.instanceId === currentExpanded.instanceId) return FREE_ENTRY_MARKER;
@@ -2969,6 +3220,8 @@ export function SpQuestionnaireUI({
                     <option value={FREE_ENTRY_MARKER}>{FREE_ENTRY_LABEL}</option>
                   )}
                 </select>
+              ) : (
+                <p className="text-sm text-gray-400 italic">Aucun produit dans le catalogue pour cette question.</p>
               )}
               {currentCatalogueOptions.length > 0 && currentQuestion.options_libres && (
                 <label className="flex items-center gap-2 text-sm font-medium text-blue-800 cursor-pointer px-1">
@@ -2989,7 +3242,8 @@ export function SpQuestionnaireUI({
           {currentQuestion.affichage === 'boutons_choix_multiple' && (() => {
             const draftVal = getDraftReponseValue(reponses, currentExpanded.instanceId);
             const initialArr = Array.isArray(draftVal) ? draftVal.map(String) : undefined;
-            return currentCatalogueOptions.length > 0 ? (
+            const createdForQuestion = createdProductsByQuestion[currentExpanded.instanceId] ?? [];
+            return currentCatalogueOptions.length > 0 || isCatalogueQuestion ? (
               <CatalogueMultipleChoiceInput
                 key={currentExpanded.instanceId}
                 products={currentCatalogueOptions}
@@ -3001,6 +3255,8 @@ export function SpQuestionnaireUI({
                 initialSelectedNames={initialArr}
                 initialReponses={reponses}
                 instanceId={currentExpanded.instanceId}
+                onOpenCreateProduct={isCatalogueQuestion ? openQuickCreateForQuestion : undefined}
+                createdProducts={createdForQuestion}
                 onSubmit={(selectedNames, extraReponses) => {
                   const nextExtras = (extraReponses ?? []).map((r) => {
                     if (r.question_id === '__fas_placeholder__') {
@@ -3039,7 +3295,8 @@ export function SpQuestionnaireUI({
           {currentQuestion.affichage === 'liste_deroulante_choix_multiple' && (() => {
             const draftVal = getDraftReponseValue(reponses, currentExpanded.instanceId);
             const initialArr = Array.isArray(draftVal) ? draftVal.map(String) : undefined;
-            return currentCatalogueOptions.length > 0 ? (
+            const createdForQuestion = createdProductsByQuestion[currentExpanded.instanceId] ?? [];
+            return currentCatalogueOptions.length > 0 || isCatalogueQuestion ? (
               <CatalogueMultipleChoiceInput
                 key={currentExpanded.instanceId}
                 products={currentCatalogueOptions}
@@ -3052,6 +3309,8 @@ export function SpQuestionnaireUI({
                 initialSelectedNames={initialArr}
                 initialReponses={reponses}
                 instanceId={currentExpanded.instanceId}
+                onOpenCreateProduct={isCatalogueQuestion ? openQuickCreateForQuestion : undefined}
+                createdProducts={createdForQuestion}
                 onSubmit={(selectedNames, extraReponses) => {
                   const nextExtras = (extraReponses ?? []).map((r) => {
                     if (r.question_id === '__fas_placeholder__') {
@@ -4236,6 +4495,9 @@ export function SpQuestionnaireUI({
               modeClientActif={modeClientActif}
               spConfigModeClient={spConfigModeClient}
               spLibelles={spLibelles}
+              secteur={resolvedSecteur}
+              defaultFournisseur={currentQuestionCreateConfig.defaultFournisseur}
+              onCreateProduct={handleCatalogueProductCreated}
               onUpdateReponses={(nextReponses) => setReponses(nextReponses)}
             />
           </div>
@@ -4343,6 +4605,17 @@ export function SpQuestionnaireUI({
           </button>
         </div>
       )}
+
+      <QuickCreateProductModal
+        open={quickCreateModalOpen}
+        onClose={() => setQuickCreateModalOpen(false)}
+        secteur={resolvedSecteur}
+        lockedFrameCategory={currentQuestionCreateConfig.lockedFrameCategory}
+        initialFrameCategory={currentQuestionCreateConfig.initialFrameCategory}
+        initialName={quickCreateInitialName}
+        defaultFournisseur={currentQuestionCreateConfig.defaultFournisseur}
+        onProductCreated={handleQuestionProductCreated}
+      />
     </div>
   );
 }

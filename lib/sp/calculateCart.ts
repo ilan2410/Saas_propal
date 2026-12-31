@@ -182,6 +182,7 @@ function getNumeroOverride(
 const CATALOGUE_BUREAUTIQUE_SPEC_KEYS: Array<keyof SpBureautiqueSpecs> = [
   'format',
   'couleur',
+  'recto_verso',
   'vitesse_ppm',
   'prix_clic_nb',
   'prix_clic_couleur',
@@ -193,6 +194,12 @@ const BUREAUTIQUE_SPEC_KEYS: Array<keyof SpBureautiqueSpecs> = [
   'volume_inclus_couleur',
 ];
 
+// Les imports enregistrent parfois ces caractéristiques en vrai/faux
+const BUREAUTIQUE_BOOLEAN_LABELS: Partial<Record<keyof SpBureautiqueSpecs, [string, string]>> = {
+  couleur: ['Couleur', 'Noir & Blanc'],
+  recto_verso: ['Recto verso', 'Recto'],
+};
+
 function parseBureautiqueSpecsRecord(
   input: unknown,
   keys: Array<keyof SpBureautiqueSpecs>,
@@ -203,9 +210,12 @@ function parseBureautiqueSpecsRecord(
   const rec = input as Record<string, unknown>;
   const out: SpBureautiqueSpecs = {};
   for (const key of keys) {
-    const val = rec[key];
+    // Certains produits importés nomment le coût N&B « prix_clic_noir »
+    const val = key === 'prix_clic_nb' ? rec[key] || rec.prix_clic_noir : rec[key];
     if (val != null && String(val).trim() !== '') {
-      out[key] = String(val).trim();
+      const labels = BUREAUTIQUE_BOOLEAN_LABELS[key];
+      const text = String(val).trim();
+      out[key] = labels && (text === 'true' || text === 'false') ? labels[text === 'true' ? 0 : 1] : text;
     }
   }
   return out;
@@ -279,6 +289,7 @@ export function toWordBureautiqueFields(specs?: SpBureautiqueSpecs): SpBureautiq
   return {
     sp_format: specs?.format ?? '',
     sp_couleur: specs?.couleur ?? '',
+    sp_recto_verso: specs?.recto_verso ?? '',
     sp_vitesse_ppm: specs?.vitesse_ppm ?? '',
     sp_volume_inclus_nb: specs?.volume_inclus_nb ?? '',
     sp_volume_inclus_couleur: specs?.volume_inclus_couleur ?? '',

@@ -241,7 +241,7 @@ const SP_TABLE_BLOCKS = [
   {
     arrayId: 'sp_materiel_detail',
     label: 'Tableau matériel proposé',
-    fullBlock: `{{#sp_materiel_detail}}\n{{%sp_matd_image_url}}\n{{sp_matd_nom}}  {{sp_matd_ref}}  {{sp_matd_fournisseur}}  {{sp_matd_quantite}}  {{sp_matd_prix_ht}}  {{sp_matd_prix_trimestriel_ht}}  {{sp_matd_frequence}}  {{sp_matd_description}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiel_detail}}`,
+    fullBlock: `{{#sp_materiel_detail}}\n{{%sp_matd_image_url}}\n{{sp_matd_nom}}  {{sp_matd_ref}}  {{sp_matd_fournisseur}}  {{sp_matd_quantite}}  {{sp_matd_prix_ht}}  {{sp_matd_prix_trimestriel_ht}}  {{sp_matd_frequence}}  {{sp_matd_description}}  {{sp_format}}  {{sp_couleur}}  {{sp_recto_verso}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiel_detail}}`,
     hint: 'Dans Word, placez {{%sp_matd_image_url}} seul dans sa cellule ou son paragraphe, et ne mettez pas {{#sp_materiel_detail}} dans cette cellule ni {{/sp_materiel_detail}} dans une autre cellule de la meme ligne.',
   },
   {
@@ -263,7 +263,7 @@ const SP_TABLE_BLOCKS = [
   {
     arrayId: 'sp_bdc_materiel_table',
     label: 'Tableau matériel BDC',
-    fullBlock: `{{#sp_bdc_materiel_table}}\n{{sp_bdc_mat_nom}}  {{sp_bdc_mat_ref}}  {{sp_bdc_mat_description}}  {{sp_bdc_mat_fournisseur}}  {{sp_bdc_mat_quantite}}  {{sp_bdc_mat_prix_ht}}  {{sp_bdc_mat_prix_trimestriel_ht}}  {{sp_bdc_mat_frequence}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_bdc_materiel_table}}`,
+    fullBlock: `{{#sp_bdc_materiel_table}}\n{{sp_bdc_mat_nom}}  {{sp_bdc_mat_ref}}  {{sp_bdc_mat_description}}  {{sp_bdc_mat_fournisseur}}  {{sp_bdc_mat_quantite}}  {{sp_bdc_mat_prix_ht}}  {{sp_bdc_mat_prix_trimestriel_ht}}  {{sp_bdc_mat_frequence}}  {{sp_format}}  {{sp_couleur}}  {{sp_recto_verso}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_bdc_materiel_table}}`,
   },
   {
     arrayId: 'sp_cadeaux_table',
@@ -273,7 +273,7 @@ const SP_TABLE_BLOCKS = [
   {
     arrayId: 'sp_materiels_bureautique',
     label: 'Tableau copieurs / matériels bureautique proposés (SP)',
-    fullBlock: `{{#sp_materiels_bureautique}}\n{{sp_materiel_nom}}  {{sp_materiel_ref}}  {{sp_materiel_description}}  {{sp_materiel_fournisseur}}  {{sp_materiel_quantite}}  {{sp_materiel_prix_mensuel}}  {{sp_materiel_prix_trimestriel}}  {{sp_format}}  {{sp_couleur}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiels_bureautique}}`,
+    fullBlock: `{{#sp_materiels_bureautique}}\n{{sp_materiel_nom}}  {{sp_materiel_ref}}  {{sp_materiel_description}}  {{sp_materiel_fournisseur}}  {{sp_materiel_quantite}}  {{sp_materiel_prix_mensuel}}  {{sp_materiel_prix_trimestriel}}  {{sp_format}}  {{sp_couleur}}  {{sp_recto_verso}}  {{sp_vitesse_ppm}}  {{sp_volume_inclus_nb}}  {{sp_volume_inclus_couleur}}  {{sp_prix_clic_nb}}  {{sp_prix_clic_couleur}}\n{{/sp_materiels_bureautique}}`,
     hint: 'Contient uniquement les copieurs/multifonctions proposés en bureautique (sans les options), avec description, volumes copies inclus et coûts clic.',
   },
   {

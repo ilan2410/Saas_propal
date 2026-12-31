@@ -867,6 +867,7 @@ export interface SpMandatSepa {
 export interface SpBureautiqueSpecs {
   format?: string;
   couleur?: string;
+  recto_verso?: string;
   vitesse_ppm?: string;
   volume_inclus_nb?: string;
   volume_inclus_couleur?: string;
@@ -877,6 +878,7 @@ export interface SpBureautiqueSpecs {
 export interface SpBureautiqueWordFields {
   sp_format?: string;
   sp_couleur?: string;
+  sp_recto_verso?: string;
   sp_vitesse_ppm?: string;
   sp_volume_inclus_nb?: string;
   sp_volume_inclus_couleur?: string;

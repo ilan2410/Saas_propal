@@ -18,6 +18,7 @@ import { setCartReponseMapValue, updateCartLinePriceOrQuantity } from '@/lib/sp/
 import { calculerMontantAnneeLissee, calculerMontantFinance, formatEuro, LOYER_MANUEL_QUESTION_ID } from '@/lib/sp/calculLoyer';
 import { isLibelleVisible, resolveLibelle } from '@/lib/sp/libelles';
 import { normalizePhoneNumber, maskPhoneInput } from '@/lib/utils/formatting';
+import { QuickCreateProductModal } from '@/components/propositions/sp-variants-ux/QuickCreateProductModal';
 
 const TELECOM_CATEGORIES = new Set(['fixe', 'mobile']);
 
@@ -56,6 +57,9 @@ interface SpRealTimeCartProps {
   spConfigModeClient?: SpConfigModeClient;
   /** Libellés et visibilité des lignes du panier (personnalisation par template). */
   spLibelles?: SpLibellesConfig;
+  secteur?: 'telephonie' | 'bureautique';
+  defaultFournisseur?: string;
+  onCreateProduct?: (product: CatalogueProduit) => void;
   onUpdateReponses?: (reponses: SpQuestionReponse[]) => void;
 }
 
@@ -502,6 +506,9 @@ export function SpRealTimeCart({
   modeClientActif,
   spConfigModeClient,
   spLibelles,
+  secteur = 'telephonie',
+  defaultFournisseur,
+  onCreateProduct,
   onUpdateReponses,
 }: SpRealTimeCartProps) {
   const lbl = (key: SpLibelleKey) => resolveLibelle(spLibelles, key);
@@ -510,6 +517,7 @@ export function SpRealTimeCart({
   const [expandedCats, setExpandedCats] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
 
   const clientEditMode = !!(modeClientActif && spConfigModeClient?.permettre_edition_panier_client);
   // Le commercial (hors mode client) peut toujours éditer/ajouter/supprimer ;
@@ -1104,14 +1112,24 @@ export function SpRealTimeCart({
           {editMode && (
             <div className="pt-2 border-t border-gray-100">
               {!adding ? (
-                <button
-                  type="button"
-                  onClick={() => setAdding(true)}
-                  className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Ajouter un produit
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter un produit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(true)}
+                    className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Créer
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-1">
                   <div className="flex items-center gap-1">
@@ -1128,6 +1146,14 @@ export function SpRealTimeCart({
                     </div>
                     <button
                       type="button"
+                      onClick={() => setCreateModalOpen(true)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 transition-colors"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Créer
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { setAdding(false); setSearch(''); }}
                       title="Fermer"
                       className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
@@ -1138,7 +1164,17 @@ export function SpRealTimeCart({
                   {search.trim() && (
                     <div className="max-h-40 overflow-y-auto rounded border border-gray-100">
                       {searchResults.length === 0 ? (
-                        <p className="px-2 py-1.5 text-[11px] italic text-gray-400">Aucun produit trouvé.</p>
+                        <div className="px-2 py-1.5 flex items-center justify-between gap-2">
+                          <p className="text-[11px] italic text-gray-400">Aucun produit trouvé.</p>
+                          <button
+                            type="button"
+                            onClick={() => setCreateModalOpen(true)}
+                            className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Créer
+                          </button>
+                        </div>
                       ) : (
                         searchResults.map((p) => (
                           <button
@@ -1164,6 +1200,18 @@ export function SpRealTimeCart({
                   )}
                 </div>
               )}
+
+              <QuickCreateProductModal
+                open={createModalOpen}
+                onClose={() => setCreateModalOpen(false)}
+                secteur={secteur}
+                initialName={search.trim()}
+                defaultFournisseur={defaultFournisseur}
+                onProductCreated={(product) => {
+                  onCreateProduct?.(product);
+                  handleAddProduct(product);
+                }}
+              />
             </div>
           )}
         </div>
