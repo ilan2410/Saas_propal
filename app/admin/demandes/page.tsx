@@ -1,7 +1,7 @@
 import { Building2, Mail, MessageSquare, Phone, Users } from 'lucide-react';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { ContactRequestActions } from '@/components/admin/ContactRequestActions';
-import { sectorLabel, teamSizeLabel } from '@/lib/contact/schema';
+import { sectorLabel, teamSizeLabel, whatsappUrl, type ContactPreference } from '@/lib/contact/schema';
 
 export const revalidate = 0;
 
@@ -11,6 +11,7 @@ type ContactRequest = {
   full_name: string;
   email: string | null;
   phone: string | null;
+  contact_preference: ContactPreference;
   company: string;
   sector: string;
   team_size: string | null;
@@ -86,11 +87,17 @@ export default async function ContactRequestsPage() {
         {r.phone && (
           <div className="flex items-center gap-2">
             <Phone className="h-4 w-4 text-gray-400" />
-            <dt className="sr-only">Téléphone (préféré)</dt>
+            <dt className="sr-only">{r.contact_preference === 'whatsapp' ? 'WhatsApp' : 'Téléphone'} (préféré)</dt>
             <dd>
-              <a href={`tel:${r.phone.replace(/[^0-9+]/g, '')}`} className="text-blue-600 hover:underline">
-                {r.phone}
-              </a>
+              {r.contact_preference === 'whatsapp' ? (
+                <a href={whatsappUrl(r.phone)} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                  WhatsApp : {r.phone}
+                </a>
+              ) : (
+                <a href={`tel:${r.phone.replace(/[^0-9+]/g, '')}`} className="text-blue-600 hover:underline">
+                  {r.phone}
+                </a>
+              )}
             </dd>
           </div>
         )}

@@ -55,6 +55,23 @@ describe('Demandes de démo', () => {
     expect(insert).toHaveBeenCalledWith(expect.objectContaining({ email: null, phone: '06 00 00 00 00' }));
   });
 
+  it('accepte une demande de contact par WhatsApp', async () => {
+    const response = await POST(request({
+      sector: 'telephonie', contact_preference: 'whatsapp', email: undefined, phone: '06 00 00 00 00',
+    }));
+    expect(response.status).toBe(200);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      contact_preference: 'whatsapp', email: null, phone: '06 00 00 00 00',
+    }));
+    expect(sendEmail.mock.calls[0][0].html).toContain('https://wa.me/33600000000');
+  });
+
+  it('refuse WhatsApp sans numéro', async () => {
+    const response = await POST(request({ sector: 'telephonie', contact_preference: 'whatsapp', email: undefined }));
+    expect(response.status).toBe(400);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it.each([{ sector: 'autre' }, { sector: 'bureautique', consent: false }])('refuse %o', async data => {
     expect((await POST(request(data))).status).toBe(400);
     expect(countAudience).not.toHaveBeenCalled();

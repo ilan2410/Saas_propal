@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   }
   const data = parsed.data;
   const email = data.contact_preference === 'email' ? (data.email?.toLowerCase() ?? null) : null;
-  const phone = data.contact_preference === 'phone' ? (data.phone ?? null) : null;
+  const phone = data.contact_preference !== 'email' ? (data.phone ?? null) : null;
   const contactKey = email ?? (phone ?? '').replace(/\D/g, '');
 
   const ipLimit = rateLimit(`contact:ip:${getClientIp(request)}`, MAX_PER_IP, WINDOW_MS);
@@ -75,6 +75,7 @@ export async function POST(request: NextRequest) {
   const receiver = process.env.CONTACT_RECEIVER_EMAIL || DEFAULT_RECEIVER;
   const emailData = {
     fullName: data.full_name,
+    preference: data.contact_preference,
     email,
     phone,
     company: data.company,

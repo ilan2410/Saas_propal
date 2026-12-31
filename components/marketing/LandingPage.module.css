@@ -184,9 +184,8 @@
 .options label { display: grid; place-items: center; min-height: 44px; border-radius: 8px; border: 1px solid #bdcfd6; cursor: pointer; }
 .options label:hover, .options label:has(:checked) { background: #e1f7f1; color: #00635d; border-color: var(--teal); }
 .options label:has(:focus-visible) { outline: 3px solid var(--teal); outline-offset: 2px; }
-.contactLabel { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
-.contactLabel button, .form summary, .check a { color: #006c6c; font-weight: 550; font-size: 13px; }
-.contactLabel button:hover, .check a { text-decoration: underline; }
+.form summary, .check a { color: #006c6c; font-weight: 550; font-size: 13px; }
+.check a { text-decoration: underline; }
 .form details label { display: block; margin-top: 12px; }
 .form .check, .form details .check { display: flex; gap: 10px; font-size: 13px; font-weight: 420; color: var(--muted); cursor: pointer; }
 .check input { width: 17px; height: 17px; margin-top: 2px; flex: none; accent-color: var(--teal); }

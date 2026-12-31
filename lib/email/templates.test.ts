@@ -5,6 +5,7 @@ const ctx = { origin: 'https://app.example.com' };
 const url = 'https://app.example.com/auth/callback?token_hash=abc&type=recovery';
 const data = {
   fullName: '<b>Jean</b> Dupont',
+  preference: 'email' as const,
   email: 'jean@acme.fr',
   phone: '06 12 34 56 78',
   company: 'ACME',

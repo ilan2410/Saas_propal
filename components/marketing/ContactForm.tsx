@@ -3,16 +3,32 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
-import { CONTACT_SECTORS, CONTACT_TEAM_SIZES } from '@/lib/contact/schema';
+import { CONTACT_SECTORS, CONTACT_TEAM_SIZES, type ContactPreference } from '@/lib/contact/schema';
 import { landing } from '@/lib/marketing/landing';
 import type { Sector } from './LandingActions';
 import styles from './LandingPage.module.css';
+
+const CONTACT_METHODS = {
+  email: {
+    choice: 'Email', label: 'Email professionnel', field: 'email',
+    thanks: 'Notre équipe vous recontactera par email pour convenir d’un créneau.',
+  },
+  phone: {
+    choice: 'Téléphone', label: 'Téléphone', field: 'phone',
+    thanks: 'Notre équipe vous appellera pour convenir d’un créneau.',
+  },
+  whatsapp: {
+    choice: 'WhatsApp', label: 'Numéro WhatsApp', field: 'phone',
+    thanks: 'Notre équipe vous écrira sur WhatsApp pour convenir d’un créneau.',
+  },
+} as const;
 
 export function ContactForm({ sector }: { sector: Sector }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [preference, setPreference] = useState<'email' | 'phone'>('email');
+  const [preference, setPreference] = useState<ContactPreference>('email');
+  const method = CONTACT_METHODS[preference];
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,7 +41,7 @@ export function ContactForm({ sector }: { sector: Sector }) {
       company: text('company'),
       sector: text('sector'),
       contact_preference: preference,
-      [preference]: text(preference),
+      [method.field]: text(method.field),
       team_size: text('team_size') || undefined,
       message: text('message') || undefined,
       send_confirmation: preference === 'email' && form.has('send_confirmation'),
@@ -57,7 +73,7 @@ export function ContactForm({ sector }: { sector: Sector }) {
       <div role="status" className={styles.success}>
         <CheckCircle2 size={42} aria-hidden="true" />
         <h2 id="demo-title">Demande envoyée</h2>
-        <p>Merci ! Notre équipe vous recontactera {preference === 'phone' ? 'par téléphone' : 'par email'} pour convenir d’un créneau.</p>
+        <p>Merci ! {method.thanks}</p>
       </div>
     );
   }
@@ -87,19 +103,25 @@ export function ContactForm({ sector }: { sector: Sector }) {
           ))}
         </div>
       </fieldset>
-      <div>
-        <div className={styles.contactLabel}>
-          <label htmlFor="contact-method">{preference === 'email' ? 'Email professionnel' : 'Téléphone'}</label>
-          <button type="button" onClick={() => { setPreference(preference === 'email' ? 'phone' : 'email'); setError(null); }}>
-            {preference === 'email' ? 'Plutôt par téléphone ?' : 'Plutôt par email ?'}
-          </button>
+      <fieldset>
+        <legend>Comment préférez-vous être recontacté ?</legend>
+        <div className={styles.options}>
+          {Object.entries(CONTACT_METHODS).map(([value, { choice }]) => (
+            <label key={value}>
+              <input className="sr-only" type="radio" name="contact_preference" value={value} checked={preference === value}
+                onChange={() => { setPreference(value as ContactPreference); setError(null); }} />
+              {choice}
+            </label>
+          ))}
         </div>
-        {preference === 'email' ? (
-          <input id="contact-method" key="email" name="email" type="email" required maxLength={254} autoComplete="email" placeholder="camille@entreprise.fr" />
+      </fieldset>
+      <label>{method.label}
+        {method.field === 'email' ? (
+          <input key="email" name="email" type="email" required maxLength={254} autoComplete="email" placeholder="camille@entreprise.fr" />
         ) : (
-          <input id="contact-method" key="phone" name="phone" type="tel" required minLength={6} maxLength={30} autoComplete="tel" placeholder="06 12 34 56 78" />
+          <input key="phone" name="phone" type="tel" required minLength={6} maxLength={30} autoComplete="tel" placeholder="06 12 34 56 78" />
         )}
-      </div>
+      </label>
       <details>
         <summary>Préciser ma demande (facultatif)</summary>
         <label>Équipe commerciale

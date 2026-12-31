@@ -1,3 +1,5 @@
+import { whatsappUrl, type ContactPreference } from '@/lib/contact/schema';
+
 const APP_NAME = 'Proboost';
 const TAGLINE = 'Vos propositions commerciales, plus rapides.';
 
@@ -207,6 +209,7 @@ export function resetPasswordEmail(actionUrl: string, ctx: EmailContext): Render
 
 export type ContactEmailData = {
   fullName: string;
+  preference: ContactPreference;
   /** Un seul des deux est renseigné, selon la préférence de contact. */
   email: string | null;
   phone: string | null;
@@ -222,6 +225,20 @@ export function contactNotificationEmail(
   adminUrl: string,
   ctx: EmailContext
 ): RenderedEmail {
+  const contact = {
+    email: {
+      value: `Par email : ${data.email ?? '—'}`,
+      notice: 'Répondez directement à cet email pour écrire au demandeur.',
+    },
+    phone: {
+      value: `Par téléphone : ${data.phone ?? '—'}`,
+      notice: 'Le demandeur souhaite être rappelé par téléphone.',
+    },
+    whatsapp: {
+      value: `Par WhatsApp : ${data.phone ?? '—'} (${whatsappUrl(data.phone ?? '')})`,
+      notice: 'Le demandeur souhaite être contacté sur WhatsApp.',
+    },
+  }[data.preference];
   return build(
     `Nouvelle demande de contact : ${data.company}`,
     `${data.fullName} (${data.company}) souhaite être recontacté(e).`,
@@ -230,18 +247,14 @@ export function contactNotificationEmail(
       paragraphs: [`${data.fullName} (${data.company}) souhaite être recontacté(e) depuis la page d'accueil.`],
       details: [
         { label: 'Nom', value: data.fullName },
-        data.email
-          ? { label: 'Préférence de contact', value: `Par email : ${data.email}` }
-          : { label: 'Préférence de contact', value: `Par téléphone : ${data.phone ?? '—'}` },
+        { label: 'Préférence de contact', value: contact.value },
         { label: 'Entreprise', value: data.company },
         { label: "Secteur d'activité", value: data.sectorLabel },
         { label: 'Équipe commerciale', value: data.teamSizeLabel },
         { label: 'Message', value: data.message?.trim() || '—' },
       ],
       cta: { label: 'Ouvrir dans l’espace admin', url: adminUrl },
-      notice: data.email
-        ? 'Répondez directement à cet email pour écrire au demandeur.'
-        : 'Le demandeur souhaite être rappelé par téléphone.',
+      notice: contact.notice,
       footerNote: 'Notification automatique du formulaire de contact.',
     },
     ctx
