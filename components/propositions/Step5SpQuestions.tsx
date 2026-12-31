@@ -671,6 +671,10 @@ export function Step5SpQuestions({ secteur, propositionData, updatePropositionDa
                   objectifsConfig={preferences.sp_objectifs_config ?? []}
                   templateId={templateId}
                   design={preferences.sp_customization?.questionnaire_design ?? 'wizard'}
+                  secteur={secteur === 'bureautique' ? 'bureautique' : 'telephonie'}
+                  onCatalogueProductCreated={(prod) =>
+                    setCatalogue((prev) => (prev.some((p) => p.id === prod.id) ? prev : [...prev, prod]))
+                  }
                 />
               )}
             </div>

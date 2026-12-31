@@ -33,7 +33,7 @@ export default async function AdminBureautiquePage() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <CatalogueView initialProducts={produits || []} showHeader={false} isAdmin={true} />
+        <CatalogueView initialProducts={produits || []} showHeader={false} isAdmin={true} secteur="bureautique" />
       </div>
     </div>
   );

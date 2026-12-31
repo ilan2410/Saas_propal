@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Upload, X, ImageIcon, Trash2, Plus, Search } from 'lucide-react';
 import type { CatalogueCategorie, CatalogueProduit, CatalogueProduitTranche, ProduitDestinations, CatalogueSecteur, SpBureautiqueSpecs } from '@/types';
 import { extractCatalogueBureautiqueSpecs } from '@/lib/sp/calculateCart';
+import { getCategorieOptions, isCategorieDuSecteur, normalizeCategorie } from '@/lib/catalogue/categories';
+import { CopieurSpecsFields, DEFAULT_COPIEUR_SPECS } from './CopieurSpecsFields';
 
 type FormState = {
   categorie: CatalogueCategorie;
@@ -46,7 +48,10 @@ export function CatalogueProduitForm({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const initialState: FormState = useMemo(() => {
-    const categorie = (initialProduit?.categorie || 'mobile') as CatalogueCategorie;
+    // En création, la catégorie doit exister dans le secteur, sinon le menu en affiche une autre que la valeur réelle
+    const categorie = mode === 'edit' && initialProduit?.categorie
+      ? initialProduit.categorie
+      : normalizeCategorie(initialProduit?.categorie, initialProduit?.secteur_catalogue ?? secteur ?? 'telephonie');
     const type_frequence = initialProduit?.type_frequence || 'mensuel';
     const tranches = initialProduit?.prix_par_tranche ?? [];
 
@@ -84,9 +89,11 @@ export function CatalogueProduitForm({
       tranches_actives: tranches.length > 0,
       tranches,
       options_produits_ids: initialProduit?.options_produits_ids ?? [],
-      bureautique: extractCatalogueBureautiqueSpecs(initialProduit?.caracteristiques),
+      bureautique: mode === 'create' && !initialProduit?.caracteristiques
+        ? DEFAULT_COPIEUR_SPECS
+        : extractCatalogueBureautiqueSpecs(initialProduit?.caracteristiques),
     };
-  }, [initialProduit]);
+  }, [initialProduit, mode, secteur]);
 
   const [form, setForm] = useState<FormState>(initialState);
   const [productSecteur, setProductSecteur] = useState<CatalogueSecteur>(initialProduit?.secteur_catalogue ?? secteur ?? 'telephonie');
@@ -131,31 +138,15 @@ export function CatalogueProduitForm({
     }));
   const hasInstallationFee = form.prix_installation.trim() !== '' && Number.isFinite(Number(form.prix_installation));
 
-  const categorieOptions: Array<{ value: CatalogueCategorie; label: string }> =
-    productSecteur === 'bureautique'
-      ? [
-          { value: 'copieur', label: 'Copieur / Multifonction' },
-          { value: 'maintenance', label: 'Maintenance' },
-          { value: 'logiciel', label: 'Logiciel / GED' },
-          { value: 'equipement', label: 'Équipement / Option matériel' },
-          { value: 'cloud', label: 'Cloud' },
-          { value: 'installation', label: 'Installation / Livraison' },
-          { value: 'cadeau', label: 'Cadeau' },
-          { value: 'autre', label: 'Autre' },
-        ]
-      : [
-          { value: 'mobile', label: 'Mobile' },
-          { value: 'internet', label: 'Internet' },
-          { value: 'fixe', label: 'Fixe' },
-          { value: 'cloud', label: 'Cloud' },
-          { value: 'equipement', label: 'Équipement' },
-          { value: 'copieur', label: 'Copieur / Multifonction' },
-          { value: 'maintenance', label: 'Maintenance' },
-          { value: 'logiciel', label: 'Logiciel / GED' },
-          { value: 'cadeau', label: 'Cadeau' },
-          { value: 'installation', label: 'Installation' },
-          { value: 'autre', label: 'Autre' },
-        ];
+  // Un produit existant garde sa catégorie même si elle n'appartient pas au secteur
+  const categorieOptions = isCategorieDuSecteur(form.categorie, productSecteur)
+    ? getCategorieOptions(productSecteur)
+    : [...getCategorieOptions(productSecteur), ...getCategorieOptions().filter((o) => o.value === form.categorie)];
+
+  const changeSecteur = (next: CatalogueSecteur) => {
+    setProductSecteur(next);
+    setForm((p) => ({ ...p, categorie: normalizeCategorie(p.categorie, next) }));
+  };
 
   const addTranche = () => {
     const last = form.tranches[form.tranches.length - 1];
@@ -263,20 +254,18 @@ export function CatalogueProduitForm({
       };
       delete nextCaracteristiques.volume_inclus_nb;
       delete nextCaracteristiques.volume_inclus_couleur;
+      // Ancien nom, repris dans prix_clic_nb à la lecture
+      delete nextCaracteristiques.prix_clic_noir;
+      const copieurKeys = ['format', 'couleur', 'recto_verso', 'vitesse_ppm', 'prix_clic_nb', 'prix_clic_couleur'] as const;
       if (form.categorie === 'copieur') {
-        for (const key of [
-          'format',
-          'couleur',
-          'vitesse_ppm',
-          'prix_clic_nb',
-          'prix_clic_couleur',
-        ] as const) {
-          const val = form.bureautique[key]?.trim();
+        for (const key of copieurKeys) {
+          const raw = form.bureautique[key]?.trim();
+          const val = key.startsWith('prix_clic') ? raw?.replace(',', '.') : raw;
           if (val) nextCaracteristiques[key] = val;
           else delete nextCaracteristiques[key];
         }
       } else {
-        for (const key of ['format', 'couleur', 'vitesse_ppm', 'prix_clic_nb', 'prix_clic_couleur'] as const) {
+        for (const key of copieurKeys) {
           delete nextCaracteristiques[key];
         }
       }
@@ -359,7 +348,7 @@ export function CatalogueProduitForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {isAdmin && <div><label htmlFor="product-secteur" className="block text-sm font-medium text-gray-700 mb-1">Secteur</label><select id="product-secteur" value={productSecteur} onChange={(e) => setProductSecteur(e.target.value as CatalogueSecteur)} className="w-full px-3 py-2 border border-gray-300 rounded-lg"><option value="telephonie">Téléphonie</option><option value="bureautique">Bureautique</option></select></div>}
+      {isAdmin && <div><label htmlFor="product-secteur" className="block text-sm font-medium text-gray-700 mb-1">Secteur</label><select id="product-secteur" value={productSecteur} onChange={(e) => changeSecteur(e.target.value as CatalogueSecteur)} className="w-full px-3 py-2 border border-gray-300 rounded-lg"><option value="telephonie">Téléphonie</option><option value="bureautique">Bureautique</option></select></div>}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Catégorie</label>
@@ -501,65 +490,10 @@ export function CatalogueProduitForm({
               <code>{'{{sp_prix_clic_nb}}'}</code>, <code>{'{{sp_prix_clic_couleur}}'}</code>) et modifiables par dossier dans le panier SP. Les volumes de copies incluses se renseignent directement dans la SP.
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Format</label>
-              <input
-                value={form.bureautique.format ?? ''}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, format: e.target.value } }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
-                placeholder="Ex: A3, A4"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Couleur / N&amp;B</label>
-              <input
-                value={form.bureautique.couleur ?? ''}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, couleur: e.target.value } }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
-                placeholder="Ex: Couleur & N&B"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Vitesse d&apos;impression</label>
-              <input
-                value={form.bureautique.vitesse_ppm ?? ''}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, vitesse_ppm: e.target.value } }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
-                placeholder="Ex: 33 ppm"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Coût copie N&amp;B (€ HT)</label>
-              <input
-                value={form.bureautique.prix_clic_nb ?? ''}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, prix_clic_nb: e.target.value } }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
-                placeholder="Ex: 0,006 €"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Coût copie Couleur (€ HT)</label>
-              <input
-                value={form.bureautique.prix_clic_couleur ?? ''}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, bureautique: { ...p.bureautique, prix_clic_couleur: e.target.value } }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
-                placeholder="Ex: 0,06 €"
-              />
-            </div>
-          </div>
+          <CopieurSpecsFields
+            specs={form.bureautique}
+            onChange={(patch) => setForm((p) => ({ ...p, bureautique: { ...p.bureautique, ...patch } }))}
+          />
         </div>
       )}
 

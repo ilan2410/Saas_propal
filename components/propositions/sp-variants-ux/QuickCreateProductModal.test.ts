@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogueProduit } from '@/types';
 import {
   getSectorFrameChoices,
+  mapCatalogueCategorieToFrame,
+  resolveQuestionCatalogueCreateConfig,
   resolveQuickCreateCategoryConfig,
 } from './QuickCreateProductModal';
 import { type FrameCategory, matchesFrameCategory } from './useEditableSpResumeController';
@@ -42,6 +44,10 @@ describe('QuickCreateProductModal category mapping', () => {
       expect(cfg.showCopieurSpecs).toBe(false);
       expect(cfg.showClicPrices).toBe(false);
       expect(cfg.showFas).toBe(frame !== 'cadeaux');
+      expect(cfg.namePlaceholder.length).toBeGreaterThan(0);
+      expect(cfg.fournisseurLabel.length).toBeGreaterThan(0);
+      expect(cfg.fournisseurPlaceholder.length).toBeGreaterThan(0);
+      expect(cfg.descriptionPlaceholder.length).toBeGreaterThan(0);
     },
   );
 
@@ -68,6 +74,10 @@ describe('QuickCreateProductModal category mapping', () => {
 
       expect(matchesFrameCategory(product, frame, 'bureautique')).toBe(true);
       expect(cfg.showFas).toBe(false);
+      expect(cfg.namePlaceholder.length).toBeGreaterThan(0);
+      expect(cfg.fournisseurLabel.length).toBeGreaterThan(0);
+      expect(cfg.fournisseurPlaceholder.length).toBeGreaterThan(0);
+      expect(cfg.descriptionPlaceholder.length).toBeGreaterThan(0);
       expect(cfg.showCopieurSpecs).toBe(frame === 'materiel' || frame === 'fixe');
       expect(cfg.showClicPrices).toBe(
         frame === 'materiel' || frame === 'fixe' || frame === 'mobile',
@@ -94,5 +104,40 @@ describe('QuickCreateProductModal category mapping', () => {
       'internet',
       'cadeaux',
     ]);
+  });
+
+  it('resolves locked or initial FrameCategory from SP question catalogue filters', () => {
+    expect(
+      resolveQuestionCatalogueCreateConfig({
+        secteur: 'telephonie',
+        categories: ['equipement'],
+      }),
+    ).toEqual({
+      lockedFrameCategory: 'materiel',
+      initialFrameCategory: 'materiel',
+    });
+
+    expect(
+      resolveQuestionCatalogueCreateConfig({
+        secteur: 'bureautique',
+        categories: ['copieur'],
+        typeFacturation: 'mensuel',
+      }),
+    ).toEqual({
+      lockedFrameCategory: 'fixe',
+      initialFrameCategory: 'fixe',
+    });
+
+    expect(
+      resolveQuestionCatalogueCreateConfig({
+        secteur: 'bureautique',
+        categories: ['copieur', 'equipement'],
+      }),
+    ).toEqual({
+      initialFrameCategory: 'materiel',
+    });
+
+    expect(mapCatalogueCategorieToFrame('logiciel', 'bureautique')).toBe('internet');
+    expect(mapCatalogueCategorieToFrame('maintenance', 'bureautique')).toBe('mobile');
   });
 });

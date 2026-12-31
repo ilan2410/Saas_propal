@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Plus, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { CopieurSpecsFields, DEFAULT_COPIEUR_SPECS } from '@/components/catalogue/CopieurSpecsFields';
 import type {
   CatalogueCategorie,
   CatalogueProduit,
@@ -22,6 +23,10 @@ export interface QuickCreateCategoryConfig {
   showFas: boolean;
   showCopieurSpecs: boolean;
   showClicPrices: boolean;
+  namePlaceholder: string;
+  fournisseurLabel: string;
+  fournisseurPlaceholder: string;
+  descriptionPlaceholder: string;
 }
 
 export function resolveQuickCreateCategoryConfig(
@@ -42,6 +47,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: true,
           showClicPrices: true,
+          namePlaceholder: 'Ex : Ricoh IM C3010',
+          fournisseurLabel: 'Marque / Fournisseur',
+          fournisseurPlaceholder: 'Ex : Ricoh, Canon, Konica Minolta…',
+          descriptionPlaceholder: 'Ex : Copieur multifonction A3 couleur 30 ppm…',
         };
       case 'options':
         return {
@@ -54,6 +63,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: false,
           showClicPrices: false,
+          namePlaceholder: 'Ex : Meuble copieur, module de finition…',
+          fournisseurLabel: 'Marque / Fournisseur',
+          fournisseurPlaceholder: 'Ex : Ricoh, Canon, Konica Minolta…',
+          descriptionPlaceholder: 'Ex : Module de finition agrafage, 4 bacs…',
         };
       case 'mobile':
         return {
@@ -66,6 +79,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: false,
           showClicPrices: true,
+          namePlaceholder: 'Ex : Contrat Maintenance Tout Inclus',
+          fournisseurLabel: 'Fournisseur',
+          fournisseurPlaceholder: 'Ex : Ricoh, Canon, Konica Minolta…',
+          descriptionPlaceholder: 'Ex : Pièces, main d’œuvre et déplacements inclus…',
         };
       case 'fixe':
         return {
@@ -78,6 +95,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: true,
           showClicPrices: true,
+          namePlaceholder: 'Ex : Location Konica Bizhub C300i',
+          fournisseurLabel: 'Marque / Fournisseur',
+          fournisseurPlaceholder: 'Ex : Ricoh, Canon, Konica Minolta…',
+          descriptionPlaceholder: 'Ex : Location 48 mois, maintenance incluse…',
         };
       case 'internet':
         return {
@@ -90,6 +111,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: false,
           showClicPrices: false,
+          namePlaceholder: 'Ex : GED Zeendoc, dématérialisation factures…',
+          fournisseurLabel: 'Éditeur / Fournisseur',
+          fournisseurPlaceholder: 'Ex : Zeendoc, Yooz, Docaposte…',
+          descriptionPlaceholder: 'Ex : GED + workflow de validation factures…',
         };
       case 'cadeaux':
         return {
@@ -102,6 +127,10 @@ export function resolveQuickCreateCategoryConfig(
           showFas: false,
           showCopieurSpecs: false,
           showClicPrices: false,
+          namePlaceholder: 'Ex : PC portable HP, Tablette iPad…',
+          fournisseurLabel: 'Marque / Fournisseur',
+          fournisseurPlaceholder: 'Ex : Apple, HP, Lenovo…',
+          descriptionPlaceholder: 'Ex : Offert pour toute location 48 mois…',
         };
     }
   }
@@ -118,6 +147,10 @@ export function resolveQuickCreateCategoryConfig(
         showFas: true,
         showCopieurSpecs: false,
         showClicPrices: false,
+        namePlaceholder: 'Ex : Forfait Mobile Pro 100 Go 5G',
+        fournisseurLabel: 'Opérateur / Fournisseur',
+        fournisseurPlaceholder: 'Ex : Orange, SFR, Bouygues…',
+        descriptionPlaceholder: 'Ex : Appels/SMS/MMS illimités + 100 Go 5G…',
       };
     case 'fixe':
       return {
@@ -130,6 +163,10 @@ export function resolveQuickCreateCategoryConfig(
         showFas: true,
         showCopieurSpecs: false,
         showClicPrices: false,
+        namePlaceholder: 'Ex : Ligne Fixe Pro + Trunk SIP 10 canaux',
+        fournisseurLabel: 'Opérateur / Fournisseur',
+        fournisseurPlaceholder: 'Ex : Orange, SFR, Coriolis…',
+        descriptionPlaceholder: 'Ex : Appels illimités vers fixes et mobiles…',
       };
     case 'internet':
       return {
@@ -142,6 +179,10 @@ export function resolveQuickCreateCategoryConfig(
         showFas: true,
         showCopieurSpecs: false,
         showClicPrices: false,
+        namePlaceholder: 'Ex : Fibre Dédiée FTTO 1 Gb/s',
+        fournisseurLabel: 'Opérateur / Fournisseur',
+        fournisseurPlaceholder: 'Ex : Orange, SFR, Adista…',
+        descriptionPlaceholder: 'Ex : Fibre pro 1 Gb/s, IP fixe, GTR 4h…',
       };
     case 'materiel':
     case 'options':
@@ -155,6 +196,10 @@ export function resolveQuickCreateCategoryConfig(
         showFas: true,
         showCopieurSpecs: false,
         showClicPrices: false,
+        namePlaceholder: 'Ex : Poste Yealink T54W, Switch TP-Link…',
+        fournisseurLabel: 'Marque / Fournisseur',
+        fournisseurPlaceholder: 'Ex : Yealink, TP-Link, Cisco…',
+        descriptionPlaceholder: 'Ex : Téléphone IP Wi-Fi, écran couleur, PoE…',
       };
     case 'cadeaux':
       return {
@@ -167,6 +212,10 @@ export function resolveQuickCreateCategoryConfig(
         showFas: false,
         showCopieurSpecs: false,
         showClicPrices: false,
+        namePlaceholder: 'Ex : iPhone 16, TV Samsung 55"…',
+        fournisseurLabel: 'Marque / Fournisseur',
+        fournisseurPlaceholder: 'Ex : Apple, Samsung…',
+        descriptionPlaceholder: 'Ex : Offert pour toute souscription 24 mois…',
       };
   }
 }
@@ -193,12 +242,77 @@ export function getSectorFrameChoices(
   ];
 }
 
+export function mapCatalogueCategorieToFrame(
+  categorie: string,
+  secteur: CatalogueSecteur,
+  typeFacturation?: 'mensuel' | 'unique' | 'tous',
+): FrameCategory | undefined {
+  const cat = categorie.trim().toLowerCase();
+  if (secteur === 'bureautique') {
+    if (cat === 'copieur') return typeFacturation === 'mensuel' ? 'fixe' : 'materiel';
+    if (cat === 'equipement' || cat === 'installation') return 'options';
+    if (cat === 'maintenance' || cat === 'mobile') return 'mobile';
+    if (cat === 'logiciel' || cat === 'internet') return 'internet';
+    if (cat === 'fixe') return 'fixe';
+    if (cat === 'cadeau') return 'cadeaux';
+    return undefined;
+  }
+
+  if (cat === 'mobile') return 'mobile';
+  if (cat === 'fixe') return 'fixe';
+  if (cat === 'internet') return 'internet';
+  if (cat === 'equipement' || cat === 'installation' || cat === 'copieur') return 'materiel';
+  if (cat === 'cadeau') return 'cadeaux';
+  return undefined;
+}
+
+export function resolveQuestionCatalogueCreateConfig({
+  secteur,
+  categories,
+  typeFacturation,
+  candidateProducts,
+}: {
+  secteur: CatalogueSecteur;
+  categories?: string[];
+  typeFacturation?: 'mensuel' | 'unique' | 'tous';
+  candidateProducts?: CatalogueProduit[];
+}): {
+  lockedFrameCategory?: FrameCategory;
+  initialFrameCategory?: FrameCategory;
+} {
+  const cleanCats = (categories ?? []).map((c) => c.trim()).filter(Boolean);
+  if (cleanCats.length === 1) {
+    const mapped = mapCatalogueCategorieToFrame(cleanCats[0], secteur, typeFacturation);
+    if (mapped) {
+      return { lockedFrameCategory: mapped, initialFrameCategory: mapped };
+    }
+  }
+  if (cleanCats.length > 1) {
+    for (const c of cleanCats) {
+      const mapped = mapCatalogueCategorieToFrame(c, secteur, typeFacturation);
+      if (mapped) return { initialFrameCategory: mapped };
+    }
+  }
+  if (candidateProducts && candidateProducts.length > 0) {
+    const uniqueCats = Array.from(new Set(candidateProducts.map((p) => p.categorie)));
+    const uniqueFreqs = Array.from(new Set(candidateProducts.map((p) => p.type_frequence)));
+    const inferredFreq = uniqueFreqs.length === 1 ? uniqueFreqs[0] : typeFacturation;
+    if (uniqueCats.length === 1) {
+      const mapped = mapCatalogueCategorieToFrame(uniqueCats[0], secteur, inferredFreq);
+      if (mapped) return { initialFrameCategory: mapped };
+    }
+  }
+  return {};
+}
+
 export interface QuickCreateProductModalProps {
   open: boolean;
   onClose: () => void;
   secteur: CatalogueSecteur;
   /** Si fourni, verrouille automatiquement la catégorie sur la fenêtre d'origine. */
   lockedFrameCategory?: FrameCategory;
+  /** Catégorie pré-sélectionnée par défaut lorsque la catégorie n'est pas verrouillée. */
+  initialFrameCategory?: FrameCategory;
   frameLabel?: string;
   initialName?: string;
   defaultFournisseur?: string;
@@ -210,12 +324,14 @@ export function QuickCreateProductModal({
   onClose,
   secteur,
   lockedFrameCategory,
+  initialFrameCategory,
   frameLabel,
   initialName = '',
   defaultFournisseur = '',
   onProductCreated,
 }: QuickCreateProductModalProps) {
-  const defaultFrame: FrameCategory = lockedFrameCategory ?? (secteur === 'bureautique' ? 'materiel' : 'mobile');
+  const defaultFrame: FrameCategory =
+    lockedFrameCategory ?? initialFrameCategory ?? (secteur === 'bureautique' ? 'materiel' : 'mobile');
   const [selectedFrame, setSelectedFrame] = useState<FrameCategory>(defaultFrame);
   const [nom, setNom] = useState(initialName);
   const [prix, setPrix] = useState('');
@@ -223,34 +339,24 @@ export function QuickCreateProductModal({
   const [description, setDescription] = useState('');
   const [prixInstallation, setPrixInstallation] = useState('');
   const [modeFas, setModeFas] = useState<'fixe_par_selection' | 'multiplie_par_quantite'>('fixe_par_selection');
-  const [bureautiqueSpecs, setBureautiqueSpecs] = useState<SpBureautiqueSpecs>({
-    format: '',
-    couleur: '',
-    vitesse_ppm: '',
-    prix_clic_nb: '',
-    prix_clic_couleur: '',
-  });
+  const [bureautiqueSpecs, setBureautiqueSpecs] = useState<SpBureautiqueSpecs>(DEFAULT_COPIEUR_SPECS);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setSelectedFrame(lockedFrameCategory ?? (secteur === 'bureautique' ? 'materiel' : 'mobile'));
+    setSelectedFrame(
+      lockedFrameCategory ?? initialFrameCategory ?? (secteur === 'bureautique' ? 'materiel' : 'mobile'),
+    );
     setNom(initialName);
     setPrix('');
     setFournisseur(defaultFournisseur);
     setDescription('');
     setPrixInstallation('');
     setModeFas('fixe_par_selection');
-    setBureautiqueSpecs({
-      format: '',
-      couleur: '',
-      vitesse_ppm: '',
-      prix_clic_nb: '',
-      prix_clic_couleur: '',
-    });
+    setBureautiqueSpecs(DEFAULT_COPIEUR_SPECS);
     setError('');
-  }, [open, lockedFrameCategory, secteur, initialName, defaultFournisseur]);
+  }, [open, lockedFrameCategory, initialFrameCategory, secteur, initialName, defaultFournisseur]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -289,6 +395,7 @@ export function QuickCreateProductModal({
     if (cfg.showCopieurSpecs) {
       if (bureautiqueSpecs.format?.trim()) caracteristiques.format = bureautiqueSpecs.format.trim();
       if (bureautiqueSpecs.couleur?.trim()) caracteristiques.couleur = bureautiqueSpecs.couleur.trim();
+      if (bureautiqueSpecs.recto_verso?.trim()) caracteristiques.recto_verso = bureautiqueSpecs.recto_verso.trim();
       if (bureautiqueSpecs.vitesse_ppm?.trim()) caracteristiques.vitesse_ppm = bureautiqueSpecs.vitesse_ppm.trim();
     }
     if (cfg.showClicPrices) {
@@ -418,19 +525,7 @@ export function QuickCreateProductModal({
                 type="text"
                 value={nom}
                 onChange={(e) => setNom(e.target.value)}
-                placeholder={
-                  secteur === 'bureautique'
-                    ? cfg.categorie === 'copieur'
-                      ? 'Ex : Ricoh IM C3010'
-                      : cfg.categorie === 'maintenance'
-                        ? 'Ex : Contrat Maintenance Omnium'
-                        : 'Ex : Solution GED Zeendoc'
-                    : cfg.categorie === 'mobile'
-                      ? 'Ex : Forfait Mobile Pro 100 Go 5G'
-                      : cfg.categorie === 'internet'
-                        ? 'Ex : Fibre Dédiée FTTO 1 Gb/s'
-                        : 'Ex : Poste Yealink T54W'
-                }
+                placeholder={cfg.namePlaceholder}
                 className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -452,13 +547,13 @@ export function QuickCreateProductModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {secteur === 'bureautique' ? 'Marque / Fournisseur' : 'Fournisseur / Opérateur'}
+                {cfg.fournisseurLabel}
               </label>
               <input
                 type="text"
                 value={fournisseur}
                 onChange={(e) => setFournisseur(e.target.value)}
-                placeholder={secteur === 'bureautique' ? 'Ex : Ricoh, Canon, Konica…' : 'Ex : Orange, Bouygues, SFR…'}
+                placeholder={cfg.fournisseurPlaceholder}
                 className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -508,100 +603,13 @@ export function QuickCreateProductModal({
                 Paramètres Bureautique
               </p>
 
-              {cfg.showCopieurSpecs && (
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                      Format
-                    </label>
-                    <select
-                      value={bureautiqueSpecs.format ?? ''}
-                      onChange={(e) =>
-                        setBureautiqueSpecs((prev) => ({ ...prev, format: e.target.value }))
-                      }
-                      className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
-                    >
-                      <option value="">Non défini</option>
-                      <option value="A3">A3</option>
-                      <option value="A4">A4</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                      Impression
-                    </label>
-                    <select
-                      value={bureautiqueSpecs.couleur ?? ''}
-                      onChange={(e) =>
-                        setBureautiqueSpecs((prev) => ({ ...prev, couleur: e.target.value }))
-                      }
-                      className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
-                    >
-                      <option value="">Non défini</option>
-                      <option value="Couleur">Couleur</option>
-                      <option value="Noir & Blanc">Noir &amp; Blanc</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                      Vitesse (ppm)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={bureautiqueSpecs.vitesse_ppm ?? ''}
-                      onChange={(e) =>
-                        setBureautiqueSpecs((prev) => ({ ...prev, vitesse_ppm: e.target.value }))
-                      }
-                      placeholder="Ex : 30"
-                      className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {cfg.showClicPrices && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                      Coût copie N&amp;B (€ HT / clic)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.0001"
-                      value={bureautiqueSpecs.prix_clic_nb ?? ''}
-                      onChange={(e) =>
-                        setBureautiqueSpecs((prev) => ({ ...prev, prix_clic_nb: e.target.value }))
-                      }
-                      placeholder="Ex : 0.005"
-                      className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 tabular-nums"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                      Coût copie Couleur (€ HT / clic)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.0001"
-                      value={bureautiqueSpecs.prix_clic_couleur ?? ''}
-                      onChange={(e) =>
-                        setBureautiqueSpecs((prev) => ({
-                          ...prev,
-                          prix_clic_couleur: e.target.value,
-                        }))
-                      }
-                      placeholder="Ex : 0.045"
-                      className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 tabular-nums"
-                    />
-                  </div>
-                </div>
-              )}
+              <CopieurSpecsFields
+                compact
+                specs={bureautiqueSpecs}
+                showSpecs={cfg.showCopieurSpecs}
+                showPrices={cfg.showClicPrices}
+                onChange={(patch) => setBureautiqueSpecs((prev) => ({ ...prev, ...patch }))}
+              />
             </div>
           )}
 
@@ -614,7 +622,7 @@ export function QuickCreateProductModal({
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ex : Appels illimités + 100 Go data UE…"
+              placeholder={cfg.descriptionPlaceholder}
               className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>

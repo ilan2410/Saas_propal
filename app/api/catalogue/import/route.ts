@@ -4,7 +4,8 @@ import { canAccessSecteur, resolveOrgContext, SECTEUR_FORBIDDEN_MESSAGE } from '
 import { createServiceClient } from '@/lib/supabase/server';
 import { defaultSecteur, isAllowedSecteur, isCatalogueSecteur } from '@/lib/sectors';
 import type { Secteur } from '@/types';
-import { CatalogueCategorie, UpdateMode } from '@/types';
+import { CatalogueSecteur, UpdateMode } from '@/types';
+import { isCategorieDuSecteur } from '@/lib/catalogue/categories';
 
 export async function POST(request: NextRequest) {
   try {
@@ -58,21 +59,6 @@ export async function POST(request: NextRequest) {
     let skipped = 0;
     const errors: string[] = [];
 
-    // Valid categories
-    const validCategories: CatalogueCategorie[] = [
-      'mobile',
-      'internet',
-      'fixe',
-      'cloud',
-      'equipement',
-      'autre',
-      'cadeau',
-      'installation',
-      'copieur',
-      'maintenance',
-      'logiciel',
-    ];
-
     for (let i = 0; i < products.length; i++) {
       const p = products[i] as Record<string, unknown>;
       const rowNum = i + 1;
@@ -84,9 +70,9 @@ export async function POST(request: NextRequest) {
       }
 
       // Clean/Normalize data
-      const categorie = validCategories.includes((p.categorie as string)?.toLowerCase() as CatalogueCategorie)
-        ? (p.categorie as string).toLowerCase()
-        : 'autre';
+      // Une catégorie inconnue ou d'un autre secteur est classée dans « Autre »
+      const categorieImportee = String(p.categorie ?? '').trim().toLowerCase();
+      const categorie = isCategorieDuSecteur(categorieImportee, secteur as CatalogueSecteur) ? categorieImportee : 'autre';
 
       const type_frequence = p.type_frequence === 'unique' ? 'unique' : 'mensuel';
       const mode_fas = p.mode_fas === 'multiplie_par_quantite' ? 'multiplie_par_quantite' : 'fixe_par_selection';
